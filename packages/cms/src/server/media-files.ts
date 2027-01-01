@@ -1,4 +1,4 @@
-import type { BlobStore } from "@hamur/blob"
+import type { BlobObject, BlobStore } from "@hamur/blob"
 import type { Database } from "@hamur/db"
 import { createError, readBodyStream, signURL, verifySignedURL, type HamurEvent } from "hamur/server"
 import { extensionOf, showsInline } from "./media-type.ts"
@@ -128,6 +128,7 @@ export function createMediaFiles({ db, store, tenant, urls, baseURL, presigns }:
           : false
       },
       get: (pathname: string): Promise<Blob | undefined> => store().get(pathname),
+      head: (pathname: string): Promise<BlobObject | undefined> => store().head(pathname),
     },
   }
 }

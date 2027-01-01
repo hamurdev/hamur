@@ -2,7 +2,7 @@ import { mediaMatch, parseAcceptHeader, type AcceptEntry } from "../../shared/ac
 import { createError, isHamurError } from "../../app/error.ts"
 import type { ResolvedGraphQLConfig } from "../../config/graphql.ts"
 import { readBodyBytes } from "../body.ts"
-import { reportError, useLogger, type HamurEvent } from "../event.ts"
+import { useLogger, type HamurEvent } from "../event.ts"
 import { errorJson, toResponse } from "../handler.ts"
 import { once } from "../in-flight.ts"
 import type { DocumentNode, OperationDefinitionNode } from "./ast.ts"
@@ -12,6 +12,7 @@ import { formatError, MASKED_MESSAGE, type ErrorLike } from "./errors.ts"
 import { checkCost, checkStaticLimits } from "./limits.ts"
 import type { GraphQLSyntaxError } from "./lexer.ts"
 import type { parse } from "./parser.ts"
+import { reportUnexpected, type OnGraphQLError } from "./report-unexpected.ts"
 import { loadSchema, type CompactSchema, type GraphQLSchema } from "./schema.ts"
 import { loadResolvers, type GraphQLResolverModules } from "./resolvers.ts"
 import type { validate } from "./validate.ts"
@@ -37,7 +38,7 @@ export interface CreateGraphQLOptions {
   /** The module `subscribe.ts`; passed only when the schema has a subscription root. */
   subscriptions?: typeof import("./subscribe.ts")
   /** Receives every error that is neither a `GraphQLError` nor a `HamurError`: the server `error` hook. */
-  onError?: (error: unknown, event: HamurEvent) => void | Promise<void>
+  onError?: OnGraphQLError
   dev: boolean
 }
 
@@ -84,6 +85,13 @@ const LEGACY: Media = { type: "application/json; charset=utf-8", modern: false }
 /** A request that accepts `text/event-stream` and neither JSON type: answered like MODERN until the operation is known. */
 const STREAM: Media = { type: MODERN.type, modern: true }
 const NOT_ACCEPTABLE = "Use accept: application/graphql-response+json or application/json"
+/** The heap the parsed documents may take together, whatever `cache.documents` allows. */
+const MAX_CACHE_BYTES = 48 * 1024 * 1024
+/** Measured on Bun and Node. Every token is weighed as a field name, which takes the most heap of all tokens. */
+const ENTRY_BYTES = 1500
+const TOKEN_BYTES = 300
+const OPERATION_BYTES = 700
+const ERROR_BYTES = 400
 const decoder = new TextDecoder("utf-8", { fatal: true })
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -98,6 +106,9 @@ function negotiate(entries: AcceptEntry[]): Media | undefined {
 function problem(message: string, code: string, locations?: ErrorLike["locations"]): ErrorLike {
   return { message, extensions: { code }, locations }
 }
+
+/** An `Error` kept in a cache would keep its stack too. */
+const plainError = (error: ErrorLike): ErrorLike => formatError(error, { maskErrors: false })
 
 function jsonParam(text: string, name: string): Record<string, unknown> | undefined {
   let value: unknown
@@ -186,37 +197,78 @@ export function createTrustedGraphQL(options: CreateGraphQLOptions): GraphQLServ
   return createEndpoint(options, undefined)
 }
 
+const errorBytes = (errors: ErrorLike[]): number =>
+  errors.reduce((bytes, { message }) => bytes + ERROR_BYTES + 2 * message.length, 0)
+
+/** A document that failed validation: its operations by name and type, without what they select. */
+function withoutSelections(
+  document: DocumentNode,
+  limits: Map<OperationDefinitionNode, ErrorLike[]>,
+  errors: ErrorLike[],
+): Entry {
+  const kept = new Map<OperationDefinitionNode, ErrorLike[]>()
+  for (const [operation, found] of limits) {
+    const selectionSet = { ...operation.selectionSet, selections: [] }
+    kept.set({ ...operation, description: undefined, variableDefinitions: [], directives: [], selectionSet }, found)
+  }
+  return {
+    document: { ...document, definitions: [...kept.keys()] },
+    errors,
+    measurement: { kind: "parsed", limits: kept },
+    plans: createPlanStore(),
+    costs: new Map(),
+  }
+}
+
 function queryCompiler(options: CreateGraphQLOptions): CompileQuery | undefined {
   const { config, dev, parse, validate } = options
   if ((config.documents === "trusted" && !dev) || !parse || !validate) return undefined
-  const cache = createLRU<string, Entry | ErrorLike>(config.cache.documents)
+  const cache = createLRU<string, Entry | ErrorLike>(config.cache.documents, MAX_CACHE_BYTES)
   const encoder = new TextEncoder()
   const introspection = config.introspection && options.introspection !== undefined
 
+  const keep = <T extends Entry | ErrorLike>(query: string, entry: T, bytes: number): T => {
+    cache.set(query, entry, ENTRY_BYTES + 2 * query.length + bytes)
+    return entry
+  }
+
   const compile = (schema: GraphQLSchema, query: string): Entry | ErrorLike => {
     let document: DocumentNode
+    let tokens = 0
     try {
-      document = parse(query, config.limits.tokens === false ? {} : { maxTokens: config.limits.tokens })
+      document = parse(query, {
+        maxTokens: config.limits.tokens === false ? undefined : config.limits.tokens,
+        onTokens: (count) => (tokens = count),
+      })
     } catch (error) {
       // Matched by name: importing the class would pull the lexer into a trusted build, which has no parser.
       if (!(error instanceof Error) || error.name !== "GraphQLSyntaxError") throw error
-      return problem(error.message, "GRAPHQL_PARSE_FAILED", (error as GraphQLSyntaxError).locations)
+      const failed = problem(error.message, "GRAPHQL_PARSE_FAILED", (error as GraphQLSyntaxError).locations)
+      return keep(query, failed, errorBytes([failed]))
     }
     const limits = new Map<OperationDefinitionNode, ErrorLike[]>()
     for (const definition of document.definitions) {
       if (definition.kind === "OperationDefinition")
-        limits.set(definition, checkStaticLimits(document, definition, config.limits, introspection))
+        limits.set(definition, checkStaticLimits(document, definition, config.limits, introspection).map(plainError))
     }
+    const limitBytes = errorBytes([...limits.values()].flat())
     let errors: ErrorLike[] | undefined
-    return {
+    const entry: Entry = {
       document,
       measurement: { kind: "parsed", limits },
       get errors() {
-        return (errors ??= validate(schema, document, { suggestions: config.suggestions, introspection }))
+        if (errors) return errors
+        errors = validate(schema, document, { suggestions: config.suggestions, introspection }).map(plainError)
+        if (errors.length) {
+          const bytes = limits.size * OPERATION_BYTES + limitBytes + errorBytes(errors)
+          keep(query, withoutSelections(document, limits, errors), bytes)
+        }
+        return errors
       },
-      plans: createPlanStore(),
+      plans: createPlanStore((bytes) => cache.grow(query, entry, bytes)),
       costs: new Map(),
     }
+    return keep(query, entry, tokens * TOKEN_BYTES + limitBytes)
   }
 
   return (rt, query) => {
@@ -233,9 +285,7 @@ function queryCompiler(options: CreateGraphQLOptions): CompileQuery | undefined 
       useLogger()
         .child({ name: "hamur" })
         .warn("graphql: a document that is not a trusted document was sent (documents is trusted)")
-    const entry = compile(rt.schema, query)
-    cache.set(query, entry)
-    return entry
+    return compile(rt.schema, query)
   }
 }
 
@@ -337,7 +387,8 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
     }
     let overCost = costs.get(operation)
     if (overCost === undefined) {
-      overCost = checkCost(rt.schema, document, operation, config.limits, { cost: config.cost, variables }) ?? null
+      const error = checkCost(rt.schema, document, operation, config.limits, { cost: config.cost, variables })
+      overCost = error ? plainError(error) : null
       if (operation.variableDefinitions.length === 0) costs.set(operation, overCost)
     }
     if (overCost) return fail(422, [overCost])
@@ -360,17 +411,7 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
     const result = await execute(args)
 
     const errors = result.errors?.map((error) => formatError(error, { maskErrors: config.maskErrors }))
-    for (const error of result.errors ?? []) {
-      if (!error.unexpected) continue
-      try {
-        await (options.onError ?? ((cause, caller) => reportError(caller, cause, "graphql")))(
-          error.cause ?? error,
-          event,
-        )
-      } catch (hookError) {
-        useLogger(event).error(hookError, undefined, { phase: "hook" })
-      }
-    }
+    if (result.errors) await reportUnexpected(result.errors, event, options.onError)
     return send(event, media, 200, errors ? { errors, data: result.data } : { data: result.data })
   }
 

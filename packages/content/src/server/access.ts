@@ -13,6 +13,7 @@ export const accessFor = (event: HamurEvent): QueryAccess => ({
   async enforce(path) {
     await requireFileAccess(event, path)
   },
+  unstored: () => void event.response.headers.set("cache-control", "private, no-store"),
   async visible(entries) {
     const allowed = await allowedPaths(event, () => entries.map(pathOf).filter((path) => path !== undefined))
     return (

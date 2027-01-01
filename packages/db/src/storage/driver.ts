@@ -37,6 +37,11 @@ const INTEGER = /^(0|-?[1-9][0-9]*)$/
 /** Bytes of a stored key on every dialect: the mount's part, the key and the `$` of its metadata record. */
 export const MAX_KEY_BYTES = 1024
 const RETRIES = 5
+/** A stored count of at most 15 digits, as `HEX` writes its bytes. Not the text itself: `$` also matches before a last line break. MySQL 5.7 refuses an empty alternative. */
+const SHORT_COUNT = "'^(30|(2D){0,1}3[1-9](3[0-9]){0,14})$'"
+const MAX_SHORT_COUNT = 10 ** 15 - 1
+/** Added to a count that MySQL returns as the insert id, which is unsigned: every sum of two short counts stays above 0 and a safe integer. */
+const ID_OFFSET = 4 * 10 ** 15
 /** One write in this many also deletes up to `SWEEP_ROWS` expired rows. */
 const SWEEP_EVERY = 128
 const SWEEP_ROWS = 100
@@ -89,6 +94,7 @@ export function dbStorageDriver(
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) throw new DiagnosticError(HAMUR_E5572, { table: JSON.stringify(table) })
   const base = mount === undefined ? "" : `${mount.replace(/[%|]/g, (char) => (char === "%" ? "%25" : "%7C"))}|`
   let ready: Promise<Database> | undefined
+  let ids: Promise<boolean> | undefined
   let writes = 0
 
   const open = (): Promise<Database> =>
@@ -114,6 +120,7 @@ export function dbStorageDriver(
         }
       }
       await createIndex(db)
+      if (db.dialect === "postgres") await createPrefixIndex(db)
       return db
     })().catch((error: unknown) => {
       ready = undefined
@@ -144,6 +151,19 @@ export function dbStorageDriver(
             : undefined
       if (!found) throw error
     }
+  }
+
+  /**
+   * The index that lets `LIKE 'prefix%'` search in a Postgres database whose collation is not `C`. Building it blocks
+   * writes, so only an empty table gets it here; it only saves time, so one that cannot be made is not an error.
+   */
+  async function createPrefixIndex(db: Database): Promise<void> {
+    const { t, key } = names(db.dialect)
+    const name = `${table}_prefix_idx`.slice(0, 63)
+    try {
+      if (await first(db, { sql: `SELECT 1 AS found FROM ${t} LIMIT 1`, params: [] })) return
+      await db.exec(`CREATE INDEX IF NOT EXISTS "${name}" ON ${t} (${key} text_pattern_ops)`)
+    } catch {}
   }
 
   function names(dialect: Dialect) {
@@ -289,6 +309,49 @@ export function dbStorageDriver(
       params,
     })
     return row ? Number(row.value) : undefined
+  }
+
+  /**
+   * Whether the connection returns the id that `LAST_INSERT_ID(n)` sets, asked once by an insert of no rows: `lastInsertId`
+   * is optional for a client file, and a count made without it could not be read back.
+   */
+  const returnsIds = (db: Database): Promise<boolean> =>
+    (ids ??= (async () => {
+      const { t, key: k, value: v } = names(db.dialect)
+      const sql = `INSERT INTO ${t} (${k}, ${v}) SELECT '', '' FROM DUAL WHERE LAST_INSERT_ID(?) = 0`
+      const id = ID_OFFSET + 2 * MAX_SHORT_COUNT
+      return Number((await exec(db, { sql, params: [id] })).lastInsertId) === id
+    })().catch(() => {
+      ids = undefined
+      return false
+    }))
+
+  /** One statement for a short count and step; every other value is left as it is and goes to `incrementLocked`. */
+  async function incrementInMysql(
+    db: Database,
+    key: string,
+    by: number,
+    expires: number | undefined,
+  ): Promise<number | undefined> {
+    const { t, key: k, value: v, expires: e, mtime: m } = names(db.dialect)
+    const stored = rowKey(key)
+    if (!Number.isInteger(by) || Math.abs(by) > MAX_SHORT_COUNT || !(await returnsIds(db)))
+      return incrementLocked(db, key, by, expires)
+    const now = Date.now()
+    const params: unknown[] = []
+    const $ = (value: unknown): string => (params.push(value), "?")
+    const expired = () => `${e} <= ${$(now)}`
+    const counts = () => `(${expired()} OR HEX(LEFT(${v}, 17)) REGEXP ${SHORT_COUNT})`
+    const next = () => `IF(${expired()}, 0, CAST(${v} AS SIGNED)) + CAST(${$(by)} AS SIGNED)`
+    // MySQL assigns from left to right: the id comes from the old value, and the expiry, which every part tests, changes last.
+    const sql = `INSERT INTO ${t} (${k}, ${v}, ${e}, ${m})
+       VALUES (${$(stored)}, ${$(encoder.encode(String(by)))}, ${$(expires ?? null)}, IF(LAST_INSERT_ID(${$(by + ID_OFFSET)}), CAST(${$(now)} AS SIGNED), NULL))
+       ON DUPLICATE KEY UPDATE
+         ${m} = IF(LAST_INSERT_ID(IF(${counts()}, ${next()} + ${ID_OFFSET}, 0)), VALUES(${m}), ${m}),
+         ${v} = IF(${counts()}, ${next()}, ${v}),
+         ${e} = IF(${expired()}, VALUES(${e}), ${e})`
+    const id = Number((await retrying(() => exec(db, { sql, params }))).lastInsertId)
+    return id ? id - ID_OFFSET : incrementLocked(db, key, by, expires)
   }
 
   async function incrementLocked(
@@ -445,7 +508,7 @@ export function dbStorageDriver(
     async increment(key, by, expires) {
       const db = await open()
       const next = await (db.dialect === "mysql"
-        ? incrementLocked(db, key, by, expires)
+        ? incrementInMysql(db, key, by, expires)
         : incrementInSql(db, key, by, expires))
       await sweep(db)
       return next

@@ -61,6 +61,8 @@ export interface FieldGroup {
   readonly key: string
   readonly nodes: FieldNode[]
   readonly info: FieldInfo
+  /** Whether the plan store holds it after the request that collected it. */
+  readonly kept: boolean
   subs?: Map<string, Selection>
 }
 
@@ -73,6 +75,14 @@ type Selection = Collected | WeakMap<Run, Collected>
 /** A request's variables pick which field nodes merge, so the combinations are the client's to choose. */
 const MAX_GROUP_VARIANTS = 8
 
+/** The measured heap of the parts of a plan. */
+const FIELD_INFO_BYTES = 300
+const ARGUMENT_BYTES = 40
+const FIELD_GROUP_BYTES = 200
+const SELECTION_BYTES = 200
+/** One entry of a list, with the spare room a list grows by. */
+const LIST_ENTRY_BYTES = 12
+
 /** What is kept per cached document: the collected fields and coerced arguments of each operation. */
 export interface PlanStore {
   readonly operations: Map<OperationDefinitionNode, Selection>
@@ -82,10 +92,12 @@ export interface PlanStore {
   fragments?: Map<string, FragmentDefinitionNode>
   /** How many times a selection set was collected, for tests of plan reuse. */
   collections: number
+  /** Called with the bytes that newly planned fields add to the store. */
+  readonly onGrow?: (bytes: number) => void
 }
 
-export function createPlanStore(): PlanStore {
-  return { operations: new Map(), fieldInfos: new WeakMap(), groups: new WeakMap(), collections: 0 }
+export function createPlanStore(onGrow?: (bytes: number) => void): PlanStore {
+  return { operations: new Map(), fieldInfos: new WeakMap(), groups: new WeakMap(), collections: 0, onGrow }
 }
 
 declare const admission: unique symbol
@@ -288,6 +300,7 @@ function fieldInfo(run: Run, parentType: ObjectType, node: FieldNode): FieldInfo
     }
   }
   byType.set(parentType.name, info)
+  run.store.onGrow?.(FIELD_INFO_BYTES + ARGUMENT_BYTES * node.arguments.length)
   return info
 }
 
@@ -338,6 +351,8 @@ function collect(
     for (const node of source.nodes) if (node.selectionSet && !visit(node.selectionSet)) return DYNAMIC
   } else if (!visit(source.selectionSet)) return DYNAMIC
   const out: FieldGroup[] = []
+  const keepsAll = !variables && (!("nodes" in source) || source.kept)
+  let planned = 0
   for (const [key, nodes] of groups) {
     const first = nodes[0]!
     const known = run.store.groups.get(first)
@@ -353,11 +368,14 @@ function collect(
     }
     const info = fieldInfo(run, objectType, first)
     if (!info) continue
-    const group: FieldGroup = { key, nodes, info }
+    const stored = !known || known.length < MAX_GROUP_VARIANTS
+    const group: FieldGroup = { key, nodes, info, kept: stored || keepsAll }
     if (!known) run.store.groups.set(first, [group])
-    else if (known.length < MAX_GROUP_VARIANTS) known.push(group)
+    else if (stored) known.push(group)
+    if (group.kept) planned += FIELD_GROUP_BYTES + LIST_ENTRY_BYTES * nodes.length
     out.push(group)
   }
+  if (planned > 0) run.store.onGrow?.(planned)
   return { groups: out }
 }
 
@@ -603,6 +621,8 @@ function selection<K>(
     const collected = collect(run, type, source, undefined)
     plan = collected === DYNAMIC ? new WeakMap<Run, Collected>() : collected
     plans.set(key, plan)
+    if (!("nodes" in source) || source.kept)
+      run.store.onGrow?.(SELECTION_BYTES + (collected === DYNAMIC ? 0 : LIST_ENTRY_BYTES * collected.groups.length))
   }
   if (!(plan instanceof WeakMap)) return plan
   let fields = plan.get(run)

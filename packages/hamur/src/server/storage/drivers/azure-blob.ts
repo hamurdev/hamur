@@ -2,7 +2,8 @@ import { fetchStorage } from "../fetch.ts"
 import { DiagnosticError } from "../../../shared/diagnostic-link.ts"
 import { HAMUR_E2172, HAMUR_E2180, HAMUR_E2181, HAMUR_E2182 } from "../../../shared/diagnostics/texts/server.ts"
 import { azureAuthorization } from "../azure-shared-key.ts"
-import { HEADER_MAX, unwrap, wrap, wrappedMeta } from "../envelope.ts"
+import { eachKey, presentKeys } from "../each-key.ts"
+import { EMPTY_OBJECT, HEADER_MAX, unwrap, wrap, wrappedMeta } from "../envelope.ts"
 import { namedDriver, type StorageDriver } from "../index.ts"
 import { underPrefix } from "../keys.ts"
 import { xmlTag, xmlText } from "../xml.ts"
@@ -158,6 +159,24 @@ export function azureBlobDriver(options: AzureBlobDriverOptions): StorageDriver 
     else await response.body?.cancel()
   }
 
+  async function getMeta(key: string) {
+    const response = await send("GET", full(key), { headers: { "x-ms-range": `bytes=0-${HEADER_MAX - 1}` } })
+    const empty = response.status === EMPTY_OBJECT
+    if (!response.ok && !empty) return missingOr("GET", full(key), response)
+    const body = new Uint8Array(await response.arrayBuffer())
+    const bytes = empty ? new Uint8Array() : body
+    const total = /\/(\d+)$/.exec(response.headers.get("content-range") ?? "")?.[1]
+    const meta = wrappedMeta(
+      bytes,
+      response.status === 206 && total !== undefined ? Number(total) : bytes.length,
+      `azure-blob:${connection().containerName}/${full(key)}`,
+    )
+    const modified = response.headers.get("last-modified")
+    return meta && { ...meta, ...(modified ? { mtime: new Date(modified) } : {}) }
+  }
+
+  const hasItem = async (key: string) => (await getMeta(key)) !== undefined
+
   return namedDriver("azure-blob", {
     getItem: live,
     async setItem(key, value, expires) {
@@ -168,29 +187,13 @@ export function azureBlobDriver(options: AzureBlobDriverOptions): StorageDriver 
       if (!response.ok) throw await failure("PUT", full(key), response)
       await response.body?.cancel()
     },
-    hasItem: async (key) => (await live(key)) !== undefined,
+    hasItem,
     removeItem: remove,
-    async getKeys(prefix) {
-      const keys: string[] = []
-      for (const key of await keysUnder(prefix)) if ((await live(key)) !== undefined) keys.push(key)
-      return keys
-    },
+    getKeys: async (prefix) => presentKeys(await keysUnder(prefix), hasItem),
     async clear(prefix) {
-      for (const key of await keysUnder(prefix)) await remove(key)
+      await eachKey(await keysUnder(prefix), remove)
     },
-    async getMeta(key) {
-      const response = await send("GET", full(key), { headers: { "x-ms-range": `bytes=0-${HEADER_MAX - 1}` } })
-      if (!response.ok) return missingOr("GET", full(key), response)
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      const total = /\/(\d+)$/.exec(response.headers.get("content-range") ?? "")?.[1]
-      const meta = wrappedMeta(
-        bytes,
-        response.status === 206 && total !== undefined ? Number(total) : bytes.length,
-        `azure-blob:${connection().containerName}/${full(key)}`,
-      )
-      const modified = response.headers.get("last-modified")
-      return meta && { ...meta, ...(modified ? { mtime: new Date(modified) } : {}) }
-    },
+    getMeta,
   })
 }
 

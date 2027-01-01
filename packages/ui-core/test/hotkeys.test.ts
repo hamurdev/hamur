@@ -307,6 +307,12 @@ describe('matchesHotkey', () => {
     )
   })
 
+  it.each(['Escape', 'ArrowDown', 'F2'])('keeps AltGr+%s distinct from the plain key', (key) => {
+    expect(api.matchesHotkey(event({ key }), key)).toBe(true)
+    const modified = event({ key, ctrlKey: true, altKey: true, altGraph: true })
+    expect(api.matchesHotkey(modified, key)).toBe(false)
+  })
+
   it('returns false for an invalid hotkey', () => {
     expect(api.matchesHotkey(event({ key: 'k', ctrlKey: true }), 'Ctrl+K', { apple: false })).toBe(
       false,
@@ -346,6 +352,13 @@ describe('getHotkeyKeys', () => {
 
 describe('getAriaKeyshortcuts', () => {
   it.each([
+    { hotkey: 'K k', apple: false, expected: 'K' },
+    { hotkey: 'Mod+K Control+K', apple: false, expected: 'Control+K' },
+    { hotkey: 'Mod+K Control+K', apple: true, expected: 'Meta+K Control+K' },
+    { hotkey: 'Mod+K Meta+k', apple: true, expected: 'Meta+K' },
+    { hotkey: 'K L k M L', apple: false, expected: 'K L M' },
+    { hotkey: 'Alt+Control+K Control+Alt+k', apple: false, expected: 'Control+Alt+K' },
+    { hotkey: 'K Ctrl+K', apple: false, expected: '' },
     { hotkey: 'Mod+K', apple: true, expected: 'Meta+K' },
     { hotkey: 'Mod+K', apple: false, expected: 'Control+K' },
     { hotkey: 'Shift+Mod+P', apple: true, expected: 'Shift+Meta+P' },

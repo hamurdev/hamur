@@ -138,7 +138,7 @@ export function createOtlpLogSink(
     log.warn(diagnostic(HAMUR_W2037, {}))
     return undefined
   }
-  const post = createOtlpPost(LOGS, config, endpoint, env, log)
+  const post = createOtlpPost(LOGS, config, endpoint, env, log, !timer)
   const batch = config.batch ?? LOG_BATCH
   /** The posts a flush awaits: the process's, its own request's on Workers. */
   const inFlightOf = perOwner(() => new Set<Promise<void>>())

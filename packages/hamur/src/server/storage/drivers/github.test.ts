@@ -230,6 +230,85 @@ describe("github driver tree and contents", () => {
   })
 })
 
+describe("github driver file bytes", () => {
+  const bytesOf = (text: string) => new TextEncoder().encode(text)
+
+  test("a file is downloaded once, however often and by whatever read it is asked for", async () => {
+    const kv = make()
+    for (let i = 0; i < 3; i++) expect(await kv.getItem("user:1.json")).toEqual({ name: "Ada" })
+    await kv.getItemRaw("user:1.json")
+    await kv.getItems(["user:1.json", "user:1.json"])
+    expect(github.counts.blobs).toBe(1)
+  })
+
+  test("reads at once share one download", async () => {
+    const kv = make()
+    const all = await Promise.all(Array.from({ length: 20 }, () => kv.getItemRaw("post:1")))
+    expect(all).toEqual(Array.from({ length: 20 }, () => bytesOf("post")))
+    expect(new Set(all).size).toBe(20)
+    expect(github.counts.blobs).toBe(1)
+  })
+
+  test("a caller that changes the bytes it got changes nobody else's", async () => {
+    const kv = make()
+    const [first, second] = await Promise.all([kv.getItemRaw("post:1"), kv.getItemRaw("post:1")])
+    ;(first as Uint8Array).fill(0)
+    expect(second).toEqual(bytesOf("post"))
+    const held = (await kv.getItemRaw("post:1")) as Uint8Array
+    expect(held).toEqual(bytesOf("post"))
+    held.fill(0)
+    expect(await kv.getItemRaw("post:1")).toEqual(bytesOf("post"))
+  })
+
+  test("a failed or missing download is not held", async () => {
+    const kv = make()
+    await kv.getKeys()
+    github.fail(1, () => new Response("bad gateway", { status: 502, statusText: "Bad Gateway" }))
+    const reads = await Promise.allSettled([kv.getItemRaw("top"), kv.getItemRaw("top")])
+    expect(reads.map((read) => read.status)).toEqual(["rejected", "rejected"])
+    github.fail(1, () => new Response("{}", { status: 404 }))
+    expect(await kv.getItemRaw("top")).toBeUndefined()
+    expect(await kv.getItemRaw("top")).toEqual(bytesOf("top"))
+    expect(await kv.getItemRaw("top")).toEqual(bytesOf("top"))
+    expect(github.requests.filter((request) => request.path.includes("/blobs/"))).toHaveLength(3)
+  })
+
+  test("a changed file is downloaded again once the tree has its new sha", async () => {
+    setSystemTime(new Date(1_000_000))
+    const kv = make({ ttl: 60 })
+    await kv.getItemRaw("top")
+    github.set("acme/site", "main", "content/top", "moved on")
+    setSystemTime(new Date(1_060_000))
+    expect(await kv.getItemRaw("top")).toEqual(bytesOf("moved on"))
+    expect(github.counts.blobs).toBe(2)
+  })
+
+  test("held bytes are served no longer than the tree is, when access is lost", async () => {
+    setSystemTime(new Date(1_000_000))
+    const kv = make({ ttl: 60, token: "t" })
+    await kv.getItemRaw("top")
+    github.fail(1, () => new Response("{}", { status: 401 }))
+    expect(await kv.getItemRaw("top")).toEqual(bytesOf("top"))
+    setSystemTime(new Date(1_060_000))
+    await expect(kv.getItemRaw("top")).rejects.toThrow('github rejected the token for "acme/site" (401 Unauthorized)')
+  })
+
+  test("at most 32 MiB are held, the oldest download leaving first, and a larger file is not held", async () => {
+    for (const name of ["a", "b", "c"]) {
+      github.set("acme/site", "main", `content/${name}`, new Uint8Array(12 * 1024 * 1024).fill(name.charCodeAt(0)))
+    }
+    github.set("acme/site", "main", "content/huge", new Uint8Array(32 * 1024 * 1024 + 1))
+    const kv = make()
+    for (const key of ["a", "b", "c", "c", "b"]) await kv.getItemRaw(key)
+    expect(github.counts.blobs).toBe(3)
+    await kv.getItemRaw("a")
+    expect(github.counts.blobs).toBe(4)
+    await kv.getItemRaw("huge")
+    await kv.getItemRaw("huge")
+    expect(github.counts.blobs).toBe(6)
+  })
+})
+
 describe("github driver requests", () => {
   test("requests carry User-Agent, Accept, X-GitHub-Api-Version and the token", async () => {
     const guarded = fakeGithub({ token: FAKE_GITHUB_TOKEN })

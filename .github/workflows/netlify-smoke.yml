@@ -29,7 +29,7 @@ concurrency:
 jobs:
   netlify-deploy:
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-4x8
+      - nscloud-ubuntu-24.04-amd64-4x8;job.priority=${{ github.event.pull_request.number || 1 }}
     timeout-minutes: 15
     env:
       HAS_NETLIFY: ${{ secrets.NETLIFY_AUTH_TOKEN != '' && secrets.NETLIFY_SITE_ID != '' }}

@@ -53,6 +53,7 @@ import {
   getRowCells,
   handleCellControlKey,
   isCellElement,
+  restoreRemovedCellFocus,
 } from './cell-controls'
 import { hasTextSelectionIn, isInsideControl } from './surface-press'
 import {
@@ -409,11 +410,7 @@ export class TreegridController {
   /** Registers a mounted row; returns the cleanup for when it unmounts. */
   registerRow = (element: HTMLElement, getMeta: () => TreegridRowMeta) => {
     this.registrations.set(element, { element, getMeta })
-    this.order.invalidate()
-    if (this.pending) {
-      this.pendingTimeout.start(0, () => this.flushPending())
-    }
-    this.scheduleNotify()
+    this.rowChanged()
     return () => {
       const doc = ownerDocument(element)
       const wasFocused = contains(element, activeElement(doc)) || this.focusedRow === element
@@ -437,6 +434,9 @@ export class TreegridController {
   /** A mounted row's meta changed: read it again. */
   rowChanged() {
     this.order.invalidate()
+    if (this.pending) {
+      this.pendingTimeout.start(0, () => this.flushPending())
+    }
     this.scheduleNotify()
   }
 
@@ -472,6 +472,11 @@ export class TreegridController {
 
   cellRemoved(cell: HTMLElement) {
     this.cellTargets.delete(cell)
+    if (cell === this.focusedCell) {
+      restoreRemovedCellFocus(cell, this.focusedRow, this.registrations, () =>
+        this.focusAfterRemoval(),
+      )
+    }
   }
 
   private matches(a: unknown, b: unknown) {
@@ -935,6 +940,10 @@ export class TreegridController {
     if (this.tabEntry.isRedirected(target) || !target || this.isInNested(target)) {
       return
     }
+    this.rememberFocus(target)
+  }
+
+  private rememberFocus(target: Element) {
     const entry = this.findRow(target)
     if (!entry) {
       this.setFocused(null, null)
@@ -1042,6 +1051,8 @@ export class TreegridController {
     if (!target) {
       return
     }
+    // Recycling the active row or cell does not fire another focusin.
+    if (active === target) this.rememberFocus(target)
     if (pending.restore) {
       target.focus({ preventScroll: true })
     } else {

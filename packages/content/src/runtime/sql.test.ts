@@ -85,7 +85,10 @@ const TABLE = "hamur_content_sql"
 function sqliteBackend(): Backend {
   const db = new Database(":memory:")
   return {
-    all: async (text, values) => db.prepare(text).all(...(values as string[])) as Row[],
+    all: async (text, values) => {
+      using statement = db.prepare(text)
+      return statement.all(...(values as string[])) as Row[]
+    },
     run: async (text, values = []) => void db.prepare(text).run(...(values as string[])),
     close: async () => db.close(),
   }
@@ -159,8 +162,14 @@ const CALLS: Array<[string, (q: CollectionQueryBuilder) => Promise<unknown>]> = 
   ["author.name.first is null under a string", (q) => q.where("author.name.first", "IS NULL").count()],
   ["path LIKE on a column", (q) => q.where("path", "LIKE", "/THINGS/E01%").all()],
   ["id >= on a column, order by path DESC", (q) => q.where("id", ">=", "e190").order("path", "DESC").all()],
+  ["id < on a column, order by id DESC", (q) => q.where("id", "<", "e100").order("id", "DESC").limit(3).all()],
+  ["id > a number: another type", (q) => q.where("id", ">", 5).order("id", "ASC").all()],
   ["order by date, v and b", (q) => q.order("date", "ASC").order("v", "DESC").order("b", "ASC").all()],
   ["skip without limit", (q) => q.order("s", "ASC").skip(195).all()],
+  ["skip and limit in id order", (q) => q.where("n", "IS NOT NULL").skip(20).limit(7).all()],
+  ["order by id DESC, skip and limit", (q) => q.order("id", "DESC").skip(20).limit(7).all()],
+  ["order by b, then id DESC", (q) => q.order("b", "ASC").order("id", "DESC").all()],
+  ["order by id.x: null under a column, then id", (q) => q.order("id.x", "DESC").limit(7).all()],
   ["order by tags.0: a path never indexes an array", (q) => q.order("tags.0", "DESC").all()],
   ['o LIKE "%","%": an array\'s JSON has no spaces', (q) => q.where("o", "LIKE", '%","%').all()],
   ['o LIKE "{"b":1%": an object\'s JSON', (q) => q.where("o", "LIKE", '{"b":1%').all()],
@@ -284,6 +293,13 @@ function suite(dialect: Dialect, open: () => Backend, skip?: string): void {
           return q
         },
         (q) => {
+          const ids = Array.from({ length: QUERY_LIMITS.values }, (_, index) => `e${index}`)
+          for (let index = 0; index < QUERY_LIMITS.conditions; index++)
+            if (index % 2) q.orWhere(deep, "NOT LIKE", "%x%")
+            else q.orWhere("id", "IN", ids)
+          return q
+        },
+        (q) => {
           const nest = (group: QueryGroupBuilder, depth: number): void => {
             if (depth < QUERY_LIMITS.depth) group.where((inner) => nest(inner, depth + 1))
             else group.where("tags", "NOT IN", list)
@@ -301,6 +317,110 @@ function suite(dialect: Dialect, open: () => Backend, skip?: string): void {
         const { values } = toSql(query, table())[sqlFragment](dialect, 1)
         expect(values.length).toBeLessThan(BIND_LIMIT[dialect])
         expect(await answer(query)).toEqual(inMemory(query))
+      }
+    })
+
+    test("a string is compared by its bytes, whatever the collation of its column", async () => {
+      const own = `${TABLE}_collations`
+      const paths = ["/a", "/A", "/a ", "/a  ", "/á", "/a\u0301", "/ß", "/ss", "/😀", "/ı", "/i", "", " ", "3", null]
+      const type = {
+        sqlite: ["TEXT", "TEXT COLLATE NOCASE", "TEXT COLLATE RTRIM"],
+        postgres: ["text", 'text COLLATE "C"', `text COLLATE ${own}_ci`, "varchar(64)"],
+        mysql: ["utf8mb4_bin", "utf8mb4_0900_bin", "utf8mb4_0900_ai_ci", "utf8mb4_general_ci"].map(
+          (collation) => `VARCHAR(64) COLLATE ${collation}`,
+        ),
+      }[dialect]
+      const drop = async () => {
+        await backend.run(`DROP TABLE IF EXISTS ${own}`)
+        if (dialect === "postgres") await backend.run(`DROP COLLATION IF EXISTS ${own}_ci`)
+      }
+      await drop()
+      try {
+        if (dialect === "postgres")
+          await backend.run(
+            `CREATE COLLATION ${own}_ci (provider = icu, locale = 'und-u-ks-level1', deterministic = false)`,
+          )
+        for (const column of type) {
+          await backend.run(`DROP TABLE IF EXISTS ${own}`)
+          await backend.run(CREATE[dialect].replace(TABLE, own).replace(/path \w+(\(64\))?/, `path ${column}`))
+          await backend.run(`CREATE INDEX ${own}_path ON ${own} (path)`)
+          for (const [index, path] of paths.entries())
+            await backend.run(INSERT[dialect].replace(TABLE, own), [`e${String(index).padStart(2, "0")}`, path, "{}"])
+          const found = async (operator: "=" | "IN", value: unknown) => {
+            const query: CollectionQuery = { where: [{ join: "AND", field: "path", operator, value }] }
+            const { text, values } = toSql(query, { ...table(), name: own })[sqlFragment](dialect, 1)
+            return (await backend.all(text, values)).map((row) => row.path)
+          }
+          for (const path of paths) {
+            expect(await found("=", path)).toEqual(path === null ? [] : [path])
+            expect(await found("IN", [path, "/none", 3, null])).toEqual(path === null ? [] : [path])
+          }
+          expect(await found("=", 3)).toEqual([])
+          expect(await found("IN", ["/a", "/ß", ""])).toEqual(["/a", "/ß", ""])
+        }
+      } finally {
+        await drop()
+      }
+    })
+
+    test("an index serves = and IN on a column", async () => {
+      const own = `${TABLE}_plan`
+      await backend.run(`DROP TABLE IF EXISTS ${own}`)
+      try {
+        await backend.run(CREATE[dialect].replace(TABLE, own))
+        await backend.run(`CREATE INDEX ${own}_path ON ${own} (path)`)
+        for (let start = 0; start < 4000; start += 1000) {
+          const values = Array.from({ length: 1000 }, (_, index) => {
+            const id = `e${start + index}`
+            return [id, `/things/${id}`, JSON.stringify({ text: "x".repeat(200) })]
+          })
+          const rows = values.map((_, index) =>
+            dialect === "postgres"
+              ? `($${index * 3 + 1}, $${index * 3 + 2}, CAST(CAST($${index * 3 + 3} AS text) AS jsonb))`
+              : "(?, ?, ?)",
+          )
+          await backend.run(`INSERT INTO ${own} (id, path, data) VALUES ${rows.join(", ")}`, values.flat())
+        }
+        await backend.run(dialect === "mysql" ? `ANALYZE TABLE ${own}` : `ANALYZE ${own}`)
+        for (const [field, values] of [
+          ["id", ["e7", "e70", "e700"]],
+          ["path", ["/things/e7", "/things/e70", "/things/e700"]],
+        ] as const)
+          for (const [operator, value] of [
+            ["=", values[0]],
+            ["IN", values],
+          ] as const) {
+            const query: CollectionQuery = { where: [{ join: "AND", field, operator, value }] }
+            const { text, values: bound } = toSql(query, { ...table(), name: own })[sqlFragment](dialect, 1)
+            const plan = await backend.all(`${dialect === "sqlite" ? "EXPLAIN QUERY PLAN" : "EXPLAIN"} ${text}`, bound)
+            if (dialect === "mysql") expect(["const", "ref", "range"]).toContain(String(plan[0]!.type))
+            else expect(JSON.stringify(plan)).toContain(dialect === "sqlite" ? `SEARCH ${own}` : "Index Cond")
+          }
+      } finally {
+        await backend.run(`DROP TABLE IF EXISTS ${own}`)
+      }
+    })
+
+    test("ids of any text come in code point order", async () => {
+      const ids = `${TABLE}_ids`
+      const rows = ["a", "B", "b", "A", "a b", "a-b", "ab", "é", "e", "z", "Z", "ｚ", "😀", "10", "9", "_"].map((id) =>
+        entry(id, {}),
+      )
+      await backend.run(`DROP TABLE IF EXISTS ${ids}`)
+      try {
+        const create = CREATE[dialect].replace(TABLE, ids)
+        await backend.run(dialect === "mysql" ? `${create} COLLATE utf8mb4_bin` : create)
+        for (const { id } of rows) await backend.run(INSERT[dialect].replace(TABLE, ids), [id, null, "{}"])
+        for (const order of [undefined, "ASC", "DESC"] as const) {
+          const query: CollectionQuery = { skip: 2, limit: 11, order: [["id", order ?? "ASC"]] }
+          const found = runQuery("things", { type: "data" }, rows, query) as ContentEntry[]
+          const { text, values } = toSql(order ? query : { skip: 2, limit: 11 }, { ...table(), name: ids })[
+            sqlFragment
+          ](dialect, 1)
+          expect((await backend.all(text, values)).map(({ id }) => id)).toEqual(found.map(({ id }) => id))
+        }
+      } finally {
+        await backend.run(`DROP TABLE IF EXISTS ${ids}`)
       }
     })
 
@@ -345,6 +465,53 @@ function suite(dialect: Dialect, open: () => Backend, skip?: string): void {
       } finally {
         await backend.run(`DROP TABLE IF EXISTS ${pages}`)
       }
+    })
+
+    test("a select reads the columns its fields are made of, and the body of a page for a text the page does not save", async () => {
+      const bodies = `${TABLE}_bodies`
+      const json = { sqlite: "TEXT", postgres: "jsonb", mysql: "JSON" }[dialect]
+      const body = ["root", {}, ["p", {}, "Words."]]
+      await backend.run(`DROP TABLE IF EXISTS ${bodies}`)
+      try {
+        await backend.run(CREATE[dialect].replace(TABLE, bodies).replace("data ", `body ${json}, data `))
+        for (const [id, data] of Object.entries({
+          a: { title: "T", description: "" },
+          b: { title: "T" },
+          c: { title: null, description: "D" },
+        }))
+          await backend.run(INSERT[dialect].replace(TABLE, bodies), [id, `/${id}`, JSON.stringify(data)])
+        const text = JSON.stringify(body).replaceAll("'", "''")
+        await backend.run(`UPDATE ${bodies} SET body = '${text}'`)
+        const read = async (select: string[], pages: boolean) => {
+          const columns = { ...COLUMNS, body: "body" }
+          const statement = toSql({ select }, { ...table(), name: bodies, columns, pages })[sqlFragment](dialect, 1)
+          const rows = await backend.all(statement.text, statement.values)
+          expect(rows.map(({ id }) => id)).toEqual(["a", "b", "c"])
+          return rows.map((row) =>
+            typeof row.body === "string" ? { ...row, body: JSON.parse(row.body) } : { ...row },
+          ) as Row[]
+        }
+        const names = async (select: string[], pages: boolean) => Object.keys((await read(select, pages))[0]!).sort()
+        const bodiesOf = async (select: string[]) => (await read(select, true)).map((row) => row.body)
+        expect(await names(["path"], true)).toEqual(["id", "path"])
+        expect(await names(["order", "path.x"], true)).toEqual(["data", "id", "path"])
+        expect(await names(["toc", "body"], true)).toEqual(["body", "id"])
+        expect(await names(["title"], false)).toEqual(["data", "id"])
+        expect(await names(["toString"], false)).toEqual(["data", "id"])
+        expect(await bodiesOf(["title"])).toEqual([null, null, body])
+        expect(await bodiesOf(["description", "order"])).toEqual([null, body, null])
+        expect(await bodiesOf(["seo.robots"])).toEqual([null, body, body])
+        expect(await bodiesOf(["title", "headings"])).toEqual([body, body, body])
+      } finally {
+        await backend.run(`DROP TABLE IF EXISTS ${bodies}`)
+      }
+    })
+
+    test("a select binds no value", async () => {
+      const valuesOf = (query: CollectionQuery) =>
+        toSql(query, { ...table(), columns: { ...COLUMNS, body: "body" }, pages: true })[sqlFragment](dialect, 1).values
+      const query = await capture((q) => q.where("n", "=", 2).all())
+      expect(valuesOf({ ...query, select: ["title", "seo", "n"] })).toEqual(valuesOf(query))
     })
 
     test.skipIf(dialect !== "mysql")("LIKE reads the same under NO_BACKSLASH_ESCAPES", async () => {
@@ -400,6 +567,18 @@ test("on sqlite and postgres a value written again in one statement is bound onc
     }
 })
 
+test("an IN on a column binds its list once on sqlite and postgres, and on mysql its strings too, up to 50,000 of them", async () => {
+  const bound = (dialect: Dialect, conditions: number) => {
+    const value = Array.from({ length: 1000 }, (_, index) => `e${index}`)
+    return toSql(
+      { where: Array.from({ length: conditions }, () => ({ join: "OR", field: "id", operator: "IN", value })) },
+      { name: TABLE, dialect, columns: COLUMNS, data: "data", conditions: [] },
+    )[sqlFragment](dialect, 1).values.length
+  }
+  expect([bound("sqlite", 60), bound("postgres", 60)]).toEqual([1, 1])
+  expect([bound("mysql", 1), bound("mysql", 50), bound("mysql", 60)]).toEqual([1001, 50_050, 50_060])
+})
+
 test("a field named like SQL is refused by checkQuery before any SQL is written", () => {
   expect(() =>
     checkQuery({ where: [{ join: "AND", field: "x' OR 1=1 --", operator: "=", value: 1 }] }, FIELDS, "things"),
@@ -434,6 +613,54 @@ test("a fragment is made for its table's dialect", () => {
   const fragment = toSql({}, { name: TABLE, dialect: "mysql", columns: COLUMNS, data: "data", conditions: [] })
   expect((fragment as unknown as { dialect: Dialect }).dialect).toBe("mysql")
   expect(fragment[sqlFragment]("mysql", 1).text).toStartWith("SELECT `id` AS `id`, `path` AS `path`, `data` FROM")
+})
+
+test("on sqlite the primary key gives the rows before and after an id in order", async () => {
+  const backend = sqliteBackend()
+  try {
+    await backend.run(CREATE.sqlite)
+    const table: SqlTable = { name: TABLE, dialect: "sqlite", columns: COLUMNS, data: "data", conditions: [] }
+    for (const [operator, direction] of [
+      ["<", "DESC"],
+      [">", "ASC"],
+    ] as const) {
+      const query = await capture((q) => q.where("id", operator, "e100").order("id", direction).limit(1).all())
+      const { text, values } = toSql(query, table)[sqlFragment]("sqlite", 1)
+      const plan = (await backend.all(`EXPLAIN QUERY PLAN ${text}`, values)).map(({ detail }) => detail)
+      expect(plan).toEqual([`SEARCH ${TABLE} USING INDEX sqlite_autoindex_${TABLE}_1 (id${operator}?)`])
+    }
+  } finally {
+    await backend.close()
+  }
+})
+
+test("on sqlite the primary key gives the id order, so a limit ends the read, and another order is sorted", () => {
+  const db = new Database(":memory:")
+  try {
+    db.run(
+      "CREATE TABLE keyed (site TEXT NOT NULL, id TEXT NOT NULL, path TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id))",
+    )
+    const site = createSqlFragment((_, first) => ({ text: `site = ?${first}`, values: ["a"] }))
+    const isSorted = (query: CollectionQuery) => {
+      const { text, values } = toSql(query, {
+        name: "keyed",
+        dialect: "sqlite",
+        columns: { ...COLUMNS, stem: "id" },
+        data: "data",
+        conditions: [site],
+      })[sqlFragment]("sqlite", 1)
+      const steps = db.prepare(`EXPLAIN QUERY PLAN ${text}`).all(...(values as string[])) as Array<{ detail: string }>
+      return steps.some(({ detail }) => detail.includes("TEMP B-TREE"))
+    }
+    expect(isSorted({ limit: 10 })).toBe(false)
+    expect(isSorted({ limit: 10, skip: 5, where: [{ join: "AND", field: "n", operator: "=", value: 1 }] })).toBe(false)
+    expect(isSorted({ limit: 10, order: [["id", "DESC"]] })).toBe(false)
+    expect(isSorted({ limit: 10, order: [["stem", "ASC"]] })).toBe(false)
+    expect(isSorted({ limit: 10, order: [["path", "ASC"]] })).toBe(true)
+    expect(isSorted({ limit: 10, order: [["id.x", "ASC"]] })).toBe(true)
+  } finally {
+    db.close()
+  }
 })
 
 suite("sqlite", sqliteBackend)

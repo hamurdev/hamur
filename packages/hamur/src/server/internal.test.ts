@@ -6,7 +6,7 @@ import { createEvent } from "./event.ts"
 import { memoryDriver } from "./storage/drivers/memory.ts"
 import { mountConfigured, mountStorage, unmountStorage } from "./storage/index.ts"
 
-test("hamur/server/internal exports exactly BASE_TENANT, DiagnosticError, absoluteUrl, accessRuleOf, allowedPaths, appAccessRuleOf, appAnswers, assertStaticRead, attemptQueued, cacheFork, callerOf, canAs, cdata, cdnPurgeState, clearMemo, configuredHost, createSqlFragment, createTableSource, credentialTenant, declaresAction, defaultCallKeys, derivedCode, diagnostic, disableIdleTimeout, encodeWebp, envValue, escapeXml, exifOrientation, expireTags, explainAs, fetchS3, forgetTenantHosts, formatLinkFindings, fromBase64Url, hasPlatformFiles, hostProblem, identityOf, inFlight, isCacheFork, isEnvRef, isPrerender, leasedDriver, leaveCache, listedRequestHost, listedTenantId, memoized, namedDriver, originCheckPasses, ownRequestURL, paxRecords, perCaller, pinnedFetch, prepareEnqueue, presenceMembers, privateAddress, publicOrigin, publishTopic, purgeCdn, readImageMeta, readSecret, reasonPhrase, refusedKeyText, replaceFile, requestHeaders, requestSource, requireFileAccess, resolveUrl, sameRequestOrigin, sealFor, serverCalls, servesTenants, setQueueSender, sha256Hex, signV4, signatureOf, slashForm, sourceAnswers, sqlFragment, storageMountDriver, storageMounts, tarHeader, tasksReady, tenantAnswerLife, tenantKey, timingSafeEqual, toBase64Url, unownedRequestHost, unsealFor, urlProblem, useOwnedSession, validatorsMatch, watchDecisions, withIdentity and the types HamurPurpose and TarHeader", () => {
+test("hamur/server/internal exports exactly BASE_TENANT, DiagnosticError, absoluteUrl, accessRuleOf, allowedPaths, appAccessRuleOf, appAnswers, assertStaticRead, attemptQueued, cacheFork, callerOf, canAs, cdata, cdnPurgeState, clearMemo, configuredHost, createSqlFragment, createTableSource, credentialTenant, declaresAction, defaultCallKeys, derivedCode, diagnostic, disableIdleTimeout, encodeWebp, enqueueAll, envValue, escapeXml, exifOrientation, expireTags, explainAs, fetchS3, forgetTenantHosts, formatLinkFindings, fromBase64Url, hasPlatformFiles, hostProblem, identityOf, inFlight, isCacheFork, isEnvRef, isPrerender, leasedDriver, leaveCache, listedRequestHost, listedTenantId, memoized, namedDriver, originCheckPasses, ownRequestURL, paxRecords, perCaller, pinnedFetch, prepareEnqueue, presenceMembers, privateAddress, publicOrigin, publishTopic, purgeCdn, readImageMeta, readSecret, reasonPhrase, refusedKeyText, replaceFile, requestHeaders, requestSource, requireFileAccess, resolveUrl, sameRequestOrigin, sealFor, serverCalls, servesTenants, setQueueSender, sha256Hex, signV4, signatureOf, slashForm, sourceAnswers, sqlFragment, storageMountDriver, storageMounts, tarHeader, tasksReady, tenantAnswerLife, tenantKey, timingSafeEqual, toBase64Url, unownedRequestHost, unsealFor, urlProblem, useOwnedSession, validatorsMatch, watchDecisions, withIdentity and the types HamurPurpose and TarHeader", () => {
   expect(Object.keys(internal).sort()).toEqual([
     "BASE_TENANT",
     "DiagnosticError",
@@ -33,6 +33,7 @@ test("hamur/server/internal exports exactly BASE_TENANT, DiagnosticError, absolu
     "diagnostic",
     "disableIdleTimeout",
     "encodeWebp",
+    "enqueueAll",
     "envValue",
     "escapeXml",
     "exifOrientation",
@@ -53,6 +54,7 @@ test("hamur/server/internal exports exactly BASE_TENANT, DiagnosticError, absolu
     "leaveCache",
     "listedRequestHost",
     "listedTenantId",
+    "md5",
     "memoized",
     "namedDriver",
     "originCheckPasses",

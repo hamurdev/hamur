@@ -1,5 +1,6 @@
 import type { SqlFragment } from "hamur/server"
 import { createSqlFragment, sqlFragment } from "hamur/server/internal"
+import { pageSources, type SavedText } from "./page-fields.ts"
 import {
   QueryError,
   type CollectionQuery,
@@ -15,7 +16,7 @@ type Values = ReturnType<SqlFragment[typeof sqlFragment]>["values"]
 export interface SqlTable {
   name: string
   dialect: Dialect
-  /** Entry field to column, `{ id: "id", path: "path", locale: "locale" }`; a column holds text or NULL. */
+  /** Entry field to column, `{ id: "id", path: "path", locale: "locale" }`; a column holds text or NULL, that of `id` never NULL. */
   columns: Readonly<Record<string, string>>
   /** The JSON column every other field is read from, holding the entry's `JSON.stringify`. */
   data: string
@@ -43,12 +44,16 @@ interface Operand {
   json?(): string
   /** True when the value is an array one of whose elements passes `test`. */
   elements(test: (element: Operand) => string): string
+  /** The column the whole value is, which an index may hold. */
+  column?: string
 }
 
 const TRUE = "(1 = 1)"
 const FALSE = "(1 = 0)"
 const RANKS = { boolean: 1, number: 2, string: 3 } as const
 const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+/** The most strings of `IN` lists one MySQL statement binds as values of their own; it takes 65,535 values in all. */
+const MYSQL_LISTED = 50_000
 
 /** A JSON string, then a number, then anything else, in the text postgres writes for a jsonb value. */
 const TOKENS = '("(?:[^"\\\\]|\\\\.)*")|(-?[0-9][0-9.]*)|([^"0-9-]+)'
@@ -70,6 +75,7 @@ const label = (segment: string): string => `."${segment.replaceAll("\\", "\\\\")
 class Writer {
   readonly values: Values = []
   readonly #bound = new Map<string, string>()
+  #listed = 0
 
   constructor(
     readonly table: SqlTable,
@@ -144,6 +150,7 @@ class Writer {
         number: () => this.nothing("double precision"),
         text: () => column,
         elements: () => FALSE,
+        ...(rest.length ? {} : { column }),
       }
     }
     const saved = this.saved(field)
@@ -314,6 +321,29 @@ class Writer {
     return `(${operand.rank()} = ${rank} AND ${this.key(operand, value as string | number | boolean).join(" = ")})`
   }
 
+  /**
+   * `exact`, and before it on a column the strings compared in the column's own collation, which an index serves. Equal bytes
+   * are equal in every collation, so the first test drops no row that `exact` keeps. SQLite's index serves its exact `=`.
+   */
+  indexed(operand: Operand, operator: "=" | "IN", list: readonly unknown[], exact: () => string): string {
+    const texts = list.filter((item) => typeof item === "string")
+    const { column } = operand
+    if (column === undefined || texts.length === 0) return exact()
+    if (operator === "=")
+      return this.dialect === "sqlite" ? exact() : `(${column} = ${this.param(texts[0]!, "text")} AND ${exact()})`
+    if (this.dialect === "mysql") {
+      if (this.#listed + texts.length > MYSQL_LISTED) return exact()
+      this.#listed += texts.length
+      return `(${column} IN (${texts.map((text) => this.param(text, "text")).join(", ")}) AND ${exact()})`
+    }
+    const bound = this.param(JSON.stringify(texts), "text")
+    const test =
+      this.dialect === "sqlite"
+        ? `IN (SELECT "value" FROM json_each(${bound}))`
+        : `= ANY (ARRAY(SELECT jsonb_array_elements_text(CAST(${bound} AS jsonb))))`
+    return `(${column} ${test} AND ${exact()})`
+  }
+
   /** Three-valued: NULL when the field or the value is null, as SQL compares. */
   ordered(operand: Operand, value: unknown, operator: ">" | ">=" | "<" | "<="): string {
     if (value === null || value === undefined) return this.dialect === "postgres" ? "CAST(NULL AS boolean)" : "NULL"
@@ -375,7 +405,7 @@ class Writer {
       case "IS NOT NULL":
         return `(${operand.rank()} IS NOT NULL)`
       case "=":
-        return this.equal(operand, value)
+        return this.indexed(operand, "=", [value], () => this.equal(operand, value))
       case "<>":
         if (value === null || value === undefined) return FALSE
         return `(${operand.rank()} IS NOT NULL AND NOT ${this.equal(operand, value)})`
@@ -383,6 +413,7 @@ class Writer {
       case ">=":
       case "<":
       case "<=":
+        if (typeof value === "string" && this.isId(field)) return `(${this.key(operand, value).join(` ${operator} `)})`
         return this.ordered(operand, value, operator)
       case "IN":
       case "NOT IN": {
@@ -391,7 +422,9 @@ class Writer {
         if (operator === "NOT IN" && list.includes(null)) return FALSE
         const found = () =>
           `(${this.among(operand, list)} OR ${operand.elements((element) => this.among(element, list))})`
-        return operator === "IN" ? found() : `(${operand.rank()} IS NOT NULL AND NOT ${found()})`
+        return operator === "IN"
+          ? this.indexed(operand, "IN", list, found)
+          : `(${operand.rank()} IS NOT NULL AND NOT ${found()})`
       }
       case "BETWEEN":
       case "NOT BETWEEN": {
@@ -434,8 +467,15 @@ class Writer {
     return `(${out})`
   }
 
+  /** The field is the `id` column, never NULL and always text, so the column alone compares and orders it, which an index on it serves. */
+  isId(field: string): boolean {
+    const { columns } = this.table
+    return Object.hasOwn(columns, field) && columns[field] === columns.id
+  }
+
   /** Null first ascending, then the type order, numbers by value and text in code point order. */
   orderBy(field: string, direction: QueryDirection): string {
+    if (this.isId(field)) return `${this.binary(this.quote(this.table.columns.id!))} ${direction}`
     const operand = this.operand(field)
     return [
       `COALESCE(${operand.rank()}, 0)`,
@@ -446,14 +486,40 @@ class Writer {
       .join(", ")
   }
 
+  /** Whether `field` is saved as a string; its name is written as text, so that it takes none of the values a statement may bind. */
+  isSavedText(field: SavedText): string {
+    const data = this.quote(this.table.data)
+    return {
+      sqlite: `json_type(${data}, '$.${field}') = 'text'`,
+      postgres: `jsonb_typeof(CAST(${data} AS jsonb) -> '${field}') = 'string'`,
+      mysql: `JSON_TYPE(JSON_EXTRACT(${data}, '$.${field}')) = 'STRING'`,
+    }[this.dialect]
+  }
+
+  /** The columns the fields `select` names are made of, with the id; every one without `select`. */
+  selected(select: readonly string[] | undefined): string[] {
+    const { columns, data, pages } = this.table
+    const read = (field: string, value = this.quote(columns[field]!)) => `${value} AS ${this.quote(field)}`
+    const names = Object.keys(columns)
+    if (!select) return [...names.map((field) => read(field)), this.quote(data)]
+    const asked = new Set(["id", ...select.map((field) => field.split(".")[0]!)])
+    const others = [...asked].filter((field) => !names.includes(field))
+    const sources = pages ? pageSources(others) : { data: others.length > 0, body: false, texts: [] }
+    if (sources.body) asked.add("body")
+    const list = names.filter((field) => asked.has(field)).map((field) => read(field))
+    if (sources.texts.length && names.includes("body") && !asked.has("body"))
+      list.push(
+        read(
+          "body",
+          `CASE WHEN ${sources.texts.map((field) => this.isSavedText(field)).join(" AND ")} THEN NULL ELSE ${this.quote(columns.body!)} END`,
+        ),
+      )
+    return sources.data ? [...list, this.quote(data)] : list
+  }
+
   statement(query: CollectionQuery): string {
-    const { columns, data, name } = this.table
-    const selected = query.count
-      ? `count(*) AS ${this.quote("count")}`
-      : [
-          ...Object.entries(columns).map(([field, column]) => `${this.quote(column)} AS ${this.quote(field)}`),
-          this.quote(data),
-        ].join(", ")
+    const { name } = this.table
+    const selected = query.count ? `count(*) AS ${this.quote("count")}` : this.selected(query.select).join(", ")
     let text = `SELECT ${selected} FROM ${this.quote(name)}`
     const where = [
       ...this.table.conditions.map((condition) => `(${this.splice(condition)})`),
@@ -461,7 +527,8 @@ class Writer {
     ]
     if (where.length) text += ` WHERE ${where.join(" AND ")}`
     if (query.count) return text
-    const order = [...(query.order ?? []), ["id", "ASC"] as const]
+    const order = [...(query.order ?? [])]
+    if (!order.some(([field]) => this.isId(field))) order.push(["id", "ASC"])
     text += ` ORDER BY ${order.map(([field, direction]) => this.orderBy(field, direction)).join(", ")}`
     if (query.limit !== undefined) text += ` LIMIT ${this.param(query.limit, "bigint")}`
     else if (query.skip)
@@ -473,7 +540,8 @@ class Writer {
 
 /**
  * The query as one SQL statement over `table`, every value bound: the rows of its columns (named by their fields) and the
- * JSON column, or `count` with `query.count`. It answers what the in-memory engine answers; ties, and a query without
+ * JSON column, or `count` with `query.count`. With `query.select` a row has only what those fields and the id are made of, and the
+ * `body` of a page is NULL where its title or description is asked for and saved. It answers what the in-memory engine answers; ties, and a query without
  * `order`, keep `id` order. `query` is one `checkQuery` accepted; over `table.maxValues` bound values, or with a pattern
  * over `table.maxPattern`, it throws a `QueryError`.
  */

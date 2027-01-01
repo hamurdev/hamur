@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import type { ContentEntry } from "../types.ts"
 import { createClientQuery, type ClientQueryConfig } from "./client.ts"
+import { surroundingsOf } from "./navigation.ts"
 import { QueryError } from "./query.ts"
 
 const posts: ContentEntry[] = [
@@ -59,6 +60,33 @@ test('"api" posts the query object, not code, and a 400 message becomes the erro
   await expect(query("blog").where("nope", "=", 1).all()).rejects.toThrow(
     'queryCollection: unknown field "nope" in collection "blog"',
   )
+})
+
+test("only for a collection of rows without an order the endpoint is told whose neighbours are asked", async () => {
+  const sent: object[] = []
+  const rows = { type: "page", expose: true, store: "db" } as const
+  const asked = config("api")
+  Object.assign(asked.collections, { posts: rows, dated: { ...rows, order: ["date", "DESC"] } })
+  const query = createClientQuery(asked, async (body) => {
+    sent.push(body)
+    return body.around
+      ? { previous: [], next: [{ id: "c", path: "/c" }] }
+      : [
+          { id: "a", path: "/a" },
+          { id: "b", path: "/b" },
+        ]
+  })
+  expect(await surroundingsOf(() => query("posts"), "/b", { before: 2 })).toEqual([null, null, { id: "c", path: "/c" }])
+  for (const name of ["dated", "blog"])
+    expect(await surroundingsOf(() => query(name), "/b")).toEqual([{ id: "a", path: "/a" }, null])
+  await query("posts").all()
+  const select = { select: ["path"] }
+  expect(sent).toEqual([
+    { collection: "posts", query: select, around: { path: "/b", before: 2, after: 1 } },
+    { collection: "dated", query: select },
+    { collection: "blog", query: select },
+    { collection: "posts", query: {} },
+  ])
 })
 
 test('"local" imports the chunk once and runs the engine with the collection order', async () => {

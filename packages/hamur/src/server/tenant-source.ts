@@ -11,7 +11,7 @@ export interface TenantSource {
   lookup(host: string): Promise<(SiteTenant & { id: string }) | undefined>
   /** The tenant of `id`, which `siteOfTenant` asks outside a request; without it only an id this instance has served a request of is found. */
   byId?(id: string): Promise<(SiteTenant & { id: string }) | undefined>
-  /** Seconds an answer is kept per instance, default 30. */
+  /** Seconds an answer is kept per instance, default 30. In the last third of them the next request of the host has it asked again in the background. */
   maxAge?: number
   /** Seconds a miss is kept, default 5. */
   missMaxAge?: number
@@ -26,10 +26,10 @@ export function defineTenantSource(source: TenantSource): TenantSource {
 export interface TenantResolver {
   /** Whether a request has a tenant to look for: the config lists tenants or a source is added. */
   readonly active: boolean
-  /** The tenant of `host`, the config list's first, then the source's; `undefined` for the base site, whose own hosts the source is never asked. Rejects with the lookup's error, which it logs. */
-  resolve(host: string): Promise<SiteConfig | undefined>
+  /** The tenant of `host`, the config list's first, then the source's; `undefined` for the base site, whose own hosts the source is never asked. Rejects with the lookup's error, which it logs. `event` is the request that asks, which a lookup in the background may outlive. */
+  resolve(host: string, event?: HamurEvent): Promise<SiteConfig | undefined>
   /** The source's tenant of `host` alone: `undefined` for a host of the config list or of the base site. */
-  answered(host: string): Promise<SiteConfig | undefined>
+  answered(host: string, event?: HamurEvent): Promise<SiteConfig | undefined>
   /** The tenant of `host` without asking the source: the config list's, `null` for the base site, else the source's last answer this instance keeps, past its `maxAge` too; `undefined` when it keeps none. */
   known(host: string): SiteConfig | null | undefined
   /** The site of a request whose lookup failed: no `url`, `name` or `description`, not indexable, no head defaults, tenant `""`. */
@@ -57,6 +57,15 @@ const MISSED_HOSTS = 1_000
 /** Milliseconds a lookup has to answer before it counts as failed. */
 const LOOKUP_TIMEOUT = 5_000
 const ANSWER_LIFE = LOOKUP_TIMEOUT + MAX_AGE * 1000
+/** The last part of `maxAge` in which a kept answer is asked again ahead of its end. */
+const AHEAD = 1 / 3
+
+interface Kept {
+  site: SiteConfig
+  until: number
+  /** It was asked again ahead of its end, which is tried once: after a failure the answer stays until `until`. */
+  renewed?: true
+}
 
 const seconds = (value: unknown, fallback: number): number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback
@@ -67,15 +76,17 @@ export function createTenantResolver(options: {
   source?: TenantSource
   /** The base site's own hosts: those of `site.url` and the public origin. */
   baseHosts: () => readonly string[]
+  /** Starts `work` where it can outlive the answer of `event`; `false` when nothing would hold it. Without it no answer is asked again ahead of its end. */
+  background?: (work: () => Promise<unknown>, event: HamurEvent | undefined) => boolean
   warn: (message: string) => void
   error: (message: string) => void
 }): TenantResolver {
-  const { site, tenants, source, baseHosts, warn, error } = options
+  const { site, tenants, source, baseHosts, background, warn, error } = options
   const ids = new Map<string, SiteConfig>()
   for (const tenant of tenants.values()) if (!ids.has(tenant.tenant)) ids.set(tenant.tenant, tenant)
   const maxAge = seconds(source?.maxAge, MAX_AGE) * 1000
   const missMaxAge = seconds(source?.missMaxAge, MISS_MAX_AGE) * 1000
-  const kept = new Map<string, { site: SiteConfig; until: number }>()
+  const kept = new Map<string, Kept>()
   const missed = new Map<string, number>()
   const asking = new Map<string, Promise<SiteConfig | undefined>>()
   const primaryHosts = new Map<string, string>()
@@ -113,6 +124,7 @@ export function createTenantResolver(options: {
   }
 
   const missId = (id: string): undefined => {
+    primaryHosts.delete(id)
     bounded(missedIds, id, MISSED_HOSTS)
     missedIds.set(id, Date.now() + missMaxAge)
     return undefined
@@ -144,14 +156,16 @@ export function createTenantResolver(options: {
   const isBase = (host: string) => baseHosts().includes(host)
 
   /**
-   * The source's answer, asked again while `stale` says a `forget` overtook it. All attempts together have
-   * `LOOKUP_TIMEOUT`; a failure is logged as the source failing for `asked`.
+   * What `take` makes of the source's answer, asked again while `stale` says a `forget` overtook it; `take` runs in the
+   * same turn as that check, so no `forget` comes between them. All attempts together have `LOOKUP_TIMEOUT`; a failure is
+   * logged as the source failing for `asked`.
    */
   async function answerOf(
     call: () => Promise<unknown>,
     asked: string,
     stale: (answer: unknown, forgotten: ReadonlySet<string>) => boolean,
-  ): Promise<unknown> {
+    take: (answer: unknown) => SiteConfig | undefined,
+  ): Promise<SiteConfig | undefined> {
     let timer: ReturnType<typeof setTimeout> | undefined
     let late = false
     const forgotten = new Set<string>()
@@ -160,7 +174,8 @@ export function createTenantResolver(options: {
       for (;;) {
         forgotten.clear()
         const answer = await call()
-        if (late || !stale(answer, forgotten)) return answer
+        if (late) return undefined
+        if (!stale(answer, forgotten)) return take(answer)
       }
     }
     try {
@@ -206,69 +221,91 @@ export function createTenantResolver(options: {
     return tenant
   }
 
-  async function ask(from: TenantSource, host: string): Promise<SiteConfig | undefined> {
-    const answer = await answerOf(
+  function ask(from: TenantSource, host: string): Promise<SiteConfig | undefined> {
+    return answerOf(
       () => from.lookup(host),
       `host ${JSON.stringify(host)}`,
       (answer, forgotten) => forgotten.has(host) || holds(answer, forgotten),
+      (answer) => {
+        if (answer === undefined || answer === null) return miss(host)
+        const tenant = checked(answer, undefined, host)
+        if (Array.isArray(tenant)) return drop(host, tenant)
+        const found = tenantSite(site, tenant)
+        primary(tenant.id, tenant.hosts[0]!)
+        missedIds.delete(tenant.id)
+        return keep(host, found)
+      },
     )
-    if (answer === undefined || answer === null) return miss(host)
-    const tenant = checked(answer, undefined, host)
-    if (Array.isArray(tenant)) return drop(host, tenant)
-    const found = tenantSite(site, tenant)
-    primary(tenant.id, tenant.hosts[0]!)
-    missedIds.delete(tenant.id)
-    return keep(host, found)
   }
 
-  async function askId(byId: NonNullable<TenantSource["byId"]>, id: string): Promise<SiteConfig | undefined> {
-    // a miss names no host, so any `forget` may be the write that made the id
-    const answer = await answerOf(
+  function askId(byId: NonNullable<TenantSource["byId"]>, id: string): Promise<SiteConfig | undefined> {
+    return answerOf(
       () => byId(id),
       `id ${JSON.stringify(id)}`,
+      // a miss names no host, so any `forget` may be the write that made the id
       (answer, forgotten) => (answer === undefined || answer === null ? forgotten.size > 0 : holds(answer, forgotten)),
+      (answer) => {
+        if (answer === undefined || answer === null) return missId(id)
+        const tenant = checked(answer, id)
+        if (Array.isArray(tenant)) return dropId(id, tenant)
+        const found = tenantSite(site, tenant)
+        primary(id, tenant.hosts[0]!)
+        for (const host of tenant.hosts) keep(host, found)
+        return found
+      },
     )
-    if (answer === undefined || answer === null) return missId(id)
-    const tenant = checked(answer, id)
-    if (Array.isArray(tenant)) return dropId(id, tenant)
-    const found = tenantSite(site, tenant)
-    primary(id, tenant.hosts[0]!)
-    for (const host of tenant.hosts) keep(host, found)
-    return found
+  }
+
+  /** The running lookup of `key`, started when none runs. */
+  function joined(
+    running: Map<string, Promise<SiteConfig | undefined>>,
+    key: string,
+    start: () => Promise<SiteConfig | undefined>,
+  ): Promise<SiteConfig | undefined> {
+    let pending = running.get(key)
+    if (!pending) {
+      pending = start().finally(() => running.delete(key))
+      running.set(key, pending)
+    }
+    return pending
+  }
+
+  /** The site of a kept answer, which is asked again in the background once little of its time is left. */
+  function served(
+    hit: Kept,
+    now: number,
+    again: () => Promise<unknown>,
+    event?: HamurEvent,
+  ): Promise<SiteConfig | undefined> {
+    if (!hit.renewed && hit.until - now <= maxAge * AHEAD && background?.(() => again().catch(() => {}), event))
+      hit.renewed = true
+    return Promise.resolve(hit.site)
   }
 
   function sourceById(byId: NonNullable<TenantSource["byId"]>, id: string): Promise<SiteConfig | undefined> {
     const now = Date.now()
-    const host = primaryHosts.get(id)
-    const hit = host === undefined ? undefined : kept.get(host)
-    if (hit && hit.until > now && hit.site.tenant === id) return Promise.resolve(hit.site)
     const until = missedIds.get(id)
     if (until !== undefined && until > now) return Promise.resolve(undefined)
-    let pending = askingIds.get(id)
-    if (!pending) {
-      pending = askId(byId, id).finally(() => askingIds.delete(id))
-      askingIds.set(id, pending)
-    }
-    return pending
+    const again = () => joined(askingIds, id, () => askId(byId, id))
+    const host = primaryHosts.get(id)
+    const hit = host === undefined ? undefined : kept.get(host)
+    if (hit && hit.until > now && hit.site.tenant === id) return served(hit, now, again)
+    return again()
   }
 
-  function answered(host: string): Promise<SiteConfig | undefined> {
+  function answered(host: string, event?: HamurEvent): Promise<SiteConfig | undefined> {
     if (!source || tenants.has(host) || isBase(host)) return Promise.resolve(undefined)
     const now = Date.now()
+    const again = () => joined(asking, host, () => ask(source, host))
     const hit = kept.get(host)
-    if (hit && hit.until > now) return Promise.resolve(hit.site)
+    if (hit && hit.until > now) return served(hit, now, again, event)
     const until = missed.get(host)
     if (until !== undefined && until > now) return Promise.resolve(undefined)
-    let pending = asking.get(host)
-    if (!pending) {
-      pending = ask(source, host).finally(() => asking.delete(host))
-      asking.set(host, pending)
-    }
-    return pending
+    return again()
   }
 
-  async function resolve(host: string): Promise<SiteConfig | undefined> {
-    return tenants.get(host) ?? answered(host)
+  async function resolve(host: string, event?: HamurEvent): Promise<SiteConfig | undefined> {
+    return tenants.get(host) ?? answered(host, event)
   }
 
   function known(host: string): SiteConfig | null | undefined {
@@ -403,13 +440,13 @@ export async function resolveKeyTenant(resolver: TenantResolver | null | undefin
 async function findTenant(resolver: TenantResolver, event: HamurEvent, host: string): Promise<void> {
   const state = eventInternals(event)
   const forwarded = unlistedForwardedHost(event)
-  const answer = forwarded && (await resolver.answered(forwarded.name))
+  const answer = forwarded && (await resolver.answered(forwarded.name, event))
   if (answer) {
     state.admittedHost = forwarded.host
     state.tenant = answer
     return
   }
-  state.tenant = (await resolver.resolve(host)) ?? null
+  state.tenant = (await resolver.resolve(host, event)) ?? null
 }
 
 const callers = new WeakMap<Request, HamurEvent | null>()

@@ -42,6 +42,8 @@ export default async function openBunSql({
     const bind = (params: unknown[]) =>
       dialect === "postgres" ? params.map((value) => (Array.isArray(value) ? client.array(value) : value)) : params
     return {
+      // A deadlock ends a MySQL transaction, and the statements sent behind it would commit one by one.
+      pipelined: dialect === "postgres",
       all: async (text, params) => [...(await client.unsafe<Record<string, unknown>[]>(text, bind(params)))],
       async run(text, params) {
         const result = await client.unsafe(text, bind(params))

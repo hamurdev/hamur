@@ -1,4 +1,4 @@
-import { DiagnosticError } from "hamur/server/internal"
+import { DiagnosticError, enqueueAll, type PreparedRun } from "hamur/server/internal"
 import type { Logger } from "hamur/server"
 import { CHANNELS, type Delivery, type Recipient } from "../types.ts"
 import type { QueuedDelivery } from "./queue.ts"
@@ -11,7 +11,7 @@ export interface NotifyDeps extends DeliverDeps {
   queue: boolean
   pack: (delivery: Delivery) => Promise<QueuedDelivery>
   /** Throws for a payload the queue cannot take; the function it returns queues it. */
-  prepare: (delivery: QueuedDelivery) => () => Promise<void>
+  prepare: (delivery: QueuedDelivery) => PreparedRun
   /** The `site.url` of the current request. */
   site: () => string | undefined
   log: () => Pick<Logger, "warn" | "error">
@@ -57,11 +57,7 @@ async function factId(fact: string, name: string, channel: string, { type, id }:
 }
 
 /** Every queued run, before the first is handed off: one the queue cannot take rejects the call with nothing queued. */
-async function prepareAll(
-  deps: NotifyDeps,
-  deliveries: readonly Delivery[],
-  label: string,
-): Promise<Array<() => Promise<void>>> {
+async function prepareAll(deps: NotifyDeps, deliveries: readonly Delivery[], label: string): Promise<PreparedRun[]> {
   const packed = await Promise.all(deliveries.map(deps.pack))
   return packed.map((delivery) => {
     try {
@@ -125,14 +121,14 @@ export function createNotify(deps: NotifyDeps) {
     // callHandler of hamur/test has no tasks, and a test reads the record right after the call
     const queued = options.queue ?? deps.queue
     const runs = queued && !deps.record ? await prepareAll(deps, list, label) : undefined
-    const settled = await Promise.allSettled(
-      runs
-        ? runs.map((run) => run())
-        : list.map(async (delivery) => {
+    const settled = runs
+      ? await enqueueAll(runs)
+      : await Promise.allSettled(
+          list.map(async (delivery) => {
             const unconfirmed = await deliver(deps, delivery, queued, log)
             if (unconfirmed) throw unconfirmed
           }),
-    )
+        )
     const failures = settled.flatMap((entry, at) =>
       entry.status === "rejected" ? [{ delivery: list[at]!, error: entry.reason as unknown }] : [],
     )

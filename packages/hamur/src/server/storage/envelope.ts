@@ -17,6 +17,9 @@ export function wrap(value: Uint8Array, expires?: number): Uint8Array {
 /** Bytes enough for the header: an expiry time in ms has at most 16 digits, then the newline. */
 export const HEADER_MAX = 32
 
+/** The status of a ranged read of an object that holds no bytes. */
+export const EMPTY_OBJECT = 416
+
 function header(bytes: Uint8Array, where: string): { end: number; expires: number } | undefined {
   const end = bytes.indexOf(NEWLINE)
   const expires = end === -1 ? Number.NaN : Number(decoder.decode(bytes.subarray(0, end)))

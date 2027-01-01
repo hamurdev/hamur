@@ -64,7 +64,8 @@ export function registerLiveAnnouncer(
   return () => {
     if (!announcers.delete(announcer)) return
     for (const region of Object.values(announcer.regions)) {
-      discard(region)
+      region.queue.clear()
+      region.timer.clear()
       if (region.lastText) clear(region)
     }
   }
@@ -145,7 +146,9 @@ function write(announcer: Announcer, priority: LiveAnnouncerPoliteness) {
       !available(pending)
     ) {
       mergeQueue(queue, pending.queue)
-      discard(pending)
+      pending.queue.clear()
+      // Cancel a mount hold, but keep the clear deadline of an earlier write.
+      if (!pending.lastText) pending.timer.clear()
     }
   }
   // A fallback may already hold newer messages. Sort only this private copy.
@@ -165,11 +168,6 @@ function write(announcer: Announcer, priority: LiveAnnouncerPoliteness) {
   )
 
   region.timer.start(LIVE_ANNOUNCER_CLEAR_DELAY, () => clear(region))
-}
-
-function discard(region: Region) {
-  region.queue.clear()
-  region.timer.clear()
 }
 
 function clear(region: Region) {

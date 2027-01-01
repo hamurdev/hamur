@@ -16,6 +16,13 @@ declare module "@hamur/image" {
       }
   export interface ImageBlobStore {
     get(pathname: string): Promise<Blob | undefined>
+    head?(pathname: string): Promise<
+      | {
+          size: number
+          etag?: string
+        }
+      | undefined
+    >
     allow?(key: string, event: HamurEvent): ImageBlobAnswer | Promise<ImageBlobAnswer>
   }
   export type ImageFit = "cover" | "contain" | "fill" | "inside" | "outside"

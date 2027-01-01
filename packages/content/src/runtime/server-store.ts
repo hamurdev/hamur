@@ -19,8 +19,8 @@ export function serverStore(): ContentStore | undefined {
 /** What answers the queries of the collections with `store: "db"`. */
 export interface DbStore {
   /**
-   * The entries `query` finds in the collection of `grant`, its one entry alone with `grant.only`, in its order, or their number with `query.count`; `select` is applied by the caller, so a field costly to
-   * make may be a getter.
+   * The entries `query` finds in the collection of `grant`, its one entry alone with `grant.only`, in its order, or their number with `query.count`. The caller applies `query.select`: an
+   * entry needs no field but those and its `id`, may have others, and a field costly to make may be a getter.
    * `event` is the request a query from a handler names; without it the query runs for the request in context, or at build.
    */
   query(grant: ReadGrant, query: CollectionQuery, event?: HamurEvent): Promise<ContentEntry[] | number>

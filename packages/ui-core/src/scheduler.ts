@@ -456,6 +456,12 @@ export interface SchedulerSlots {
   rowCount: number
 }
 
+// Slot IDs and keyboard offsets have minute precision. Normalize before counting rows.
+function durationMinutes(value: number, fallback: number) {
+  const minutes = Math.round(value)
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : fallback
+}
+
 /** The rows of a day; a window that is not a multiple of `slotDuration` is rounded up. */
 export function getSchedulerSlots(options: {
   minTime: string
@@ -467,7 +473,7 @@ export function getSchedulerSlots(options: {
   if (max <= min) {
     max = DAY_MINUTES
   }
-  const duration = options.slotDuration > 0 ? options.slotDuration : 30
+  const duration = durationMinutes(options.slotDuration, 30)
   const rowCount = Math.max(1, Math.ceil((max - min) / duration))
   const starts = Array.from({ length: rowCount }, (_, index) => min + index * duration)
   return { min, max, starts, rowCount }
@@ -622,7 +628,7 @@ export function layoutSchedulerSegments(
   segments: readonly SchedulerSegment[],
   options: { minTime: string; slotDuration: number },
 ): SchedulerSegmentLayout[] {
-  const slotDuration = options.slotDuration > 0 ? options.slotDuration : 30
+  const slotDuration = durationMinutes(options.slotDuration, 30)
   const min = parseSchedulerTime(options.minTime) ?? 0
   const sorted = [...segments].sort((a, b) => {
     const byDate = compareDates(a.date, b.date)
@@ -1065,7 +1071,7 @@ export function resolveSchedulerModel(input: SchedulerModelInput): SchedulerMode
       ? Math.floor(input.firstDayOfWeek) % 7
       : info.firstDay
   ) as Weekday
-  const slotDuration = input.slotDuration > 0 ? input.slotDuration : 30
+  const slotDuration = durationMinutes(input.slotDuration, 30)
   const timeGrid = input.view !== 'month' && input.view !== 'agenda'
   const slots = getSchedulerSlots(timeGrid ? input : { ...FULL_DAY, slotDuration })
   const range = input.date
@@ -1128,9 +1134,9 @@ export function resolveSchedulerModel(input: SchedulerModelInput): SchedulerMode
     timeGrid,
     slots,
     slotDuration,
-    snapDuration: input.snapDuration > 0 ? input.snapDuration : 15,
-    largeStep: input.largeStep > 0 ? input.largeStep : 60,
-    defaultEventDuration: input.defaultEventDuration > 0 ? input.defaultEventDuration : 60,
+    snapDuration: durationMinutes(input.snapDuration, 15),
+    largeStep: durationMinutes(input.largeStep, 60),
+    defaultEventDuration: durationMinutes(input.defaultEventDuration, 60),
     agendaDays: input.agendaDays,
     fixedWeeks: input.fixedWeeks,
     ...window,

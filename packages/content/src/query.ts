@@ -47,10 +47,10 @@ export function queryCollection<N extends CollectionName>(
 export function queryCollection<T = ContentEntry>(name: CollectionName): CollectionQueryBuilder<T>
 export function queryCollection(name: string): CollectionQueryBuilder<any, never, any> {
   if (!import.meta.server) return inBrowser(name)
-  return createQuery((query) => {
+  return createQuery((query, around) => {
     const store = serverStore()
     if (!store) throw new QueryError("the content store is not loaded; add content() to use")
-    return queryStore(store, name, query)
+    return queryStore(store, name, query, undefined, { around })
   })
 }
 

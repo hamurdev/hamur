@@ -124,7 +124,9 @@ The `null` driver drops every write and reads as empty, so `storage: { cache: nu
 
 ### `github`
 
-- The `github` driver reads the files of a repository, so a mount can serve content that lives in Git: `storage: { docs: github({ repo: "acme/site", dir: "content", token: env("GITHUB_TOKEN") }) }`. The path `a/b/c.json` is the key `a:b:c.json`. It lists the files with one call to the GitHub API and keeps the list for `ttl` seconds, so a new commit shows after that long; a file is fetched when you read it.
+- The `github` driver reads the files of a repository, so a mount can serve content that lives in Git: `storage: { docs: github({ repo: "acme/site", dir: "content", token: env("GITHUB_TOKEN") }) }`. The path `a/b/c.json` is the key `a:b:c.json`. It lists the files with one call to the GitHub API and keeps the list for `ttl` seconds, so a new commit shows after that long; a file is fetched when you first read it.
+- The bytes of a file are kept in memory by the sha GitHub gives its content, so a file that has not changed is not fetched again, and reads at once share one request. Each mount keeps at most 32 MiB, the oldest download leaving first; a larger file is fetched at every read, and a request that fails is not kept.
+- A read answers from memory only for a file the current list names. When a token loses access to a private repository, its files are still read for as long as the list is kept, at most `ttl` seconds; then fetching the list fails and so does every read. `ttl: 0` asks for the list at every read.
 - Without a `token` GitHub allows 60 requests an hour per IP address, and a private repository is not found.
 - Files are read as server assets are: `getItem` parses a `.json` file, gives other text files (`.md`, `.txt`, `.yaml`, …) as a string and any other file as bytes, and `getItemRaw` gives the bytes of any file.
 - A read gets the file of the commit the list came from, even if the branch has moved since.
@@ -171,6 +173,7 @@ The entry in `wrangler.jsonc` for a `cloudflare-kv` mount:
 - `url` is `https://<username>:<password>@<host>` or the `mysql://<username>:<password>@<host>` string PlanetScale shows for a password (`http://` is accepted only for `localhost`); keep it in an environment variable, not in the config file.
 - Items live in one table, `hamur_storage` unless `table` says otherwise, created at first use: give each `planetscale` mount its own table.
 - A branch with safe migrations refuses that `CREATE TABLE`; create the table through a deploy request (`key VARBINARY(1024) NOT NULL PRIMARY KEY`, `value LONGBLOB NOT NULL`, `expires BIGINT`, `mtime BIGINT`) and the driver uses it.
+- `getKeys` and `clear` of a prefix search that primary key, so they read what is under the prefix and not the whole table. The first such call reads the column's type (`SHOW COLUMNS`); a table whose `key` is not `VARBINARY` is scanned instead.
 - A key is at most 1023 bytes and a value at most 30 MiB: a larger one throws `planetscale storage value of key … is too large`, naming the limit.
 - `increment` is atomic across instances: it runs in a transaction under the row's lock, in five requests.
 - The API takes no parameters, so the driver writes keys and values as hex literals; nothing you store can change the statement.

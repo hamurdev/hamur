@@ -241,6 +241,7 @@ function suite(label: string, dialect: Dialect, open: () => Connector | Promise<
   describe.skipIf(skip !== undefined)(`tableEntities on ${label}${skip ? ` (skipped: ${skip})` : ""}`, () => {
     const flag = dialect === "postgres" ? "boolean" : "integer"
     const TABLES = ["hamur_te_docs", "hamur_te_editors", "hamur_te_groups", "hamur_te_labels", "hamur_te_above"]
+    const OTHERS = ["hamur_te_keys", "hamur_te_forms", ...[0, 1, 2, 3].map((at) => `hamur_te_seek_${at}`)]
     let db: Database
     let Document: EntitySource
     let ids: string[]
@@ -248,7 +249,7 @@ function suite(label: string, dialect: Dialect, open: () => Connector | Promise<
 
     beforeAll(async () => {
       db = createDatabase("default", dialect, open)
-      for (const table of [...TABLES, "hamur_te_keys", "hamur_te_forms"]) await db.exec(`drop table if exists ${table}`)
+      for (const table of [...TABLES, ...OTHERS]) await db.exec(`drop table if exists ${table}`)
       await db.exec(
         `create table hamur_te_docs (id varchar(32) primary key, owner_id varchar(32) not null, title varchar(64) not null, note varchar(32), size integer not null, score integer, is_public ${flag} not null, locked ${flag}, folder_id varchar(32))`,
       )
@@ -320,8 +321,7 @@ function suite(label: string, dialect: Dialect, open: () => Connector | Promise<
     }, TIMEOUT)
 
     afterAll(async () => {
-      for (const table of [...TABLES, "hamur_te_keys", "hamur_te_forms"])
-        await db.exec(`drop table if exists ${table}`).catch(() => {})
+      for (const table of [...TABLES, ...OTHERS]) await db.exec(`drop table if exists ${table}`).catch(() => {})
       await db.close()
     })
 
@@ -439,6 +439,69 @@ function suite(label: string, dialect: Dialect, open: () => Connector | Promise<
           }
           expect({ text, found: found.sort() }).toEqual({ text, found: expected.sort() })
           expect(found).not.toEqual([])
+        }
+      },
+      TIMEOUT,
+    )
+
+    test(
+      "an index serves the list whatever type the owner's column has, once a first list inside a transaction gave the same rows",
+      async () => {
+        const uuid = (at: number) => `123e4567-e89b-12d3-a456-${String(at).padStart(12, "0")}`
+        const number = (at: number) => String(at)
+        const types: Array<[string, (at: number) => string]> = [
+          ["varchar(64)", (at) => `user ${at}`],
+          ["bigint", number],
+          ["integer", number],
+          [dialect === "postgres" ? "uuid" : "char(36)", uuid],
+        ]
+        for (const [at, [type, owner]] of types.entries()) {
+          const table = `hamur_te_seek_${at}`
+          await db.exec(`create table ${table} (id varchar(32) primary key, owner_id ${type} not null)`)
+          const rows = Array.from({ length: 3000 }, (_, row) => `('d${row}', '${owner(row % 1000)}')`)
+          await db.exec(`insert into ${table} values ${rows.join(", ")}`)
+          await db.exec(
+            `create index ${table}_owner on ${table} (${dialect === "sqlite" ? "CAST(owner_id AS TEXT)" : "owner_id"})`,
+          )
+          await db.exec(dialect === "mysql" ? `analyze table ${table}` : `analyze ${table}`)
+          const none = { join: { table: "hamur_te_editors", key: "document_id", value: "value" } }
+          const source = createTableSource(
+            {
+              table,
+              attributes: {
+                ...{ owner: "owner_id", title: "id", size: "id", public: "id" },
+                ...{ editors: none, groups: none, labels: none },
+              },
+            },
+            () => db,
+          )
+          app(`permit (principal, action, resource) when { resource.owner == principal };`, source)
+          const condition = () =>
+            authorizedWhere(request(owner(7)), "view", "Document", {
+              context: { ip: { __extn: { fn: "ip", arg: "::1" } } },
+              alias: "d",
+            })
+          const list = createSqlFragment(() => ({ text: `select d.id from ${table} d where`, values: [] }))
+          const first = await db.transaction(async (tx) => tx.sql<{ id: string }>`${list} ${await condition()}`)
+          const where = await condition()
+          const found = await db.sql<{ id: string }>`${list} ${where}`
+          for (const rows of [first, found])
+            expect([type, rows.map(({ id }) => id).sort()]).toEqual([type, ["d1007", "d2007", "d7"]])
+          const explain = createSqlFragment((on) => ({
+            text: on === "sqlite" ? "explain query plan" : "explain",
+            values: [],
+          }))
+          const plan = await db.sql`${explain} ${list} ${where}`
+          if (dialect === "mysql")
+            expect(plan).toEqual([expect.objectContaining({ type: "ref", key: `${table}_owner` })])
+          else {
+            const used = dialect === "sqlite" ? `SEARCH d USING INDEX ${table}_owner (<expr>=?)` : `${table}_owner`
+            expect([type, JSON.stringify(plan)]).toEqual([type, expect.stringContaining(used)])
+          }
+          const between =
+            await db.sql`select d.id, ${"before"} as b from ${createSqlFragment(() => ({ text: table, values: [] }))} d
+            where d.id <> ${"d7"} and ${where} and d.id <> ${"d2007"}`
+          expect([type, between]).toEqual([type, [{ id: "d1007", b: "before" }]])
         }
       },
       TIMEOUT,

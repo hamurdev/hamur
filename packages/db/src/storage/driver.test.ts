@@ -8,7 +8,7 @@ import openBunSqlite from "../connectors/bun-sqlite.ts"
 import openD1 from "../connectors/d1.ts"
 import { fakeD1 } from "../connectors/d1-fake.ts"
 import { createDatabase } from "../runtime/database.ts"
-import type { Database, Dialect } from "../types.ts"
+import type { Database, Dialect, RunResult } from "../types.ts"
 import { mountStorage, unmountStorage, useStorage, withLock } from "hamur/server"
 import { storageMountDriver } from "hamur/server/internal"
 import { dbStorageDriver, MAX_KEY_BYTES } from "./driver.ts"
@@ -420,6 +420,41 @@ for (const target of targets) {
         expect(await found()).toBe(1)
       })
 
+      test.skipIf(target.dialect !== "postgres")("a prefix searches an index, without a scan", async () => {
+        const { db, table, driver } = await fresh()
+        await driver.setItems(Array.from({ length: 5000 }, (_, i) => ({ key: `k:${i}`, value: encode("v") })))
+        await db.exec(`ANALYZE "${table}"`)
+        const spies = [spyOn(db, "sql"), spyOn(db, "run")]
+        expect(await driver.getKeys("k:12:")).toEqual([])
+        expect(await driver.getKeys("k:12")).toEqual(["k:12"])
+        await driver.clear("none:")
+        await driver.clear("none")
+        const statements = spies.flatMap((spy) => spy.mock.calls as unknown as [TemplateStringsArray, ...unknown[]][])
+        for (const spy of spies) spy.mockRestore()
+        expect(statements).toHaveLength(4)
+        for (const [parts, ...params] of statements) {
+          const raw = [`EXPLAIN ${parts[0]}`, ...parts.slice(1)]
+          const plan = await db.sql<{ "QUERY PLAN": string }>(Object.assign(raw, { raw }), ...(params as never[]))
+          expect(plan.map((row) => row["QUERY PLAN"]).join("\n")).not.toContain("Seq Scan")
+        }
+      })
+
+      test.skipIf(target.dialect !== "postgres")("only an empty table is given the prefix index", async () => {
+        const { db, table } = await fresh()
+        await db.exec(
+          `CREATE TABLE "${table}" ("key" TEXT PRIMARY KEY, "value" BYTEA NOT NULL, "expires" BIGINT, "mtime" BIGINT)`,
+        )
+        await db.exec(`INSERT INTO "${table}" VALUES ('a:1', 'x', NULL, NULL)`)
+        const text = `SELECT 1 FROM pg_indexes WHERE tablename = '${table}' AND indexname = '${table}_prefix_idx'`
+        const found = async () => (await db.sql(Object.assign([text], { raw: [text] }) as never)).length
+        const first = dbStorageDriver(() => db, { table })
+        expect(await first.getKeys("a:")).toEqual(["a:1"])
+        expect(await found()).toBe(0)
+        await first.clear("")
+        await dbStorageDriver(() => db, { table }).getKeys("")
+        expect(await found()).toBe(1)
+      })
+
       test("every 128th write deletes a bounded number of expired rows", async () => {
         const { db, table, driver } = await fresh()
         for (let i = 0; i < 120; i++) await driver.setItem(`gone:${i}`, encode("x"), Date.now() - 1000)
@@ -440,6 +475,82 @@ for (const target of targets) {
     },
   )
 }
+
+describe.skipIf(!mysqlUrl)("increment on mysql", () => {
+  /** A driver whose connector counts what it is asked; `answer` changes what a write answers. */
+  async function counted(answer = (result: RunResult): RunResult => result) {
+    const connector = await openBunSql({ name: "test", dialect: "mysql", url: mysqlUrl })
+    const calls = { run: 0, transaction: 0 }
+    const db = createDatabase("test", "mysql", () => ({
+      ...connector,
+      run: async (text, params) => (calls.run++, answer(await connector.run(text, params))),
+      transaction: (fn) => (calls.transaction++, connector.transaction(fn)),
+    }))
+    databases.push(db)
+    const table = `hamur_i${process.pid}_${++tables}`
+    await db.exec(`DROP TABLE IF EXISTS \`${table}\``)
+    const driver = dbStorageDriver(() => db, { table })
+    /** Opens the table and asks the connection for its ids, which only the first increment does. */
+    await driver.increment("warm", 1)
+    Object.assign(calls, { run: 0, transaction: 0 })
+    return { driver, calls }
+  }
+
+  test("a count is one statement: a new key, a kept one, an expired one, up, down and by 0", async () => {
+    const { driver, calls } = await counted()
+    const later = Date.now() + 60_000
+    expect(await driver.increment("n", 3, later)).toBe(3)
+    expect(await driver.increment("n", -10, later + 1)).toBe(-7)
+    expect(await driver.increment("n", 0)).toBe(-7)
+    expect(await driver.increment("n", 0)).toBe(-7)
+    expect(calls).toEqual({ run: 4, transaction: 0 })
+    expect((await driver.getMeta("n"))?.expires).toBe(later)
+    await driver.setItem("e", encode("41"), Date.now() - 1000)
+    calls.run = 0
+    expect(await driver.increment("e", 5, later)).toBe(5)
+    expect(calls).toEqual({ run: 1, transaction: 0 })
+    expect((await driver.getMeta("e"))?.expires).toBe(later)
+  })
+
+  test("15 digits are the most one statement adds; a longer count is exact too", async () => {
+    const { driver, calls } = await counted()
+    const most = 10 ** 15 - 1
+    for (const sign of [1, -1]) {
+      await driver.setItem("k", encode(String(sign * most)))
+      expect(await driver.increment("k", sign * most)).toBe(sign * 2 * most)
+      expect(calls.transaction).toBe(0)
+      expect(await driver.increment("k", sign)).toBe(sign * (2 * most + 1))
+      expect(await driver.increment("k", sign * (Number.MAX_SAFE_INTEGER - 2 * most - 1))).toBe(
+        sign * Number.MAX_SAFE_INTEGER,
+      )
+      expect(await driver.increment("k", sign)).toBeUndefined()
+      expect(await driver.getItem("k")).toEqual(encode(String(sign * Number.MAX_SAFE_INTEGER)))
+      expect(calls.transaction).toBe(3)
+      calls.transaction = 0
+    }
+  })
+
+  test("a number with a line break after it is refused and left as it is", async () => {
+    const { driver } = await counted()
+    for (const value of ["5\n", "5\r\n", "\n5", " 5", "5 "]) {
+      await driver.setItem("k", encode(value))
+      expect(await driver.increment("k", 1)).toBeUndefined()
+      expect(await driver.getItem("k")).toEqual(encode(value))
+    }
+  })
+
+  test("a connection that returns no insert id, or a rounded one, counts in a transaction", async () => {
+    for (const answer of [
+      ({ changes }: RunResult) => ({ changes }),
+      ({ changes, lastInsertId }: RunResult) => ({ changes, lastInsertId: Math.fround(Number(lastInsertId)) }),
+    ]) {
+      const { driver, calls } = await counted(answer)
+      const results = await Promise.all(Array.from({ length: 20 }, () => driver.increment("n", 1)))
+      expect(results.map(Number).sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
+      expect(calls).toEqual({ run: 0, transaction: 20 })
+    }
+  })
+})
 
 test("the driver names itself db, which @hamur/auth's single-use check counts as atomic; a copy of it is a custom driver", async () => {
   const unused = (): Database => {

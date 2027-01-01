@@ -26,6 +26,13 @@ export interface AccordionItemState extends AccordionRootState {
 export const ACCORDION_PANEL_HEIGHT_VAR = '--accordion-panel-height'
 export const ACCORDION_PANEL_WIDTH_VAR = '--accordion-panel-width'
 
+export const ACCORDION_PANEL_CSS_VARIABLES = {
+  /** The accordion panel's height. */
+  accordionPanelHeight: ACCORDION_PANEL_HEIGHT_VAR,
+  /** The accordion panel's width. */
+  accordionPanelWidth: ACCORDION_PANEL_WIDTH_VAR,
+} as const
+
 /** The root renders its `value` through the state only, never as a data attribute. */
 export const accordionRootStateAttributesMapping = {
   value: () => null,

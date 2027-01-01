@@ -3,7 +3,7 @@ import { getTarget } from '@hamur/ui-utils/shadowDom'
 import { Timeout } from './popups/timeout'
 
 const CONTROL_SELECTOR =
-  'a[href],area[href],button,input,select,textarea,label,summary,iframe,object,embed,' +
+  'a[href],area[href],button,[role="button"],input,select,textarea,label,summary,iframe,object,embed,' +
   '[tabindex],[contenteditable]:not([contenteditable="false"]),audio[controls],video[controls]'
 
 export function getComposedParent(node: Node): Element | null {

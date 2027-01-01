@@ -22,6 +22,15 @@ export interface PasswordBackend {
     iterations: number,
     length: number,
   ): Promise<Uint8Array>
+  /** Unset where only the JavaScript scrypt runs. */
+  scrypt?(
+    password: Uint8Array<ArrayBuffer>,
+    salt: Uint8Array<ArrayBuffer>,
+    n: number,
+    r: number,
+    p: number,
+    length: number,
+  ): Promise<Uint8Array>
   argon2id?: { hash(password: string): Promise<string>; verify(password: string, hash: string): Promise<boolean> }
   /** The most memory, `128·n·r·p` bytes, a `$scrypt$` string may ask for. */
   scryptMemory: number
@@ -170,7 +179,8 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
     const bytes = passwordBytes(password, false)
     if (!bytes) return false
     const { n, r, p, salt } = scrypted
-    return timingSafeEqual(await scrypt(bytes, salt, n, r, p, scrypted.hash.length), scrypted.hash)
+    const derive = impl.scrypt ?? scrypt
+    return timingSafeEqual(await derive(bytes, salt, n, r, p, scrypted.hash.length), scrypted.hash)
   }
   return unreadable(hash)
 }

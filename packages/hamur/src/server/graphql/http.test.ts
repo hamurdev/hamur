@@ -21,7 +21,9 @@ type Query {
   kept: String
   me: String
   nope: Int!
+  rows(count: Int!): [Row!]!
 }
+type Row { failing: String }
 type Mutation { rename(title: String!): String! }
 type Post { id: ID! title: String! author: Author! }
 type Author { name: String! }
@@ -49,6 +51,12 @@ function resolvers() {
       },
       me: (_p, _a, context) => String((context as { user?: string }).user),
       nope: () => null as never,
+      rows: (_p, { count }: { count: number }) => Array.from({ length: count }, (_, i) => ({ i })),
+    },
+    Row: {
+      failing: ({ i }: { i: number }) => {
+        throw new Error(`row ${i}`)
+      },
     },
     Mutation: {
       rename: (_p, { title }: { title: string }) => {
@@ -539,6 +547,46 @@ describe("masking", () => {
     const result = await post({ query: "{ boom }" })
     expect(result.json().data).toEqual({ boom: null })
   })
+
+  test("the errors of one answer reach the hook in order, at most 16 at a time, and the answer waits for all of them", async () => {
+    const started: string[] = []
+    let running = 0
+    let most = 0
+    const { post } = setup({
+      onError: async (error) => {
+        started.push((error as Error).message)
+        most = Math.max(most, ++running)
+        await Bun.sleep(1)
+        running--
+      },
+    })
+    const result = await post({ query: "{ rows(count: 40) { failing } }" })
+    expect(result.json().errors).toHaveLength(40)
+    expect(started).toEqual(Array.from({ length: 40 }, (_, i) => `row ${i}`))
+    expect(most).toBe(16)
+    expect(running).toBe(0)
+  })
+
+  test("a hook that throws or rejects is logged and the other errors still reach it", async () => {
+    const started: string[] = []
+    const { post } = setup({
+      onError: (error) => {
+        const { message } = error as Error
+        started.push(message)
+        if (message === "row 0") throw new Error("hook threw")
+        if (message === "row 1") return Promise.reject(new Error("hook rejected"))
+      },
+    })
+    const result = await post({ query: "{ rows(count: 40) { failing } }" })
+    expect(result.json().data.rows).toHaveLength(40)
+    expect(started).toHaveLength(40)
+    const lines = errorLog.mock.calls.map(([line]: unknown[]) => JSON.parse(String(line)))
+    expect(lines).toHaveLength(2)
+    expect(lines).toMatchObject([
+      { phase: "hook", err: { message: "hook threw" } },
+      { phase: "hook", err: { message: "hook rejected" } },
+    ])
+  })
 })
 
 describe("document cache and limits", () => {
@@ -565,6 +613,78 @@ describe("document cache and limits", () => {
     await post({ query: "{ hello }" })
     await post({ query: "{ hello }" })
     expect(counts.parse).toBe(2)
+  })
+
+  const tokens = (name: string, count: number) => `query ${name} { ${"hello ".repeat(count)}}`
+
+  test("the cache drops the oldest documents when they are too large together", async () => {
+    const { post, counts } = setup()
+    for (let i = 0; i < 40; i++) await post({ query: tokens(`Q${i}`, 4900) })
+    await post({ query: tokens("Q39", 4900) })
+    expect(counts.parse).toBe(40)
+    await post({ query: tokens("Q0", 4900) })
+    expect(counts.parse).toBe(41)
+  })
+
+  test("a document larger than the whole cache is answered, not kept, and drops nothing", async () => {
+    const { post, counts } = setup({ config: { limits: { tokens: false, documentBytes: 1048576 } } })
+    await post({ query: "{ hello }" })
+    const large = `{ hello(name: "${"x".repeat(1000)}") ${"...F ".repeat(90000)}} fragment F on Query { hello(name: "${"x".repeat(1000)}") }`
+    for (let i = 0; i < 2; i++) expect((await post({ query: large })).status).toBe(200)
+    expect(counts.parse).toBe(3)
+    await post({ query: "{ hello }" })
+    expect(counts.parse).toBe(3)
+  })
+
+  test("an invalid document is kept as its errors, not as its syntax tree", async () => {
+    const { post, counts } = setup()
+    const invalid = (i: number) => `query Q${i} { ${"nothing ".repeat(4900)}}`
+    const first = await post({ query: invalid(0) }, modern)
+    for (let i = 1; i < 60; i++) await post({ query: invalid(i) }, modern)
+    const again = await post({ query: invalid(0) }, modern)
+    expect(counts).toEqual({ parse: 60, validate: 60 })
+    expect(again.status).toBe(422)
+    expect(again.text).toBe(first.text)
+  })
+
+  test("a kept invalid document answers each operation as it did the first time", async () => {
+    const aliases = Array.from({ length: 31 }, (_, i) => `a${i}: hello`).join(" ")
+    const query = `query Bad { nothing } mutation Wide { ${aliases.replaceAll("hello", 'rename(title: "x")')} }`
+    const { get, counts } = setup()
+    const ask = async () => {
+      const answers = []
+      for (const name of ["Bad", "Wide", "Missing"]) {
+        const params = new URLSearchParams({ query, operationName: name })
+        const { status, text } = await get(params.toString(), modern)
+        answers.push([status, text])
+      }
+      return answers
+    }
+    const first = await ask()
+    expect(first.map(([status]) => status)).toEqual([422, 405, 400])
+    expect(await ask()).toEqual(first)
+    expect(counts).toEqual({ parse: 1, validate: 1 })
+  })
+
+  test("what an execution plans for a document counts for the size of the cache", async () => {
+    const fields = Array.from({ length: 60 }, (_, i) => `f${i}: Int`).join(" ")
+    const types = Array.from({ length: 40 }, (_, i) => `type T${i} implements Node { ${fields} }`).join("\n")
+    const source = `interface Node { ${fields} } ${types} type Query { nodes: [Node!]! }`
+    const nodes = Array.from({ length: 40 }, (_, i) => ({ __typename: `T${i}` }))
+    const { post, counts } = setup({
+      options: {
+        schema: buildSchema([{ file: "schema.graphql", document: parse(source) }]).compact!,
+        resolvers: {
+          resolvers: [{ file: "a.resolver.ts", load: async () => ({ default: { Query: { nodes: () => nodes } } }) }],
+        },
+      },
+    })
+    const query = (i: number) => `query Q${i} { nodes { ${fields.replaceAll(": Int", "")} } }`
+    for (let i = 0; i < 50; i++) expect((await post({ query: query(i) })).json().errors).toBeUndefined()
+    await post({ query: query(49) })
+    expect(counts.parse).toBe(50)
+    await post({ query: query(0) })
+    expect(counts.parse).toBe(51)
   })
 
   test("documentBytes is refused before parsing", async () => {

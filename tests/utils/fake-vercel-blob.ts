@@ -52,6 +52,7 @@ export function fakeVercelBlob(options: { pageSize?: number } = {}) {
         const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "")
         const common = { "last-modified": found.modified.toUTCString() }
         if (!range) return new Response(bytes.slice(), { headers: common })
+        if (Number(range[1]) >= bytes.length) return new Response(null, { status: 416 })
         const end = Math.min(Number(range[2]), bytes.length - 1)
         return new Response(bytes.slice(Number(range[1]), end + 1), {
           status: 206,

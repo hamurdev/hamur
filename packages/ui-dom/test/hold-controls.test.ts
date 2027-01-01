@@ -50,6 +50,33 @@ describe('holdControls', () => {
     expect(get('off').disabled).toBe(false)
   })
 
+  it.each(['append', 'remove', 'replace'])(
+    'restores a select immediately after an option %s',
+    (action) => {
+      const { element } = setup()
+      const select = element.querySelector('select')!
+      const option = document.createElement('option')
+      select.append(option)
+      const release = holdControls(element)
+      expect(select.disabled).toBe(true)
+      if (action === 'append') select.append(document.createElement('option'))
+      if (action === 'remove') option.remove()
+      if (action === 'replace') option.replaceWith(document.createElement('option'))
+      release()
+      expect(select.disabled).toBe(false)
+    },
+  )
+
+  it('preserves pending disabled writes alongside option changes on immediate release', () => {
+    const { element } = setup()
+    const select = element.querySelector('select')!
+    const release = holdControls(element)
+    select.append(document.createElement('option'))
+    select.disabled = true
+    release()
+    expect(select.disabled).toBe(true)
+  })
+
   it('enables nothing with `restore` false', () => {
     const { element, get } = setup()
     holdControls(element)(false)

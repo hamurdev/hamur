@@ -312,7 +312,9 @@ test(
     expect(await dev.vfs.source("#hamur/content/store", "server")).toContain(
       '"docs": {"type":"page","expose":true,"store":"db"},',
     )
-    expect(await dev.vfs.source("#hamur/content/client", "client")).toContain('"docs": {"type":"page","expose":true},')
+    expect(await dev.vfs.source("#hamur/content/client", "client")).toContain(
+      '"docs": {"type":"page","expose":true,"store":"db"},',
+    )
     expect(await dev.vfs.source("#hamur/content/search-index/docs.json", "server")).toBe(
       JSON.stringify(searchIndexOf([])),
     )

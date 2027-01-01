@@ -36,42 +36,46 @@ afterAll(() => peer.stop(true))
 
 const credentials = { endpoint: peer.url.origin, bucket: "test", accessKeyId: "k", secretAccessKey: "s" }
 
-test("Bun can replay a buffered S3 PUT when a pooled socket closes on reuse", async () => {
-  const ports = new Set<number>()
-  const stored: string[] = []
-  let dropped = 0
-  const server = createServer(async (request, response) => {
-    const port = request.socket.remotePort!
-    if (ports.has(port)) {
-      dropped++
-      request.socket.destroy()
-      return
+for (const [name, input] of [
+  ["PUT", { method: "PUT", key: "key" }],
+  ["DeleteObjects", { method: "POST", key: "", query: { delete: "" } }],
+] as const)
+  test(`a buffered S3 ${name} is sent again on Bun when a pooled socket closes on reuse`, async () => {
+    const ports = new Set<number>()
+    const stored: string[] = []
+    let dropped = 0
+    const server = createServer(async (request, response) => {
+      const port = request.socket.remotePort!
+      if (ports.has(port)) {
+        dropped++
+        request.socket.destroy()
+        return
+      }
+      ports.add(port)
+      let body = ""
+      for await (const chunk of request) body += chunk
+      stored.push(body)
+      response.writeHead(200, { "content-length": "0" })
+      response.end()
+    })
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))
+    try {
+      const address = server.address()
+      if (!address || typeof address === "string") throw new Error("Missing test server address")
+      const endpoint = `http://127.0.0.1:${address.port}`
+      const options = { ...credentials, endpoint }
+      const warm = await fetchS3(options, { method: "GET", key: "warm" })
+      await warm.text()
+      const body = new TextEncoder().encode("value")
+      const response = await fetchS3(options, { ...input, body })
+      await response.body?.cancel()
+      expect(dropped).toBe(1)
+      expect(stored).toEqual(["", "value"])
+    } finally {
+      server.closeAllConnections()
+      server.close()
     }
-    ports.add(port)
-    let body = ""
-    for await (const chunk of request) body += chunk
-    stored.push(body)
-    response.writeHead(200, { "content-length": "0" })
-    response.end()
   })
-  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))
-  try {
-    const address = server.address()
-    if (!address || typeof address === "string") throw new Error("Missing test server address")
-    const endpoint = `http://127.0.0.1:${address.port}`
-    const options = { ...credentials, endpoint }
-    const warm = await fetchS3(options, { method: "GET", key: "warm" })
-    await warm.text()
-    const body = new TextEncoder().encode("value")
-    const response = await fetchS3(options, { method: "PUT", key: "key", body })
-    await response.body?.cancel()
-    expect(dropped).toBe(1)
-    expect(stored).toEqual(["", "value"])
-  } finally {
-    server.closeAllConnections()
-    server.close()
-  }
-})
 
 test("S3 reports an interrupted write as unconfirmed", async () => {
   const dropped = Bun.serve({
@@ -90,6 +94,12 @@ test("S3 reports an interrupted write as unconfirmed", async () => {
   } finally {
     await dropped.stop(true)
   }
+})
+
+test("S3 reports an interrupted DeleteObjects as an unconfirmed deletion", async () => {
+  await expect(
+    fetchS3(credentials, { method: "POST", key: "silent", query: { delete: "" }, body: "xml" }, silence),
+  ).rejects.toMatchObject({ name: "TimeoutError", message: expect.stringContaining("may have been deleted") })
 })
 
 test("S3 stops waiting for headers and reports an unconfirmed write", async () => {
@@ -129,13 +139,13 @@ test("S3 starts waiting for an answer only once fetch has consumed the upload", 
   expect(await response.text()).toBe("8:abcdefgh")
 })
 
-test("Node repeats the signed PUT bytes once after losing the answer, never multipart POSTs", async () => {
+test("Node repeats the signed PUT and DeleteObjects bytes once after losing the answer, never multipart POSTs", async () => {
   const requests: string[] = []
   const server = createServer(async (request, response) => {
     let body = ""
     for await (const chunk of request) body += chunk
     requests.push(`${request.method} ${request.url} ${body}`)
-    if (requests.length === 2) response.end()
+    if (requests.length === 2 || requests.length === 6) response.end()
     else request.socket.destroy()
   })
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))
@@ -151,6 +161,8 @@ test("Node repeats the signed PUT bytes once after losing the answer, never mult
       await answer.text()
       await assert.rejects(send({method:"POST",query:{uploads:""}}), /may have been stored/)
       await assert.rejects(send({method:"POST",query:{uploadId:"u"},body:"xml"}), /may have been stored/)
+      const deleted = await send({method:"POST",key:"",query:{delete:""},body:new TextEncoder().encode("keys")})
+      await deleted.text()
     `
     const run = Bun.spawn(["node", "--input-type=module", "-e", script], { stderr: "pipe" })
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0)
@@ -159,6 +171,8 @@ test("Node repeats the signed PUT bytes once after losing the answer, never mult
       "PUT /test/key value",
       "POST /test/key?uploads= ",
       "POST /test/key?uploadId=u xml",
+      "POST /test?delete= keys",
+      "POST /test?delete= keys",
     ])
   } finally {
     server.closeAllConnections()

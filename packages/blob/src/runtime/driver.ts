@@ -87,14 +87,3 @@ export async function putStream<T>(
     throw error
   }
 }
-
-/** Pages through `items` sorted by `name`: those after `after`, at most `limit`. */
-export function page<T extends { name: string }>(
-  items: T[],
-  after: string | undefined,
-  limit: number,
-): { items: T[]; hasMore: boolean } {
-  const from = after === undefined ? 0 : items.findIndex((item) => item.name > after)
-  const rest = from === -1 ? [] : items.slice(from)
-  return { items: rest.slice(0, limit), hasMore: rest.length > limit }
-}

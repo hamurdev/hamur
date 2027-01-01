@@ -169,6 +169,17 @@ describe('HoldOrLatchController', () => {
     },
   )
 
+  it('leaves a later press to its own mouse click after a lock', () => {
+    pointer('pointerdown', button)
+    controller.drop()
+    params.canStart = false
+    pointer('pointerdown', button, { pointerId: 2 })
+    pointer('pointerup', button, { pointerId: 2 })
+    expect(click(1)).toBe(true)
+    pointer('pointerup', button)
+    expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 1 }))).toBe(false)
+  })
+
   it('allows the context menu during a keyboard hold', () => {
     key('keydown', ' ')
     expect(controller.isHeld()).toBe(true)

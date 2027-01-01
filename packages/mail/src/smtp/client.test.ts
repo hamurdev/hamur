@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { outgoing } from "../../test/outgoing.ts"
 import { startSmtpServer, type SmtpServer, type SmtpServerOptions } from "../../test/smtp-server.ts"
 import { createSmtp, dataOf, UNCONFIRMED, type SmtpOptions, type SmtpTimes } from "./client.ts"
-import { bunConnect } from "./sockets.ts"
+import { bunConnect, type SmtpConnect, type SmtpSocket } from "./sockets.ts"
 
 const servers: SmtpServer[] = []
 
@@ -181,4 +181,261 @@ test("a server that floods an idle connection is cut off", async () => {
   })
   await send(outgoing("2"))
   expect(server.messages).toHaveLength(2)
+})
+
+interface Scripted {
+  /** The answer to a line, undefined for the usual one; "silent" says nothing and "close" ends the connection. */
+  answer?: (line: string) => string | undefined | Promise<string | undefined>
+  offers?: string[]
+  /** What EHLO offers after STARTTLS. */
+  secured?: string[]
+  /** Bytes per packet of the server. */
+  packet?: number
+  /** Answers only once every line of a write is done. */
+  holds?: boolean
+  /** Takes a write only once this many answers to it were read; Infinity never does. */
+  takesAfter?: number
+}
+
+/** A sender over a server in memory; `writes` holds every write of each connection. */
+function scripted(server: Scripted, times: Partial<SmtpTimes> = {}, options: Partial<SmtpOptions> = {}) {
+  const connections: { writes: string[]; closed: boolean }[] = []
+  const connect: SmtpConnect = async () => {
+    const connection = { writes: [] as string[], closed: false }
+    connections.push(connection)
+    let offers = server.offers ?? ["PIPELINING"]
+    let data = false
+    let ended = false
+    const packets: Uint8Array[] = []
+    let wake = () => {}
+    let read = () => {}
+    const say = (text: string) => {
+      const bytes = new TextEncoder().encode(`${text}\r\n`)
+      const size = server.packet ?? bytes.length
+      for (let at = 0; at < bytes.length; at += size) packets.push(bytes.slice(at, at + size))
+      wake()
+    }
+    const end = () => {
+      ended = true
+      wake()
+      read()
+    }
+    const answer = async (line: string) => {
+      const own = await server.answer?.(line)
+      if (own !== undefined) return own
+      if (line.startsWith("EHLO"))
+        return ["250-smtp.test", ...offers.map((item) => `250-${item}`), "250 HELP"].join("\r\n")
+      if (line === "DATA") data = true
+      return line === "DATA" ? "354 Go ahead" : "250 2.0.0 Ok"
+    }
+    const serve = async (text: string) => {
+      if (data) {
+        if (!text.endsWith("\r\n.\r\n")) return
+        data = false
+        return say("250 2.0.0 Queued")
+      }
+      const held: string[] = []
+      for (const line of text.split("\r\n").slice(0, -1)) {
+        const reply = await answer(line)
+        if (reply === "close") return end()
+        if (reply === "silent") continue
+        if (server.holds) held.push(reply!)
+        else say(reply!)
+      }
+      if (held.length) say(held.join("\r\n"))
+    }
+    const socket: SmtpSocket = {
+      async read() {
+        while (!packets.length && !ended) await new Promise<void>((resolve) => (wake = resolve))
+        const packet = packets.shift()
+        read()
+        return packet
+      },
+      async write(bytes) {
+        const text = new TextDecoder().decode(bytes)
+        connection.writes.push(text)
+        void serve(text)
+        if (server.takesAfter === undefined || !text.startsWith("MAIL")) return
+        for (let reads = 0; reads < server.takesAfter; reads++) {
+          await new Promise<void>((resolve) => (read = resolve))
+          if (ended) throw new Error("the connection is closed")
+        }
+      },
+      async startTls() {
+        offers = server.secured ?? offers
+        return socket
+      },
+      close() {
+        connection.closed = true
+        end()
+      },
+      end() {},
+    }
+    say("220 smtp.test ESMTP")
+    return socket
+  }
+  const { send } = createSmtp({ host: "smtp.test", port: 587, secure: false, reuse: true, ...options }, connect, {
+    connect: 5000,
+    command: 5000,
+    idle: 5000,
+    ...times,
+  })
+  return { connections, send }
+}
+
+const people = (count: number) => Array.from({ length: count }, (_, at) => `u${at}@x.dev`)
+
+function outgoingTo(to: string[]) {
+  const mail = outgoing("hi")
+  return { ...mail, envelope: { ...mail.envelope, to } }
+}
+
+const recipients = (writes: string[]) =>
+  writes.flatMap((text) => [...text.matchAll(/^RCPT TO:<(.*)>\r$/gm)].map((match) => match[1]!))
+
+test("with PIPELINING the sender and the recipients share one write, and DATA waits for their answers", async () => {
+  const { connections, send } = scripted({})
+  await send(outgoingTo(people(3)))
+  await send(outgoingTo(people(1)))
+  expect(connections).toHaveLength(1)
+  const { writes } = connections[0]!
+  expect(writes.filter((text) => !text.startsWith("Subject"))).toEqual([
+    "EHLO acme.dev\r\n",
+    "MAIL FROM:<hello@acme.dev>\r\nRCPT TO:<u0@x.dev>\r\nRCPT TO:<u1@x.dev>\r\nRCPT TO:<u2@x.dev>\r\n",
+    "DATA\r\n",
+    "RSET\r\n",
+    "MAIL FROM:<hello@acme.dev>\r\nRCPT TO:<u0@x.dev>\r\n",
+    "DATA\r\n",
+  ])
+})
+
+test("without PIPELINING, or with it only before STARTTLS, each command has its own write", async () => {
+  const clear = scripted({ offers: ["SMTPUTF8"] })
+  await clear.send(outgoingTo(people(3)))
+  const tls = scripted({ offers: ["STARTTLS", "PIPELINING"], secured: ["SMTPUTF8"] }, {}, { secure: "starttls" })
+  await tls.send(outgoingTo(people(3)))
+  for (const { connections } of [clear, tls])
+    expect(connections[0]!.writes.filter((text) => /^(MAIL|RCPT)/.test(text))).toEqual([
+      "MAIL FROM:<hello@acme.dev>\r\n",
+      ...people(3).map((address) => `RCPT TO:<${address}>\r\n`),
+    ])
+})
+
+test("pipelined answers are read one per command, however they are split", async () => {
+  for (const packet of [1, 7, 1000]) {
+    const { connections, send } = scripted({
+      packet,
+      answer: (line) => (line.startsWith("RCPT") ? "250-2.1.5 one\r\n250-2.1.5 twö\r\n250 2.1.5 three" : undefined),
+    })
+    await send(outgoingTo(people(5)))
+    await send(outgoingTo(people(5)))
+    expect(connections).toHaveLength(1)
+  }
+})
+
+test("a refused sender or recipient fails the send with its text, and no message follows", async () => {
+  const refusals: [refused: string[], message: string][] = [
+    [["MAIL FROM:<hello@acme.dev>", "RCPT TO:<u1@x.dev>"], "550 5.1.1 no MAIL FROM:<…>"],
+    [["RCPT TO:<u0@x.dev>"], "550 5.1.1 no RCPT TO:<…>"],
+    [["RCPT TO:<u4@x.dev>", "RCPT TO:<u7@x.dev>"], "550 5.1.1 no RCPT TO:<…>"],
+    [["RCPT TO:<u8@x.dev>"], "550 5.1.1 no RCPT TO:<…>"],
+    [["RCPT TO:<u149@x.dev>"], "550 5.1.1 no RCPT TO:<…>"],
+  ]
+  for (const [refused, message] of refusals) {
+    let refuses = true
+    const { connections, send } = scripted({
+      answer: (line) => (refuses && refused.includes(line) ? `550 5.1.1 no ${line}` : undefined),
+    })
+    const count = refused.includes("RCPT TO:<u149@x.dev>") ? 150 : 9
+    expect(await failure(send(outgoingTo(people(count))))).toBe(message)
+    expect(connections[0]!.closed).toBe(true)
+    expect(connections[0]!.writes.some((text) => text.startsWith("DATA"))).toBe(false)
+    refuses = false
+    await send(outgoingTo(people(count)))
+    expect(connections).toHaveLength(2)
+  }
+})
+
+test("of two refused recipients the first is the error", async () => {
+  const codes: Record<string, string> = {
+    "RCPT TO:<u2@x.dev>": "452 4.5.3 Later",
+    "RCPT TO:<u1@x.dev>": "550 5.1.1 No",
+  }
+  const { send } = scripted({ answer: (line) => codes[line] })
+  expect(await failure(send(outgoingTo(people(4))))).toBe("550 5.1.1 No")
+})
+
+test("a server that leaves between two recipients fails the send", async () => {
+  for (const [last, message] of [
+    ["421 4.3.2 Shutting down", "421 4.3.2 Shutting down"],
+    ["close", "the server closed the connection"],
+  ] as const) {
+    const { connections, send } = scripted({
+      answer: (line) => (line.includes("u2@") ? last : line.includes("u3@") ? "close" : undefined),
+    })
+    expect(await failure(send(outgoingTo(people(6))))).toBe(message)
+    expect(connections[0]!.writes.some((text) => text.startsWith("DATA"))).toBe(false)
+  }
+})
+
+test("thousands of recipients go out in writes of at most 100 commands, each after the answers to the one before", async () => {
+  let answered = 0
+  const { connections, send } = scripted({
+    answer: (line) => {
+      if (line.startsWith("RCPT")) answered++
+      if (line === "DATA") expect(answered).toBe(2500)
+      return undefined
+    },
+  })
+  await send(outgoingTo(people(2500)))
+  const batches = connections[0]!.writes.filter((text) => /^(MAIL|RCPT)/.test(text))
+  expect(batches.map((text) => text.split("\r\n").length - 1)).toEqual([11, 22, 44, 88, ...Array(23).fill(100), 36])
+  expect(recipients(batches)).toEqual(people(2500))
+})
+
+test("each pipelined answer has its own time", async () => {
+  const slow = scripted(
+    { answer: (line) => (line.startsWith("RCPT") ? Bun.sleep(30).then(() => "250 Ok") : undefined) },
+    { command: 200 },
+  )
+  await slow.send(outgoingTo(people(10)))
+  const stuck = scripted({ answer: (line) => (line.includes("u3@") ? "silent" : undefined) }, { command: 50 })
+  expect(await failure(stuck.send(outgoingTo(people(4))))).toBe("the server did not answer RCPT within 0.05 s")
+  expect(stuck.connections[0]!.closed).toBe(true)
+})
+
+test("a slow server that holds its answers until a write is done keeps getting short writes", async () => {
+  const { connections, send } = scripted(
+    { holds: true, answer: (line) => (line.startsWith("RCPT") ? Bun.sleep(10).then(() => "250 Ok") : undefined) },
+    { command: 600 },
+  )
+  await send(outgoingTo(people(80)))
+  expect(Math.max(...connections[0]!.writes.map((text) => recipients([text]).length))).toBeLessThanOrEqual(33)
+})
+
+test("a server that holds its answers and slows down after the first recipients is not given more than it can answer in time", async () => {
+  let taken = 0
+  const { connections, send } = scripted(
+    {
+      holds: true,
+      answer: (line) => (line.startsWith("RCPT") ? Bun.sleep(++taken > 10 ? 10 : 1).then(() => "250 Ok") : undefined),
+    },
+    { command: 600 },
+  )
+  await send(outgoingTo(people(100)))
+  expect(recipients(connections[0]!.writes)).toEqual(people(100))
+})
+
+test("answers are read while a write waits, and a write that is never taken times out", async () => {
+  const full = scripted({ takesAfter: 5 }, { command: 500 })
+  await full.send(outgoingTo(people(8)))
+  const never = scripted({ takesAfter: Infinity }, { command: 50 })
+  expect(await failure(never.send(outgoingTo(people(8))))).toBe("the server did not answer RCPT within 0.05 s")
+  expect(never.connections[0]!.closed).toBe(true)
+})
+
+test("a line break in the last of many recipients stops the send before the first command", async () => {
+  const { connections, send } = scripted({})
+  expect(await failure(send(outgoingTo([...people(300), "a\nb"])))).toBe("the RCPT command holds a line break")
+  expect(connections[0]!.writes).toEqual(["EHLO acme.dev\r\n"])
 })

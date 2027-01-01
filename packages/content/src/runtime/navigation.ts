@@ -1,4 +1,4 @@
-import { QueryError, type CollectionQueryBuilder, type QueryResult } from "./query.ts"
+import { queryAround, QueryError, type CollectionQueryBuilder, type Neighbours, type QueryResult } from "./query.ts"
 import type { ContentEntry } from "../types.ts"
 
 /** One node of the tree `queryCollectionNavigation` returns. */
@@ -166,6 +166,12 @@ const count = (value: unknown, name: string): number => {
   return value as number
 }
 
+function neighboursIn(rows: Row[], path: string, before: number, after: number): Neighbours {
+  const at = rows.findIndex((row) => row.path === path)
+  if (at < 0) return { previous: [], next: [] }
+  return { previous: rows.slice(Math.max(at - before, 0), at), next: rows.slice(at + 1, at + 1 + after) }
+}
+
 /** `[...previous, ...next]` around `path` in the collection's order, `null` where there is none. */
 export async function surroundingsOf<T = ContentEntry, F extends string = never>(
   query: () => CollectionQueryBuilder<T>,
@@ -177,13 +183,18 @@ export async function surroundingsOf<T = ContentEntry, F extends string = never>
   const fields: string[] = options.fields ?? []
   if (!Array.isArray(fields))
     throw new QueryError("queryCollectionItemSurroundings: fields must be an array of field names")
-  const rows = (await query()
-    .select("path", ...fields)
-    .all()) as unknown as Array<QueryResult<T, "path" | F>>
-  const at = rows.findIndex((row) => (row as unknown as Row).path === path)
-  const around = (from: number, to: number): Array<QueryResult<T, "path" | F> | null> =>
-    Array.from({ length: to - from }, (_, index) => (at < 0 ? null : (rows[at + from + index] ?? null)))
-  return [...around(-before, 0), ...around(1, after + 1)]
+  const found = (await queryAround(
+    query().select("path", ...fields),
+    typeof path === "string" ? { path, before, after } : undefined,
+  )) as Row[] | Neighbours
+  const { previous, next } = Array.isArray(found) ? neighboursIn(found, path, before, after) : found
+  const missing = (length: number) => Array.from({ length }, () => null)
+  return [
+    ...missing(before - previous.length),
+    ...previous,
+    ...next,
+    ...missing(after - next.length),
+  ] as Array<QueryResult<T, "path" | F> | null>
 }
 
 function walk(
