@@ -97,7 +97,10 @@ export async function linkedPolicies(
   const links = await withinAuthz("links", event, () => source(request))
   // A source that caught the error may lack a forbid.
   if (refused) throw refused
-  return linkTemplates(set, links, "links of defineEntities returned")
+  const linked = linkTemplates(set, links, "links of defineEntities returned")
+  // A generator reads its request only once it is listed.
+  if (refused) throw refused
+  return linked
 }
 
 /** The linked policies that can hold on one resource: `resource == E` holds on `E` alone, any other scope may hold on each. */

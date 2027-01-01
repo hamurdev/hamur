@@ -282,7 +282,7 @@ test("links never runs for a call with a resource or an action the check refuses
   expect(calls).toEqual([])
 })
 
-test("a source that reads, destructures or spreads resource fails every check, also when it catches the error", async () => {
+test("a source that reads, destructures or spreads resource fails every check, also in a generator and when it catches the error", async () => {
   type Old = Parameters<LinkSource>[0] & { resource?: EntityRef }
   const forms: Array<(asked: Old) => unknown> = [
     (asked) => asked.resource,
@@ -296,11 +296,19 @@ test("a source that reads, destructures or spreads resource fails every check, a
       }
     },
   ]
-  for (const read of forms) {
-    links = async (asked) => {
+  const sources = forms.flatMap((read): LinkSource[] => [
+    async (asked) => {
       read(asked)
       return []
-    }
+    },
+    async (asked) =>
+      (function* () {
+        read(asked)
+        yield* []
+      })(),
+  ])
+  for (const source of sources) {
+    links = source
     listed = false
     const runs = [
       () => can(request(), "view", doc("open")),
