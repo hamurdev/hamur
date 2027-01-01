@@ -1747,16 +1747,18 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       direction: renderer().rtl ? 'rtl' : 'ltr',
     })
     if (action.kind === 'remove') {
+      const details = createChangeEventDetails(REASONS.none, event)
+      rootController.setSelectedValue(
+        selected.filter((_: unknown, i: number) => i !== index),
+        details,
+      )
+      if (details.isCanceled) return
       rootController.setIndices({
         activeIndex: null,
         selectedIndex: null,
         type: REASONS.keyboard,
         event,
       })
-      rootController.setSelectedValue(
-        selected.filter((_: unknown, i: number) => i !== index),
-        createChangeEventDetails(REASONS.none, event),
-      )
     } else if (action.kind === 'open') {
       // The app's own open state renders now: an input it shows on open takes the focus.
       flushSync(() => store.setOpen(true, createChangeEventDetails(REASONS.listNavigation, event)))

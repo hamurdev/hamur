@@ -1,13 +1,36 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { announce, registerLiveAnnouncer } from '../src/live-announcer'
-import { addPreviouslyFocusedElement, getReturnFocusTarget } from '../src/popups/focusScope'
+import {
+  addPreviouslyFocusedElement,
+  getReturnFocusTarget,
+  previousFocus,
+} from '../src/popups/focusScope'
 import { markOthers, markOthersInert } from '../src/popups/markOthers'
 import { SCROLL_LOCKER } from '../src/popups/scrollLock'
 
 afterEach(() => {
   document.body.replaceChildren()
   vi.useRealTimers()
+})
+
+it('skips an inert or hidden shadow host in focus history until it becomes available again', () => {
+  const previous = document.body.appendChild(document.createElement('button'))
+  const host = document.body.appendChild(document.createElement('div'))
+  const trigger = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('button'))
+  addPreviouslyFocusedElement(previous)
+  addPreviouslyFocusedElement(trigger)
+  expect(previousFocus(document, true)).toBe(trigger)
+
+  host.setAttribute('inert', '')
+  expect(previousFocus(document, true)).toBe(previous)
+  host.removeAttribute('inert')
+  expect(previousFocus(document, true)).toBe(trigger)
+
+  host.style.display = 'none'
+  expect(previousFocus(document, true)).toBe(previous)
+  host.style.display = ''
+  expect(previousFocus(document, true)).toBe(trigger)
 })
 
 it('keeps focus history when another document fills its own history', () => {

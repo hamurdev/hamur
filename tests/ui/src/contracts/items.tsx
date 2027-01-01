@@ -149,7 +149,8 @@ export function itemsContract(id: string, P: any) {
               <P.Root defaultOpen>
                 <P.Popup>
                   <P.Title>City</P.Title>
-                  <P.Input />
+                  <P.Input aria-label="City" />
+                  <P.Close>Close</P.Close>
                   {list}
                 </P.Popup>
               </P.Root>

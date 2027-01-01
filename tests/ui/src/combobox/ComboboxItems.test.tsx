@@ -1,7 +1,7 @@
 import { Combobox } from '@base-ui/react/combobox'
 import { screen, waitFor } from '@mui/internal-test-utils'
 import { createRenderer } from '#test-utils'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 const { render } = createRenderer()
 
@@ -96,6 +96,30 @@ it('keeps focus in the input when ArrowLeft collapses a text selection before a 
   await user.keyboard('{ArrowLeft}')
   expect(screen.getByTestId('chip')).toHaveFocus()
 })
+
+it.each(['Delete', 'Backspace'])(
+  'keeps focus on the chip when removal with %s is canceled',
+  async (key) => {
+    const onValueChange = vi.fn((_: unknown, details: { cancel(): void }) => details.cancel())
+    const { user } = await render(
+      <Combobox.Root multiple defaultValue={['apple', 'banana']} onValueChange={onValueChange}>
+        <Combobox.Chips>
+          <Combobox.Chip data-testid="apple">apple</Combobox.Chip>
+          <Combobox.Chip>banana</Combobox.Chip>
+          <Combobox.Input />
+        </Combobox.Chips>
+      </Combobox.Root>,
+    )
+    await user.click(screen.getByRole('combobox'))
+    await user.keyboard('{ArrowLeft}{ArrowLeft}')
+    const apple = screen.getByTestId('apple')
+    expect(apple).toHaveFocus()
+
+    await user.keyboard(`{${key}}`)
+    expect(onValueChange.mock.calls.map(([value]) => value)).toEqual([['banana']])
+    expect(apple).toHaveFocus()
+  },
+)
 
 it.each(['flat', 'grouped'])('matches object references in %s items', async (shape) => {
   const city = shape === 'flat' ? { id: 1 } : { value: 'OSL' }

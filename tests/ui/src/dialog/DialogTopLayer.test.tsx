@@ -20,6 +20,46 @@ function Modal() {
   )
 }
 
+it.each([
+  { name: 'available', attribute: null },
+  { name: 'hidden', attribute: 'hidden' },
+  { name: 'inert', attribute: 'inert' },
+  { name: 'hidden by CSS', attribute: 'style' },
+])('restores focus on Escape when the trigger wrapper is $name', async ({ attribute }) => {
+  const { user } = await render(
+    <div>
+      <input aria-label="Search" />
+      <Dialog.Root>
+        <div data-testid="wrapper">
+          <Dialog.Trigger>Open</Dialog.Trigger>
+        </div>
+        <Dialog.Portal>
+          <Dialog.Popup>
+            <Dialog.Title>Details</Dialog.Title>
+            <Dialog.Close>Close</Dialog.Close>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>,
+  )
+  const input = screen.getByRole('textbox')
+  const trigger = screen.getByText('Open')
+  await user.click(input)
+  expect(input).toHaveFocus()
+  // Keep the input focused until the dialog opens, as on browsers that don't focus pressed buttons.
+  trigger.addEventListener('mousedown', (event) => event.preventDefault(), { once: true })
+  await user.click(trigger)
+  await waitFor(() => expect(screen.getByText('Close')).toHaveFocus())
+
+  if (attribute) {
+    screen
+      .getByTestId('wrapper')
+      .setAttribute(attribute, attribute === 'style' ? 'display: none' : '')
+  }
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(attribute ? input : trigger).toHaveFocus())
+})
+
 it('restores explicit visibility after overlapping dialogs close', async () => {
   const panel = document.body.appendChild(document.createElement('div'))
   onTestFinished(() => panel.remove())

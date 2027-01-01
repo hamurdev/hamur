@@ -64,8 +64,17 @@ test('a second waiter waits for the holder, names it, and goes once it releases'
 
   first.child.kill('SIGTERM')
   const lease = await waiting
+  await first.exited
+  // The waiter can observe either slot becoming free while the holder releases its files.
   assert.equal(lease.slots, 1)
-  assert.deepEqual(files(), ['slot-0'])
+  assert.deepEqual(
+    files().map((name) => resolve(dir, name)),
+    lease.files,
+  )
+  assert.deepEqual(
+    lock.holders().map((entry) => entry.lease),
+    [lease.id],
+  )
   lease.release()
   assert.deepEqual(files(), [])
 })

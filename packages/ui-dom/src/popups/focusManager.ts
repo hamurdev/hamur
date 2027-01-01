@@ -12,7 +12,7 @@ import {
   addPreviouslyFocusedElement,
   clearHistory,
   focusReturnTarget,
-  getFirstTabbableElement,
+  findTabbableTarget,
   getInitialFocusTarget,
   getInteractionType,
   previousFocus,
@@ -33,6 +33,7 @@ import {
   getPreviousTabbable,
   isOutsideEvent,
   isTabbable,
+  isVisibleFocusTarget,
   tabbable,
 } from './tabbable'
 import type { FocusableElement } from './tabbable'
@@ -761,11 +762,12 @@ export class FocusManager {
         if (returnFocusValueOrFn === true) {
           returnElement = returnFocusIn(doc, returnElement, null, false)
         }
-        let tabbableReturnElement = getFirstTabbableElement(returnElement)
-        // A hidden element, such as an item in a closed Select or `keepMounted` Menu, can't take
+        const candidate = findTabbableTarget(returnElement)
+        let tabbableReturnElement = candidate ?? returnElement
+        // A hidden or inert element, such as an item in a closed Menu, can't take
         // focus. Use the newest visible element focused before it instead, unless the closing
         // commit already moved focus (e.g. `autoFocus`).
-        if (tabbableReturnElement?.isConnected && closest(tabbableReturnElement, '[hidden]')) {
+        if (!candidate && returnElement?.isConnected && !isVisibleFocusTarget(returnElement)) {
           tabbableReturnElement = [activeEl, doc.body].includes(activeElement(doc))
             ? previousFocus(doc, true) || null
             : null

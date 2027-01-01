@@ -932,7 +932,7 @@ async function vitest(job: Job, files: string[], tag: string): Promise<Outcome> 
         error:
           json.numFailedTestSuites > 0 && failedFiles.length === 0
             ? 'a suite failed outside any test'
-            : json.numTotalTests === 0 && !job.files
+            : json.numTotalTests === 0 && !job.files && failedFiles.length === 0
               ? `no tests ran, see ${relative(ROOT, dir)}/output.log`
               : undefined,
       })
@@ -962,6 +962,12 @@ async function runJob(job: Job): Promise<Outcome> {
   return { ...outcome, note: outcome.note ? `${note}; ${outcome.note}` : note }
 }
 
+function sumFileCounts(files: Record<string, Counts>): Counts {
+  const counts = Object.values(files)
+  const sum = (name: keyof Counts) => counts.reduce((n, file) => n + file[name], 0)
+  return { passed: sum('passed'), failed: sum('failed'), skipped: sum('skipped') }
+}
+
 async function rerunFailures(job: Job, first: Outcome): Promise<Outcome> {
   // A gap suite's failures are expected, so rerunning them would only cost time.
   if (flag('no-rerun') || (job.suite.gaps && !first.unhandled)) return first
@@ -988,22 +994,22 @@ async function rerunFailures(job: Job, first: Outcome): Promise<Outcome> {
     return { ...whole, flaky: recovered ? [why] : [] }
   }
   const again = await vitest({ ...job, shard: undefined }, files, '-rerun')
-  const stillFailing = new Set([...again.failedFiles, ...again.unhandledFiles])
+  // A missing retry result cannot clear a file failure, including one with no assertions.
+  const failedFiles = [
+    ...again.failedFiles,
+    ...first.failedFiles.filter((file) => !again.files[file]),
+  ]
+  const stillFailing = new Set([...failedFiles, ...again.unhandledFiles])
   const flaky = files.filter((file) => !stillFailing.has(file))
-  // The rerun's counts replace the first run's for the rerun files only through their failures.
-  const perFile = structuredClone(first.files)
-  for (const [file, counts] of Object.entries(again.files)) {
-    const before = (perFile[file] ??= { passed: 0, failed: 0, skipped: 0 })
-    before.passed += before.failed - counts.failed
-    before.failed = counts.failed
-  }
+  // A file that failed to load may have had no assertions on its first attempt.
+  const perFile = { ...first.files, ...again.files }
   return {
     ...first,
+    ...sumFileCounts(perFile),
     files: perFile,
     titles: { ...first.titles, ...again.titles },
     fileSeconds: (first.fileSeconds ?? 0) + (again.fileSeconds ?? 0),
-    failed: again.failed,
-    failedFiles: again.failedFiles,
+    failedFiles,
     unhandled: again.unhandled,
     unhandledFiles: again.unhandledFiles,
     error: first.error ?? again.error,
@@ -1011,7 +1017,6 @@ async function rerunFailures(job: Job, first: Outcome): Promise<Outcome> {
     flakyFailures: Object.fromEntries(
       flaky.filter((file) => first.failures?.[file]).map((file) => [file, first.failures![file]]),
     ),
-    passed: first.passed + (first.failed - again.failed),
   }
 }
 
@@ -1279,7 +1284,7 @@ const quarantine: Quarantined[] = existsSync(QUARANTINE_FILE)
 const quarantinedIn = (suite: string, env: string) =>
   [
     ...quarantine.filter((q) => q.suite === suite && q.env === env).map((q) => q.file),
-    ...(bundles(suite, env) ? ALONE : []),
+    ...(env === 'chromium' && suiteRoots(suite).includes('tests/ui/src') ? ALONE : []),
   ].map((file) => resolve(ROOT, file))
 
 /** The test files a suite's project runs in `env` (`vitest list`), absolute. */
@@ -1401,6 +1406,8 @@ function dedupedIn(suite: string, env: string) {
 /** Per suite and env (`vue/jsdom`), the files `--env-dedupe` left out. */
 const leftOut = new Map<string, string[]>()
 
+// Record partial suites before their last file can move to the serial lane.
+const partial = new Set<string>()
 const quarantineJobs: Job[] = []
 // `--builds-only`: no test process.
 const jobsList: Job[] = (buildsOnly ? [] : envs).flatMap((env) =>
@@ -1424,6 +1431,7 @@ const jobsList: Job[] = (buildsOnly ? [] : envs).flatMap((env) =>
             files.push(resolve(ROOT, `tests/ui/src/contracts/${env}/${kind}.test.tsx`))
       }
     }
+    if (files?.length) partial.add(`${suite.name}/${env}`)
     let list: string[] | undefined
     const held = quarantinedIn(suite.name, env)
     if (held.length) {
@@ -1499,6 +1507,8 @@ if (manifestsPlan) {
   console.log(`MANIFEST PLAN ${JSON.stringify(left)}`)
   process.exit(0)
 }
+// Component totals include serial tests and results reused entirely from a manifest.
+const testSuiteIds = new Set([...jobsList, ...quarantineJobs].map(suiteId))
 const selected = selectByManifest(jobsList)
 jobsList.splice(0, jobsList.length, ...selected)
 // Gap suites and browser runs are the long ones; start them first so they do not end the run alone.
@@ -1630,7 +1640,10 @@ function build(name: string): Promise<Outcome> {
 
 // The showcase's tsconfig extends the file `hamur typegen` writes, and Vitest reads it for every file of the app a test imports.
 const SHOWCASE = resolve(ROOT, 'apps/ui-showcase')
-if (jobsList.length && !existsSync(resolve(SHOWCASE, '.hamur/tsconfig.json'))) {
+if (
+  (jobsList.length || quarantineJobs.length) &&
+  !existsSync(resolve(SHOWCASE, '.hamur/tsconfig.json'))
+) {
   const typegen = spawnSync(
     'bun',
     [resolve(ROOT, 'packages/hamur/bin/hamur.ts'), 'typegen', SHOWCASE],
@@ -1661,10 +1674,14 @@ const builds = Promise.all(
     )
     .map(build),
 )
-const report = (job: Job, outcome: Outcome) =>
+async function runAndReport(job: Job) {
+  const outcome = await runJob(job)
   process.stderr.write(
     `  ${job.id}: ${outcome.passed} passed, ${outcome.failed} failed, ${outcome.skipped} skipped, ${outcome.seconds}s\n`,
   )
+  if (failFast && !stoppedBy && failing(job, outcome)) stopAll(job.id)
+  return outcome
+}
 // `--reuse`: the processes whose saved result still holds take no slot and no time.
 const hits = new Map<Job, Outcome>()
 for (const job of jobsList) {
@@ -1673,11 +1690,9 @@ for (const job of jobsList) {
 }
 const toRun = jobsList.filter((job) => !hits.has(job))
 const runOutcomes = await pool(toRun, jobs, async (job) => {
-  const outcome = await runJob(job)
-  report(job, outcome)
+  const outcome = await runAndReport(job)
   saveManifests(job, outcome)
-  if (failFast && !stoppedBy && failing(job, outcome)) stopAll(job.id)
-  else if (!stoppedBy && !failing(job, outcome)) saveResult(job, outcome)
+  if (!stoppedBy && !failing(job, outcome)) saveResult(job, outcome)
   return outcome
 })
 // A job `--fail-fast` never started counts as stopped.
@@ -1685,27 +1700,25 @@ const outcomes = jobsList.map(
   (job) => hits.get(job) ?? runOutcomes[toRun.indexOf(job)] ?? { ...blank(job.id), error: STOPPED },
 )
 // The quarantine lane: after every other job, one at a time, with every browser slot.
-for (const job of stoppedBy ? [] : quarantineJobs) {
+for (const job of quarantineJobs) {
+  if (stoppedBy) {
+    outcomes.push({ ...blank(job.id), error: STOPPED })
+    continue
+  }
   const lease = await acquire(SLOTS, { label: `test-all ${job.id}`, priority })
   try {
-    const outcome = await runJob(job)
-    report(job, outcome)
-    outcomes.push(outcome)
+    outcomes.push(await runAndReport(job))
   } finally {
     lease.release()
   }
 }
 
 for (const [id, files] of taken) {
-  const counts = Object.values(files)
-  const sum = (name: keyof Counts) => counts.reduce((n, file) => n + file[name], 0)
   outcomes.push({
     ...blank(id),
+    ...sumFileCounts(files),
     files,
-    passed: sum('passed'),
-    failed: 0,
-    skipped: sum('skipped'),
-    note: `${counts.length} files unchanged`,
+    note: `${Object.keys(files).length} files unchanged`,
   })
 }
 
@@ -1772,10 +1785,6 @@ const lines = [
 let bad = false
 /** What set `bad`, one line each (BN-666), so `verify.ts`'s summary names the cause of exit 1. */
 const exitReasons: string[] = []
-/** Suites a narrowed run ran in part: their rows compare per component (`countByComponent`). */
-const partial = new Set(
-  jobsList.filter((job) => job.files).map((job) => `${job.suite.name}/${job.env}`),
-)
 for (const t of [...totals.values()].toSorted((a, b) => a.id.localeCompare(b.id))) {
   const base = baseline[t.id]
   const change = partial.has(t.id)
@@ -1899,8 +1908,7 @@ function countByComponent() {
     ? JSON.parse(readFileSync(BY_COMPONENT_FILE, 'utf8')).components
     : {}
   // Test suites only: a build row has no test files.
-  const suiteIds = new Set(jobsList.map((job) => `${job.suite.name}/${job.env}`))
-  const ran = [...totals.values()].filter((t) => suiteIds.has(t.id))
+  const ran = [...totals.values()].filter((t) => testSuiteIds.has(t.id))
   const rows: Record<string, Record<string, Counts>> = {}
   for (const [id, suites] of Object.entries(previous))
     for (const [suite, counts] of Object.entries(suites))

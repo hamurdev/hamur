@@ -3,7 +3,7 @@ import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/sha
 import { getNodeName } from '@floating-ui/utils/dom'
 import { perDocument } from './documentState'
 import { isVirtualClick } from './event'
-import { focusable, isTabbable, tabbable } from './tabbable'
+import { focusable, isTabbable, isVisibleFocusTarget, tabbable } from './tabbable'
 import type { FocusableElement } from './tabbable'
 import type { Frame } from './timeout'
 import type { RefLike } from './types'
@@ -60,8 +60,13 @@ export function previousFocus(doc: Document, skipHidden = false) {
   const entries = historyOf(doc)
   for (let i = entries.length - 1; i >= 0; i--) {
     const element = availableReturnTarget(entries[i].deref(), doc)
-    if (element && (!skipHidden || !closest(element, '[hidden],[data-base-ui-inert]')))
+    if (!element) continue
+    if (
+      !skipHidden ||
+      (isVisibleFocusTarget(element) && !closest(element, '[data-base-ui-inert]'))
+    ) {
       return element
+    }
   }
   return undefined
 }
@@ -160,17 +165,15 @@ export function getInitialFocusTarget(
   return getTrapTabbables(container, false, options.skipGuards ?? false)[0] || container
 }
 
-/** `element` if it is tabbable, else its first tabbable descendant, else `element` itself. */
+/** Find a target whose visibility was verified by the tab order checks. */
+export function findTabbableTarget(container: Element | null) {
+  if (!container) return null
+  return isTabbable(container) ? container : (tabbable(container)[0] ?? null)
+}
+
+/** The first tabbable target, falling back to the container for programmatic focus. */
 export function getFirstTabbableElement(container: Element | null) {
-  if (!container) {
-    return null
-  }
-
-  if (isTabbable(container)) {
-    return container
-  }
-
-  return tabbable(container)[0] || container
+  return findTabbableTarget(container) ?? container
 }
 
 function availableReturnTarget(element: Element | null | undefined, doc: Document) {

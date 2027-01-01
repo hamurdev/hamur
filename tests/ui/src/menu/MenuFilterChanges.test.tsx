@@ -24,18 +24,21 @@ function Actions(props: { external: boolean; action?: string }) {
   )
 }
 
-function Mixed(props: { filterChild: boolean }) {
+function Mixed(props: { filter?: 'parent' | 'child'; onClose?: () => void }) {
+  const filterChild = props.filter === 'child'
   const child = (
     <Menu.SubmenuRoot
       onOpenChange={(open, details) => {
-        if (!open) details.cancel()
+        if (open) return
+        if (props.onClose) props.onClose()
+        else details.cancel()
       }}
     >
       <Menu.SubmenuTrigger>Move to</Menu.SubmenuTrigger>
       <Menu.Portal>
         <Menu.Positioner>
           <Menu.Popup>
-            {props.filterChild && <Menu.Input aria-label="Folders" />}
+            {filterChild && <Menu.Input aria-label="Folders" />}
             <Menu.List>
               <Menu.Item>Archive</Menu.Item>
             </Menu.List>
@@ -50,16 +53,17 @@ function Mixed(props: { filterChild: boolean }) {
       <Menu.Portal>
         <Menu.Positioner>
           <Menu.Popup>
-            {!props.filterChild && <Menu.Input aria-label="Actions" />}
+            {props.filter === 'parent' && <Menu.Input aria-label="Actions" />}
             <Menu.List>
-              {props.filterChild ? <Menu.FilterProvider>{child}</Menu.FilterProvider> : child}
+              {filterChild ? <Menu.FilterProvider>{child}</Menu.FilterProvider> : child}
+              {!props.filter && <Menu.Item>Rename</Menu.Item>}
             </Menu.List>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
   )
-  return props.filterChild ? parent : <Menu.FilterProvider>{parent}</Menu.FilterProvider>
+  return props.filter === 'parent' ? <Menu.FilterProvider>{parent}</Menu.FilterProvider> : parent
 }
 
 const deleteItem = () => screen.queryByRole('menuitem', { name: 'Delete' })
@@ -70,7 +74,7 @@ describe('Menu filtering', () => {
   it.each([true, false])(
     'keeps focus in a submenu after a canceled close with child filtering %s',
     async (filterChild) => {
-      const { user } = await render(<Mixed filterChild={filterChild} />)
+      const { user } = await render(<Mixed filter={filterChild ? 'child' : 'parent'} />)
       const trigger = screen.getByRole('menuitem', { name: 'Move to' })
       if (filterChild) await act(async () => trigger.focus())
       else {
@@ -86,6 +90,29 @@ describe('Menu filtering', () => {
       expect(child).toHaveFocus()
     },
   )
+
+  it.each([
+    { key: '{ArrowLeft}', target: 'Rename' },
+    { key: '{ArrowLeft}', target: 'Move to' },
+    { key: '{Shift>}{Tab}{/Shift}', target: 'Rename' },
+    { key: '{Shift>}{Tab}{/Shift}', target: 'Move to' },
+  ])('leaves focus on $target when $key closes a submenu', async ({ key, target }) => {
+    const { user } = await render(
+      <Mixed
+        onClose={() => {
+          if (target === 'Rename') screen.getByRole('menuitem', { name: target }).focus()
+        }}
+      />,
+    )
+    const trigger = screen.getByRole('menuitem', { name: 'Move to' })
+    await act(async () => trigger.focus())
+    await user.keyboard('{ArrowRight}')
+    const child = screen.getByRole('menuitem', { name: 'Archive' })
+    await waitFor(() => expect(child).toHaveFocus())
+    await user.keyboard(key)
+    await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(1))
+    expect(screen.getByRole('menuitem', { name: target })).toHaveFocus()
+  })
 
   it('filters a renamed action against the current query', async () => {
     const { setProps } = await render(<Actions external={false} action="Rename" />)
