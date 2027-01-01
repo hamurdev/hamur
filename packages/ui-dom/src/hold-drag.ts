@@ -47,6 +47,29 @@ export class DragOwner {
   }
 }
 
+/**
+ * A touch or pen press (including Apple Pencil) can produce both pointer and touch events.
+ * Only its first touchstart may join the drag. A later pointerdown ends that pairing window.
+ */
+export class TouchDragOwner extends DragOwner {
+  #awaitingTouch: boolean
+
+  constructor(pointerId: number, pointerType = '') {
+    super(pointerId)
+    this.#awaitingTouch = isTouchLikePointerType(pointerType)
+  }
+
+  interruptTouchStart() {
+    this.#awaitingTouch = false
+  }
+
+  takeTouchStart() {
+    const pending = this.#awaitingTouch
+    this.#awaitingTouch = false
+    return pending
+  }
+}
+
 export function followDrag<E extends PointerEvent | TouchEvent>(
   target: Document | Element | Window,
   signal: AbortSignal,

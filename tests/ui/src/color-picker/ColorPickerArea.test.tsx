@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Field } from '@base-ui/react/field'
 import { createRenderer, isJSDOM } from '#test-utils'
-import { screen } from '@mui/internal-test-utils'
+import { fireEvent, screen } from '@mui/internal-test-utils'
 import {
   BLUE,
   Controlled,
@@ -333,6 +333,40 @@ describe('<ColorPicker.Area />', () => {
         expect(area()).not.toHaveAttribute('data-dragging')
       },
     )
+
+    it('keeps a pen drag when another finger touches and leaves the Area', async () => {
+      const onValueChange = vi.fn()
+      const onValueCommitted = vi.fn()
+      await render(<Inline rootProps={{ defaultValue: BLUE, onValueChange, onValueCommitted }} />)
+      const target = area()
+      stubRect(target)
+      await pointer.down(target, 25, 40, 'pen')
+      expect(target).toHaveAttribute('data-dragging')
+
+      const touch = (clientX: number) => ({
+        changedTouches: [new Touch({ identifier: 2, target, clientX, clientY: 10 })],
+      })
+      await fireEvent.pointerDown(target, {
+        pointerType: 'touch',
+        pointerId: 2,
+        button: 0,
+        buttons: 1,
+        clientX: 70,
+        clientY: 10,
+      })
+      await fireEvent.touchStart(target, touch(70))
+      await fireEvent.touchMove(target, touch(90))
+      await fireEvent.pointerUp(target, { pointerType: 'touch', pointerId: 2 })
+      await fireEvent.touchEnd(target, touch(90))
+      expect(values(onValueChange)).toEqual(['#738699'])
+      expect(onValueCommitted).not.toHaveBeenCalled()
+      expect(target).toHaveAttribute('data-dragging')
+
+      await pointer.move(150, -50, 'pen')
+      await pointer.up(150, -50, 'pen')
+      expect(values(onValueCommitted)).toEqual(['#0080ff'])
+      expect(target).not.toHaveAttribute('data-dragging')
+    })
 
     it.each(['mouse', 'pen'] as PointerType[])(
       'commits a %s drag on pointercancel',

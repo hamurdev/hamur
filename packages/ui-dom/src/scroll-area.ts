@@ -216,7 +216,7 @@ export class ScrollAreaRootController {
     return this.getParams().getThumb(this.currentOrientation)
   }
 
-  handlePointerDown = (event: ScrollAreaPointerEvent) => {
+  handlePointerDown = (event: ScrollAreaPointerEvent, track?: ScrollbarParams) => {
     if (event.button !== 0) {
       return
     }
@@ -231,6 +231,8 @@ export class ScrollAreaRootController {
         return
       }
     }
+
+    if (track && !handleScrollbarTrackPress(event, track)) return
 
     this.drag?.abort()
     this.drag = new DragOwner(event.pointerId)
@@ -537,10 +539,12 @@ export class ScrollAreaViewportController {
     // without dispatching any DOM events for the whole gesture (not even `touchstart`), so scrolls
     // cannot be attributed to the user through events. Treat every scroll in touch modality as
     // user-driven instead.
-    if (params.isTouchModality() || this.scrollEndTimeout.isStarted()) {
+    const touch = params.isTouchModality()
+    if (touch || this.scrollEndTimeout.isStarted()) {
       params.handleScroll({ x: viewport.scrollLeft, y: viewport.scrollTop })
-      // Continue attributing momentum until the scroll pauses.
-      this.handleUserInteraction()
+      // Touch already covers momentum. A delayed scroll must not extend it into mouse mode.
+      if (touch) this.scrollEndTimeout.clear()
+      else this.handleUserInteraction()
     }
   }
 }
@@ -962,11 +966,10 @@ export const scrollAreaPrimitive = /* @__PURE__ */ definePrimitive({
         }
       },
       pressTrack(event, scrollbar, orientation) {
-        if (event.button !== 0) return
         const thumb = elements.thumb[orientation]
         // Ignores a press on the thumb, a shadow host's retargeted one included.
         if (thumb && contains(thumb, getTarget(event) as Element | null)) return
-        const pressed = handleScrollbarTrackPress(event, {
+        root.handlePointerDown(pointerOf(event, scrollbar), {
           vertical: orientation === 'vertical',
           rtl: rtlOf(context.options),
           getViewport: () => elements.viewport,
@@ -975,7 +978,6 @@ export const scrollAreaPrimitive = /* @__PURE__ */ definePrimitive({
           disableViewportSnap: root.disableViewportSnap,
           handleScroll: root.handleScroll,
         })
-        if (pressed) root.handlePointerDown(pointerOf(event, scrollbar))
       },
     }
   },

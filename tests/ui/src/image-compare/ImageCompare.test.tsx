@@ -512,6 +512,34 @@ describe('<ImageCompare />', () => {
       expect(root()).not.toHaveAttribute('data-dragging')
     })
 
+    it('cancels only the captured drag on lostpointercapture and accepts a new press', async () => {
+      const onValueChange = vi.fn()
+      const onValueCommitted = vi.fn()
+      await render(<Compare rootProps={{ moveOnHover: true, onValueChange, onValueCommitted }} />)
+      const captured = root()
+      const lose = (pointerId: number) =>
+        fireEvent(captured, new PointerEvent('lostpointercapture', { pointerId, bubbles: true }))
+
+      await pointer.hover(after(), pointAt(65))
+      await pointer.down(after(), pointAt(60))
+      await lose(2)
+      expect(root()).toHaveAttribute('data-dragging')
+      await pointer.move(pointAt(70))
+      expect(values(onValueChange)).toEqual([65, 60, 70])
+
+      await lose(1)
+      expect(root()).not.toHaveAttribute('data-dragging')
+      await pointer.move(pointAt(80))
+      await pointer.up(pointAt(80))
+      await pointer.leave(root())
+      expect(values(onValueChange)).toEqual([65, 60, 70])
+      expect(onValueCommitted).not.toHaveBeenCalled()
+
+      await pointer.down(before(), pointAt(20))
+      await pointer.up(pointAt(20))
+      expect(values(onValueCommitted)).toEqual([20])
+    })
+
     it('does not jump on a press on the Handle, and drags from it', async () => {
       const onValueChange = vi.fn()
       await render(<Compare rootProps={{ onValueChange }} />)

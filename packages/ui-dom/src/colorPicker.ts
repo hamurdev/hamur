@@ -1,4 +1,4 @@
-import { DragOwner, followDrag } from './hold-drag'
+import { TouchDragOwner, followDrag } from './hold-drag'
 import { isElement } from '@floating-ui/utils/dom'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
@@ -37,7 +37,6 @@ import type {
   Props,
   WorkingColor,
 } from '@hamur/ui-core'
-import { isTouchLikePointerType } from './press-and-hold'
 
 /**
  * The DOM glue of ColorPicker, ColorSwatch and ColorSwatchPicker: the pointer session of the
@@ -135,9 +134,8 @@ function getFinger(event: TouchEvent | PointerEvent, touchId: number | null) {
  * the pointer once it pans (as upstream Slider) does not end the drag.
  */
 export class ColorPointerController {
-  #drag: DragOwner | null = null
+  #drag: TouchDragOwner | null = null
   #touchId: number | null = null
-  #pointerGesture = false
   #offset: ColorPointerFinger = { x: 0, y: 0 }
   #reason: PointerReason | null = null
   #detach?: () => void
@@ -199,7 +197,10 @@ export class ColorPointerController {
 
   /** Starts a session on a `pointerdown` in the surface. */
   pointerDown(event: ColorPointerDownEvent) {
-    if (this.#drag) return
+    if (this.#drag) {
+      this.#drag.interruptTouchStart()
+      return
+    }
     const params = this.getParams()
     const { surface } = params
     const target = getTarget(event.nativeEvent)
@@ -217,11 +218,9 @@ export class ColorPointerController {
     const onThumb = this.#start(finger, target)
     // Keeps the press from moving focus to the body and from clearing a text selection outside.
     event.preventDefault()
-    const drag = new DragOwner(event.nativeEvent.pointerId)
+    const drag = new TouchDragOwner(event.nativeEvent.pointerId, event.pointerType)
     this.#drag = drag
     drag.capture(surface, this.#handlePointerCancel)
-    // Touch and pen presses can be followed by a compatibility touchstart.
-    this.#pointerGesture = isTouchLikePointerType(event.pointerType)
     followDrag(
       ownerDocument(surface),
       drag.signal,
@@ -233,14 +232,13 @@ export class ColorPointerController {
   }
 
   #handleTouchStart = (event: TouchEvent) => {
-    if (this.#drag && !this.#pointerGesture) return
+    const startedByPointer = this.#drag?.takeTouchStart()
+    if (this.#drag && !startedByPointer) return
     const params = this.getParams()
     const touch = event.changedTouches[0]
     if (params.disabled || params.readOnly || !touch) return
-    const startedByPointer = this.#pointerGesture
-    this.#pointerGesture = false
     this.#touchId = touch.identifier
-    const drag = (this.#drag ??= new DragOwner(touch.identifier))
+    const drag = (this.#drag ??= new TouchDragOwner(touch.identifier))
     followDrag(
       ownerDocument(params.surface),
       drag.signal,
@@ -256,7 +254,7 @@ export class ColorPointerController {
   }
 
   #activate(
-    drag: DragOwner,
+    drag: TouchDragOwner,
     finger: ColorPointerFinger,
     onThumb: boolean,
     event: PointerEvent | TouchEvent,
@@ -306,7 +304,6 @@ export class ColorPointerController {
     if (!drag) return
     this.#drag = null
     this.#touchId = null
-    this.#pointerGesture = false
     this.#reason = null
     drag.abort()
     this.getParams().setDragging(false)

@@ -1,6 +1,6 @@
 import { interactWithLabel } from './label'
 import { isElement } from '@floating-ui/utils/dom'
-import { DragOwner, followDrag } from './hold-drag'
+import { TouchDragOwner, followDrag } from './hold-drag'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
@@ -49,7 +49,6 @@ import type {
 } from '@hamur/ui-core/primitive/index'
 import { ownLabelId, resolveOwnLabel } from './own-label'
 import { matchesFocusVisible } from './popups/element'
-import { isTouchLikePointerType } from './press-and-hold'
 
 export interface SliderRef<Value> {
   current: Value
@@ -177,16 +176,13 @@ export class SliderControlController {
   private styles: CSSStyleDeclaration | null = null
   // A number that uniquely identifies the current finger in the touch session.
   private touchId: number | null = null
-  private drag: DragOwner | null = null
+  private drag: TouchDragOwner | null = null
   // The number of touch/pointermove events that have fired.
   private moveCount = 0
   // The offset amount to each side of the control for inset sliders.
   // This value should be equal to the radius or half the width/height of the thumb.
   private insetThumbOffset = 0
   private currentInteractionValue: number | number[] | null = null
-  // Whether `pointerdown` started the current gesture, so the `touchstart` that follows it
-  // doesn't restart it.
-  private pointerGesture = false
   private pendingTouch: { x: number; y: number } | null = null
   private latestValues: readonly number[]
   private readonly focusFrame = AnimationFrame.create()
@@ -486,11 +482,7 @@ export class SliderControlController {
   }
 
   private handleTouchStart = (nativeEvent: TouchEvent) => {
-    // Only the `touchstart` right after `pointerdown` belongs to the pointer gesture, so consume
-    // the flag here where it can't outlive a cancelled gesture.
-    const startedByPointer = this.pointerGesture
-    this.pointerGesture = false
-
+    const startedByPointer = this.drag?.takeTouchStart()
     const params = this.getParams()
     if (params.disabled || this.touchId != null || (this.drag && !startedByPointer)) {
       return
@@ -529,7 +521,7 @@ export class SliderControlController {
     }
 
     const doc = ownerDocument(params.control)
-    this.drag ??= new DragOwner(touch.identifier)
+    this.drag ??= new TouchDragOwner(touch.identifier)
     followDrag(
       doc,
       this.drag.signal,
@@ -549,14 +541,17 @@ export class SliderControlController {
     this.pendingTouch = null
     params.pressedValuesRef.current = null
     this.currentInteractionValue = null
-    this.pointerGesture = false
+  }
+
+  /** @internal The thumb sees the press before it bubbles to the control. */
+  acceptsPointer(event: PointerEvent) {
+    return !this.drag || this.drag.owns(event)
   }
 
   /** Starts a press, drag or track press on a `pointerdown` in the control. */
   pointerDown(event: SliderPointerDownEvent) {
-    if (this.drag && !this.drag.owns(event.nativeEvent)) return
-    // Replace a flag left by a cancelled gesture that had no `touchstart` to consume it.
-    this.pointerGesture = false
+    this.drag?.interruptTouchStart()
+    if (!this.acceptsPointer(event.nativeEvent)) return
     const params = this.getParams()
     const control = params.control
     const target = getTarget(event.nativeEvent)
@@ -617,11 +612,12 @@ export class SliderControlController {
     }
 
     this.drag?.abort()
-    this.drag = new DragOwner(event.nativeEvent.pointerId)
+    this.drag = new TouchDragOwner(
+      event.nativeEvent.pointerId,
+      this.pendingTouch ? '' : event.pointerType,
+    )
     this.drag.capture(control, this.handlePointerCancel)
     this.moveCount = 0
-    // Touch and pen presses can be followed by a compatibility `touchstart` (Apple Pencil).
-    this.pointerGesture = !this.pendingTouch && isTouchLikePointerType(event.pointerType)
     if (this.pendingTouch) {
       const drag = this.drag
       ownerDocument(control).addEventListener(
@@ -1451,7 +1447,7 @@ function createSliderRuntime(context: {
       })
     },
     thumbPointerDown(event, part) {
-      // Keep disabled thumbs from writing transient pointer state.
+      if (!controller.acceptsPointer(event)) return
       if (isThumbDisabled(state, options, part.props as ThumbSlotProps)) return
       pressedThumbIndexRef.current = thumbIndexOf(part.props)
       const midpoint = getMidpoint(part.el as HTMLElement, vertical())

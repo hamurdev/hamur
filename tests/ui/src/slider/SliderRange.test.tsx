@@ -264,12 +264,26 @@ describe('<Slider.Root /> range variables', () => {
     const pen = { ...pointerAt(box.left + box.width * 0.7), pointerType: 'pen' }
     const other = { ...pointerAt(box.left + box.width * 0.9), pointerId: 9, pointerType: 'touch' }
     await fireEvent.pointerDown(control(), pen)
+    expect(range()).toEqual(['20%', '70%'])
+    const lower = byTestId('thumb-0')
+    const thumb = lower.getBoundingClientRect()
+    const clientX = thumb.left + thumb.width / 2
+    await fireEvent.pointerDown(lower, { ...other, clientX })
+    if (!isJSDOM) {
+      const touch = new Touch({ identifier: 9, target: lower, clientX, clientY: other.clientY })
+      await fireEvent.touchStart(lower, { touches: [touch], changedTouches: [touch] })
+      await fireEvent.touchEnd(lower, { touches: [], changedTouches: [touch] })
+    }
     await fireEvent.pointerMove(document.body, other)
     await fireEvent.pointerUp(document.body, { ...other, buttons: 0 })
     expect(range()).toEqual(['20%', '70%'])
     expect(onValueCommitted).not.toHaveBeenCalled()
-    await fireEvent.pointerUp(document.body, { ...pen, buttons: 0 })
+    const move = { ...pen, clientX: box.left + box.width * 0.65 }
+    await fireEvent.pointerMove(document.body, move)
+    expect(range()).toEqual(['20%', '65%'])
+    await fireEvent.pointerUp(document.body, { ...move, buttons: 0 })
     expect(onValueCommitted).toHaveBeenCalledTimes(1)
+    expect(onValueCommitted.mock.calls[0][0]).toEqual([20, 65])
   })
 
   it('follows a drag before the release', async () => {

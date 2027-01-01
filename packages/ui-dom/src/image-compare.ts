@@ -26,6 +26,7 @@ import type {
   PartTree,
   ResolvedOptions,
 } from '@hamur/ui-core/primitive/index'
+import { DragOwner, followDrag } from './hold-drag'
 import { INTERACTIVE_SELECTOR } from './interactive'
 import { matchesFocusVisible } from './popups/element'
 import { NameCheck } from './name-check'
@@ -176,7 +177,7 @@ export interface ImageCompareApi {
 }
 
 interface Session {
-  pointerId: number
+  owner: DragOwner
   touch: boolean
   start: { x: number; y: number }
   /** The px between the press and the Handle's centre along the axis, `0` off the Handle. */
@@ -247,8 +248,9 @@ function createImageCompareRuntime(context: {
     reason: ImageCompareChangeReason,
     event: Event,
   ) => {
-    if (!root || !session) return
-    if (setValue(valueAt(finger, session.offset), reason, event)) {
+    const active = session
+    if (!root || !active) return
+    if (setValue(valueAt(finger, active.offset), reason, event) && active === session) {
       session.changed = true
       session.reason = reason
     }
@@ -257,11 +259,12 @@ function createImageCompareRuntime(context: {
     input?.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
 
   const handleMove = (event: PointerEvent) => {
-    if (!session || event.pointerId !== session.pointerId) return
+    if (!session?.owner.owns(event)) return
     if (!session.touch && event.buttons === 0) {
       handleUp(event)
       return
     }
+    const active = session
     if (!session.dragging) {
       const dx = Math.abs(event.clientX - session.start.x)
       const dy = Math.abs(event.clientY - session.start.y)
@@ -270,40 +273,38 @@ function createImageCompareRuntime(context: {
       session.dragging = true
       set('dragging', true)
       focusInput()
+      if (session !== active) return
     }
     move(fingerOf(event), REASONS.drag, event)
   }
   const handleUp = (event: PointerEvent) => {
-    if (!session || event.pointerId !== session.pointerId) return
+    if (!session?.owner.owns(event)) return
     if (session.touch && !session.dragging) {
+      const active = session
       focusInput()
+      if (session !== active) return
       move(fingerOf(event), REASONS.trackPress, event)
+      if (session !== active) return
     }
     const { changed, reason } = session
     end()
     if (changed) commit(reason, event)
   }
   const handleSecondTouch = (event: PointerEvent) => {
-    if (session?.touch && event.pointerType === 'touch' && event.pointerId !== session.pointerId) {
+    if (session?.touch && event.pointerType === 'touch' && !session.owner.owns(event)) {
       end()
     }
   }
   const handleCancel = (event: PointerEvent) => {
-    if (!session || event.pointerId !== session.pointerId) return
+    if (!session?.owner.owns(event)) return
     end()
   }
   const end = () => {
     if (!session) return
-    if (root?.hasPointerCapture?.(session.pointerId)) {
-      root.releasePointerCapture(session.pointerId)
-    }
+    const { owner } = session
     session = null
+    owner.abort()
     if (state.dragging) set('dragging', false)
-    const doc = ownerDocument(root)
-    doc.removeEventListener('pointerdown', handleSecondTouch, true)
-    doc.removeEventListener('pointermove', handleMove)
-    doc.removeEventListener('pointerup', handleUp)
-    doc.removeEventListener('pointercancel', handleCancel)
   }
 
   const api: ImageCompareApi = {
@@ -372,9 +373,11 @@ function createImageCompareRuntime(context: {
           : event.clientX - (box.left + box.right) / 2
       }
       const touch = event.pointerType === 'touch'
+      hovered = false
       applied = undefined
+      const owner = new DragOwner(event.pointerId)
       session = {
-        pointerId: event.pointerId,
+        owner,
         touch,
         start: fingerOf(event),
         offset,
@@ -382,25 +385,22 @@ function createImageCompareRuntime(context: {
         changed: false,
         reason: REASONS.trackPress,
       }
+      const doc = ownerDocument(root)
+      if (touch)
+        doc.addEventListener('pointerdown', handleSecondTouch, {
+          capture: true,
+          signal: owner.signal,
+        })
+      followDrag(doc, owner.signal, handleMove, handleUp, handleCancel)
+      owner.capture(root, handleCancel)
       if (!touch) {
         // Keeps the press from starting a text selection and from moving focus to the body.
         event.preventDefault()
         focusInput()
+        if (owner.signal.aborted) return
         set('dragging', true)
-        if (!onHandle) move(fingerOf(event), REASONS.trackPress, event)
+        if (!onHandle && !owner.signal.aborted) move(fingerOf(event), REASONS.trackPress, event)
       }
-      if (typeof root.setPointerCapture === 'function') {
-        try {
-          root.setPointerCapture(event.pointerId)
-        } catch {
-          // A synthetic pointer has no active pointer to capture.
-        }
-      }
-      const doc = ownerDocument(root)
-      if (touch) doc.addEventListener('pointerdown', handleSecondTouch, true)
-      doc.addEventListener('pointermove', handleMove, { passive: true })
-      doc.addEventListener('pointerup', handleUp)
-      doc.addEventListener('pointercancel', handleCancel)
     },
     rootPointerMove(event) {
       if (

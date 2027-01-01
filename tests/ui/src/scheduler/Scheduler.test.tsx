@@ -2269,9 +2269,10 @@ describe.skipIf(!ported)('<Scheduler />', () => {
       expect(onEventChange).not.toHaveBeenCalled()
     })
 
-    it.skipIf(isJSDOM)('restores on pointercancel', async () => {
+    it.skipIf(isJSDOM)('restores on pointercancel and accepts a virtual click', async () => {
       const onEventChange = vi.fn()
-      await render(<Week rootProps={{ onEventChange }} />)
+      const onAction = vi.fn()
+      await render(<Week rootProps={{ onEventChange }} onAction={onAction} />)
 
       const gesture = await press(event('lunch'))
       await gesture.move(0, 20)
@@ -2280,6 +2281,9 @@ describe.skipIf(!ported)('<Scheduler />', () => {
 
       expect(placeholder()).toBe(null)
       expect(event('lunch')).not.toHaveAttribute('data-moving')
+      expect(onAction).not.toHaveBeenCalled()
+      await fireEvent.click(event('lunch'), { detail: 0 })
+      expect(onAction).toHaveBeenCalledTimes(1)
       await gesture.release()
       expect(onEventChange).not.toHaveBeenCalled()
     })
