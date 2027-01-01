@@ -1600,6 +1600,22 @@ export function createMenuRuntime(
     }
   }
 
+  // A close handler can move focus to another parent item before the submenu unmounts.
+  function closeForKey(
+    event: KeyboardEvent,
+    reason: typeof REASONS.focusOut | typeof REASONS.listNavigation,
+  ) {
+    stopEvent(event)
+    const popup = store.state.popupElement
+    const doc = popup?.ownerDocument
+    const before = doc && activeElement(doc)
+    const details = createChangeEventDetails(reason, event)
+    store.setOpen(false, details)
+    if (details.isCanceled) return false
+    const after = doc && activeElement(doc)
+    return !after || after === before || after === doc?.body || contains(popup, after)
+  }
+
   // `useListNavigation`'s floating handler: Shift+Tab closes and returns focus to the anchor.
   function closeOnShiftTab(event: KeyboardEvent) {
     if (event.key !== 'Tab' || !event.shiftKey || !store.select('open') || filterable()) {
@@ -1609,14 +1625,12 @@ export function createMenuRuntime(
     if (target && !contains(getFloatingFocusElement(store.state.positionerElement), target)) {
       return false
     }
-    stopEvent(event)
-    const details = createChangeEventDetails(REASONS.focusOut, event)
-    store.setOpen(false, details)
+    if (!closeForKey(event, REASONS.focusOut)) return true
     const returnElement =
       (parentRuntime?.filterable()
         ? parentRuntime.filterStore.context.virtualFocusRef?.current
         : null) ?? store.state.anchorElement
-    if (!details.isCanceled && returnElement instanceof HTMLElement) returnElement.focus()
+    if (returnElement instanceof HTMLElement) returnElement.focus()
     return true
   }
 
@@ -1642,12 +1656,8 @@ export function createMenuRuntime(
       isCrossOrientationCloseKey(event.key, options().orientation ?? 'vertical', rtl, false)
     ) {
       const parentOrientation = parentRuntime.options().orientation ?? 'vertical'
-      event.preventDefault()
-      event.stopPropagation()
       const trigger = local.submenuTrigger
-      const details = createChangeEventDetails(REASONS.listNavigation, event)
-      store.setOpen(false, details)
-      if (details.isCanceled) return
+      if (!closeForKey(event, REASONS.listNavigation)) return
       // A filterable parent keeps focus on its input: the trigger is highlighted there instead.
       const parentFilterable = parentRuntime.filterable()
       const parentInput = parentFilterable

@@ -62,6 +62,11 @@ function isFocusableElement(element: Element | null): element is FocusableElemen
     return false
   }
 
+  return isVisibleFocusTarget(element)
+}
+
+/** A focus target may be a container with a tabbable child. Check its composed ancestors too. */
+export function isVisibleFocusTarget(element: Element) {
   for (let current: Element | null = element; current; current = getParentElement(current)) {
     const isAncestor = current !== element
     const isSlot = getNodeName(current) === 'slot'
