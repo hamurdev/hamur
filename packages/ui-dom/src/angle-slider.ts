@@ -16,7 +16,7 @@ import {
   normalizeAngle,
   snapAngle,
 } from '@hamur/ui-core/angle-slider'
-import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { REASONS, createGenericEventDetails, toNativeEvent } from '@hamur/ui-core/events'
 import { SLIDER_COMPOSITE_KEYS, SLIDER_KEYS } from '@hamur/ui-core/slider'
 import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import { getColorWheelValueAtPointer } from '@hamur/ui-core/colorPicker'
@@ -326,13 +326,18 @@ function createAngleSliderRuntime(context: {
     applied = undefined
   })
 
-  // The Thumb stores its angular offset itself, before the Control's press handler runs.
+  // Only an accepted press may replace the active drag's offset and pending value.
+  const offsets = new WeakMap<Event, number>()
   const controller = new ColorPointerController(() => ({
     surface: control,
     thumb: null,
     disabled: disabled(),
     readOnly: false,
     setValueAt(finger, rect, reason, event) {
+      if (reason === REASONS.trackPress) {
+        thumbOffset = offsets.get(event) ?? 0
+        applied = undefined
+      }
       const next = getAngleSliderValueAtPointer({
         center: getColorWheelCenter(rect),
         finger,
@@ -431,11 +436,12 @@ function createAngleSliderRuntime(context: {
       }
     },
     controlPointerDown(event) {
-      applied = undefined
       controller.pointerDown(toColorPointerDownEvent(event))
     },
     thumbPointerDown(event) {
-      if (!disabled()) thumbOffset = getAngleSliderThumbOffset(event, control, value())
+      if (!disabled()) {
+        offsets.set(toNativeEvent(event), getAngleSliderThumbOffset(event, control, value()))
+      }
     },
     inputChange(event) {
       if (input && !disabled()) changeInput(input.valueAsNumber, REASONS.inputChange, event)

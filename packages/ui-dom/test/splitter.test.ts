@@ -454,10 +454,51 @@ describe('SplitterController', () => {
       separator.releasePointerCapture = vi.fn()
       separator.dispatchEvent(pointer('pointerdown', 500))
       separator.dispatchEvent(pointer('pointermove', 600))
+      expect(splitter.state.dragging).toBe(separator)
       splitter.controller.dispose()
       expect(separator.releasePointerCapture).toHaveBeenCalledWith(1)
+      expect(splitter.state.dragging).toBeNull()
+      splitter.controller.connect()
+      separator.dispatchEvent(pointer('pointerup', 600))
       expect(splitter.onValueCommitted).not.toHaveBeenCalled()
+      separator.dispatchEvent(pointer('pointerdown', 600))
+      expect(splitter.state.dragging).toBe(separator)
     })
+
+    it('does not start a drag when focusing the Separator disposes the controller', () => {
+      const splitter = setup()
+      const separator = splitter.separator()
+      separator.setPointerCapture = vi.fn()
+      separator.addEventListener('focus', () => splitter.controller.dispose(), { once: true })
+      separator.dispatchEvent(pointer('pointerdown', 500))
+      expect(document.activeElement).toBe(separator)
+      expect(separator.setPointerCapture).not.toHaveBeenCalled()
+      expect(splitter.state.dragging).toBeNull()
+      separator.dispatchEvent(pointer('pointermove', 600))
+      expect(splitter.onValueChange).not.toHaveBeenCalled()
+    })
+
+    it.each(['orientation', 'panel order', 'separator position'])(
+      'drops the drag without committing when the %s changes',
+      (change) => {
+        const splitter = setup({ panels: ['a', 'b', 'c'] })
+        const separator = splitter.separator()
+        separator.dispatchEvent(pointer('pointerdown', 300))
+        separator.dispatchEvent(pointer('pointermove', 400))
+        expect(splitter.state.dragging).toBe(separator)
+        expect(reasons(splitter.onValueChange)).toEqual(['drag'])
+        if (change === 'orientation') splitter.state.orientation = 'vertical'
+        else if (change === 'panel order') splitter.state.panels.reverse()
+        else splitter.panel(1).after(separator)
+        splitter.render()
+        expect(splitter.state.dragging).toBeNull()
+        splitter.onValueChange.mockClear()
+        separator.dispatchEvent(pointer('pointermove', 500))
+        separator.dispatchEvent(pointer('pointerup', 500))
+        expect(splitter.onValueChange).not.toHaveBeenCalled()
+        expect(splitter.onValueCommitted).not.toHaveBeenCalled()
+      },
+    )
 
     it('focuses the Separator without a focus ring and captures the pointer on press', () => {
       const splitter = setup()

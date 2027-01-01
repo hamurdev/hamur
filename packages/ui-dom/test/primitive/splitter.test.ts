@@ -154,6 +154,26 @@ describe('splitterPrimitive in the DOM', () => {
     expect(actionsRef.current).toBe(null)
   })
 
+  it('keeps the replacement Root interactive when the previous binding is released', async () => {
+    const actionsRef = { current: null }
+    const { instance, root, first, separator, second } = layout({ actionsRef })
+    await flush()
+    separator.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    expect(root.hasAttribute('data-dragging')).toBe(true)
+    const release = unmounts.pop()!
+    const replacement = render(instance, 'root')
+    replacement.append(first, separator, second)
+    await flush()
+    expect(replacement.hasAttribute('data-dragging')).toBe(false)
+    release()
+    expect(root.isConnected).toBe(false)
+    expect(actionsRef.current).not.toBeNull()
+    separator.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    expect(replacement.hasAttribute('data-dragging')).toBe(true)
+    separator.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+    expect(replacement.hasAttribute('data-dragging')).toBe(false)
+  })
+
   it('takes Panels released and one bound a microtask later as one change, reason missing', async () => {
     const onValueChange = vi.fn()
     const instance = create({ defaultValue: { a: 20, b: 50, c: 30 }, onValueChange })
