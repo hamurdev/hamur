@@ -620,9 +620,7 @@ export class TokenFieldController {
       this.caretBefore = null
       this.revertTimeout.clear()
       this.submitTimeout.clear()
-      if (!this.composing) return
-      this.endComposition()
-      this.suggestions.handleCompositionEnd()
+      this.endComposition(true)
     }
   }
 
@@ -915,6 +913,8 @@ export class TokenFieldController {
     // Vue binds the control before it puts it into the form.
     this.formReset.sync(this.formInput)
     const params = this.getParams()
+    // Locking the editor can interrupt the IME without a compositionend.
+    if (this.composing && !this.canEdit()) this.endComposition(true)
     if (this.lastTokenProps !== params.getTokenProps && !this.composing) {
       this.lastTokenProps = params.getTokenProps
       this.content?.refreshTokens()
@@ -1208,6 +1208,18 @@ export class TokenFieldController {
     this.replace(target.start, target.end, [{ type: 'text', text }], REASONS.inputChange, event)
   }
 
+  private deletionAt(
+    position: number,
+    type: NonNullable<ReturnType<typeof getTokenFieldDeletionType>>,
+  ) {
+    return getTokenFieldDeletion({
+      value: this.value,
+      position,
+      ...type,
+      locale: this.getParams().locale,
+    })
+  }
+
   private handleDelete(event: InputEvent, selection: TokenFieldSelection) {
     const type = getTokenFieldDeletionType(event.inputType)
     let range = { start: startOf(selection), end: endOf(selection) }
@@ -1215,15 +1227,7 @@ export class TokenFieldController {
       const target = this.getTargetRange(event)
       if (target && target.start < target.end && this.isPlain(target.start, target.end, '')) return
       if (type) {
-        range =
-          (type.soft && this.getSoftLine(type.backward)) ||
-          getTokenFieldDeletion({
-            value: this.value,
-            position: range.start,
-            unit: type.unit,
-            backward: type.backward,
-            locale: this.getParams().locale,
-          })
+        range = (type.soft && this.getSoftLine(type.backward)) || this.deletionAt(range.start, type)
       } else if (target) {
         range = target
       }
@@ -1288,6 +1292,7 @@ export class TokenFieldController {
   handleInput(event: Event) {
     const { content } = this
     if (!content) return
+    if (!this.canEdit()) return this.paint()
     const { inputType = '' } = event as InputEvent
     const layout = content.read()
     const { multiline, tokenize } = this.getParams()
@@ -1302,14 +1307,8 @@ export class TokenFieldController {
       const took = type && isCaret(before) && !content.isClean(this.value)
       this.selection = took ? before : selection
       this.paint()
-      if (took && this.canEdit()) {
-        const { start, end } = getTokenFieldDeletion({
-          value: this.value,
-          position: before.focus,
-          unit: type.unit,
-          backward: type.backward,
-          locale: this.getParams().locale,
-        })
+      if (took) {
+        const { start, end } = this.deletionAt(before.focus, type)
         if (start < end) this.remove(start, end, event)
       }
       return
@@ -1359,6 +1358,7 @@ export class TokenFieldController {
   }
 
   handleCompositionStart() {
+    if (!this.canEdit()) return
     this.composing = true
     this.caretBefore = this.syncSelection()
     this.getParams().setComposing(true)
@@ -1383,13 +1383,18 @@ export class TokenFieldController {
     this.sync()
   }
 
-  private endComposition() {
+  private endComposition(interrupted = false) {
     if (!this.composing) return
     this.composing = false
     this.selection = this.refused?.selection ?? this.selection
     this.refused = null
     this.history = closeTokenFieldHistory(this.history)
     this.getParams().setComposing(false)
+    if (interrupted) {
+      this.caretBefore = null
+      this.suggestions.handleCompositionEnd()
+      this.paint()
+    }
   }
 
   // -------------------------------------------------------------------------------------------

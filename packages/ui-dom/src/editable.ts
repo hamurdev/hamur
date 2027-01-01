@@ -615,6 +615,7 @@ export class EditableController {
 
   onInputKeyDown = (rawEvent: any) => {
     const event = toNativeEvent(rawEvent) as KeyboardEvent
+    if (event.defaultPrevented) return
     const target = rawEvent.currentTarget as EditableInputElement
     const multiline = target.tagName === 'TEXTAREA'
     const composing = isComposingKeyEvent(event)

@@ -5,6 +5,7 @@ import {
   getMaskedInputHistoryAction,
 } from '@hamur/ui-core/masked-input'
 import { REASONS } from '@hamur/ui-core/events'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import { isTypedInput } from '@hamur/ui-core/combobox'
 import type { MaskedInputHistorySnapshot } from '@hamur/ui-core'
 import { ownerDocument } from '@hamur/ui-utils/owner'
@@ -236,8 +237,7 @@ export class FormattedInputController<
     this.inputListeners = null
     this.boundInput = null
     this.#formReset.dispose()
-    this.#composingInput = null
-    this.#compositionBase = null
+    this.#endComposition()
     this.#pending = null
     this.#expected = null
     this.#current = null
@@ -261,6 +261,8 @@ export class FormattedInputController<
     }
     this.#formReset.sync(this.hidden)
     const params = this.getParams()
+    // A lock can interrupt composition without a final compositionend.
+    if (this.composing && (params.disabled || params.readOnly)) this.#endComposition()
     const view = this.model.view()
     const expected = this.#expected
     this.#expected = null
@@ -396,6 +398,7 @@ export class FormattedInputController<
       return
     }
     this.#pending = null
+    if (event.defaultPrevented) return
     const type = event.inputType
     if (type === 'historyUndo' || type === 'historyRedo') {
       event.preventDefault()
@@ -466,6 +469,7 @@ export class FormattedInputController<
 
   #handleKeyDown = (event: KeyboardEvent) => {
     this.#pending = null
+    if (event.defaultPrevented || this.composing || isComposingKeyEvent(event)) return
     const action = getMaskedInputHistoryAction({
       code: event.code,
       ctrlKey: event.ctrlKey,
@@ -474,7 +478,7 @@ export class FormattedInputController<
       altKey: event.altKey,
       apple: platform.os.mac || platform.os.ios,
     })
-    if (!action || !this.#canEdit() || this.composing) {
+    if (!action || !this.#canEdit()) {
       return
     }
     event.preventDefault()
@@ -483,12 +487,17 @@ export class FormattedInputController<
 
   #handleCompositionStart = () => {
     const { input } = this
-    if (!input || platform.os.android) {
+    if (!input || platform.os.android || !this.#canEdit()) {
       return
     }
     this.#pending = null
     this.#composingInput = input
     this.#compositionBase = this.#snapshot()
+  }
+
+  #endComposition() {
+    this.#composingInput = null
+    this.#compositionBase = null
   }
 
   #handleCompositionEnd = (event: CompositionEvent) => {
@@ -497,8 +506,7 @@ export class FormattedInputController<
     if (!this.composing || !input || !base) {
       return
     }
-    this.#composingInput = null
-    this.#compositionBase = null
+    this.#endComposition()
     const data = event.data ?? ''
     if (data === '' || !this.#canEdit()) {
       this.write(base.text, base.selectionStart, base.selectionEnd)
