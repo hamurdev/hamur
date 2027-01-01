@@ -104,6 +104,7 @@ interface DragSession {
   owner: DragOwner
   element: HTMLElement
   index: number
+  orientation: SplitterOrientation
   /** The pointer position on the axis at the press. */
   start: number
   /** The layout at the press. */
@@ -206,6 +207,7 @@ export class SplitterController {
     if (element === this.root) {
       return
     }
+    if (this.drag) this.endDrag()
     this.root = element
     this.observe()
     this.measure()
@@ -362,9 +364,17 @@ export class SplitterController {
    */
   sync() {
     const params = this.getParams()
-    if (this.drag && !this.getSeparatorValues(this.drag.element)) this.endDrag()
     const { panels, value } = params
     const keys = panels.map((panel) => panel.key)
+    const drag = this.drag
+    if (
+      drag &&
+      (params.orientation !== drag.orientation ||
+        !sameKeys(keys, this.keys) ||
+        this.separatorOf(drag.element)?.index !== drag.index)
+    ) {
+      this.endDrag()
+    }
     const size = this.metrics?.size ?? null
     if (this.stale && value === this.stale.value && sameKeys(keys, this.stale.keys)) {
       if (size === this.stale.size || !this.stale.requested) {
@@ -616,37 +626,28 @@ export class SplitterController {
     return index >= 0 && index < panels.length - 1 ? index : -1
   }
 
+  private separatorOf(element: HTMLElement) {
+    const params = this.getParams()
+    const input = params.separators[this.separatorElements.indexOf(element)]
+    if (!input || params.disabled || input.disabled) return null
+    const index = this.getSeparatorIndex(element)
+    if (index === -1 || index >= params.panels.length - 1) return null
+    return { element, input, index }
+  }
+
   /**
    * What a Separator reports, `null` while it is static: the Root or the Separator disabled, or
    * not between two known Panels (before hydration).
    */
   getSeparatorValues(element: HTMLElement): SplitterSeparatorValues | null {
-    const params = this.getParams()
-    const order = this.separatorElements.indexOf(element)
-    const input = params.separators[order]
-    if (order === -1 || !input || params.disabled || input.disabled) {
-      return null
-    }
-    const index = this.getSeparatorIndex(element)
-    if (index === -1 || index >= params.panels.length - 1) {
-      return null
-    }
+    const separator = this.separatorOf(element)
+    if (!separator) return null
     return getSplitterSeparatorValues({
       sizes: this.getSizes(),
       constraints: this.getConstraints(),
-      index,
-      primaryPanel: input.primaryPanel,
+      index: separator.index,
+      primaryPanel: separator.input.primaryPanel,
     })
-  }
-
-  private separatorOf(event: Event) {
-    const element = event.currentTarget as HTMLElement
-    const params = this.getParams()
-    const input = params.separators[this.separatorElements.indexOf(element)]
-    if (!input || !this.getSeparatorValues(element)) {
-      return null
-    }
-    return { element, input, index: this.getSeparatorIndex(element) }
   }
 
   private axisPoint(event: PointerEvent) {
@@ -657,13 +658,15 @@ export class SplitterController {
     if (event.button !== 0 || this.drag) {
       return
     }
-    const separator = this.separatorOf(event)
+    const separator = this.separatorOf(event.currentTarget as HTMLElement)
     if (!separator) {
       return
     }
     const { element } = separator
     event.preventDefault()
     element.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
+    // A focus handler can unmount or disable the Separator before it captures the pointer.
+    if (!this.connected || this.drag || this.separatorOf(element)?.index !== separator.index) return
     const owner = new DragOwner(event.pointerId)
     owner.capture(element, this.handlePointerEnd)
     followDrag(element, owner.signal, this.handlePointerMove, this.handlePointerEnd)
@@ -671,6 +674,7 @@ export class SplitterController {
       owner,
       element,
       index: separator.index,
+      orientation: this.getParams().orientation,
       start: this.axisPoint(event),
       sizes: this.getSizes(),
       value: null,
@@ -732,7 +736,7 @@ export class SplitterController {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
       return
     }
-    const separator = this.separatorOf(event)
+    const separator = this.separatorOf(event.currentTarget as HTMLElement)
     if (!separator) {
       return
     }
@@ -760,7 +764,7 @@ export class SplitterController {
   }
 
   private handleDoubleClick = (event: MouseEvent) => {
-    const separator = this.separatorOf(event)
+    const separator = this.separatorOf(event.currentTarget as HTMLElement)
     if (!separator) {
       return
     }
@@ -917,8 +921,7 @@ export class SplitterController {
     this.separatorElements.forEach((element) => this.listenToSeparator(element, false))
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
-    this.drag?.owner.abort()
-    this.drag = null
+    if (this.drag) this.endDrag()
     this.nameTimeout.clear()
     this.orderTimeout.clear()
   }
@@ -1257,7 +1260,7 @@ const defaultValueOf = (options: SplitterOptions) =>
 function createApi(context: SplitterContext): SplitterApi {
   const state = () => context.state as unknown as SplitterView
   const options = () => context.options as SplitterOptions
-  let root: HTMLElement | null = null
+  let root: { ref: SplitterOptions['actionsRef'] } | null = null
   let signature: unknown[] = []
   let queued = false
   let released = false
@@ -1387,21 +1390,21 @@ function createApi(context: SplitterContext): SplitterApi {
       if (state().rtl !== rtl) context.set('rtl', rtl)
     },
     attachRoot(element, part) {
-      root = element
+      const binding = { ref: options().actionsRef }
+      if (root && root.ref !== binding.ref) setRef(root.ref, null)
+      root = binding
       controller.setRootElement(element)
       controller.connect()
       update()
-      const ref = options().actionsRef
-      setRef(ref, actions)
+      setRef(binding.ref, actions)
       const stop = part.watchProps?.(schedule)
       return () => {
         stop?.()
-        setRef(ref, null)
+        if (root !== binding) return
+        root = null
         controller.dispose()
-        if (root === element) {
-          root = null
-          controller.setRootElement(null)
-        }
+        controller.setRootElement(null)
+        setRef(binding.ref, null)
       }
     },
     attachPanel(element, part) {

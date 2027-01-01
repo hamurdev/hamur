@@ -21,12 +21,10 @@ const item: PartHooks = {
     const key = keyOf(host)
     const root = host.parentElement?.closest(`${ELEMENT_PREFIX}-composite`)
     const instance = root && instanceOf(root)
+    const { index } = host as { index?: number }
     return {
       key,
-      guess:
-        instance && (host as { index?: number }).index === undefined
-          ? guessCompositeIndex(instance, key)
-          : undefined,
+      guess: instance ? guessCompositeIndex(instance, key, index) : undefined,
     }
   },
 }

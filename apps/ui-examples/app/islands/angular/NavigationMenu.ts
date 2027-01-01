@@ -1,11 +1,16 @@
-import { Component } from '@angular/core'
+import { Component, signal } from '@angular/core'
 import { NavigationMenu } from '@hamur/ui-angular/navigation-menu'
 
 @Component({
   selector: 'navigation-menu-example',
   imports: [NavigationMenu],
   template: `
-    <nav hamurNavigationMenuRoot class="nav">
+    <nav
+      hamurNavigationMenuRoot
+      class="nav"
+      [value]="value()"
+      (valueChange)="value.set($event.value)"
+    >
       <ul hamurNavigationMenuList class="nav-list">
         @for (item of items; track item.value) {
           <li hamurNavigationMenuItem [value]="item.value">
@@ -44,6 +49,7 @@ import { NavigationMenu } from '@hamur/ui-angular/navigation-menu'
   `,
 })
 export default class Example {
+  value = signal<string | null>(null)
   items = [
     {
       value: 'guides',

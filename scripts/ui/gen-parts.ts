@@ -7495,6 +7495,8 @@ const ANGULAR_NAMES: Record<
       providers: [{ from: '../navigationMenuParts', name: 'provideNavigationMenuNode' }],
       members: { open: 'open' },
       types: {
+        value: "Exclude<Options['value'], undefined>",
+        defaultValue: "Exclude<Options['defaultValue'], undefined>",
         actionsRef: "{ current: import('../types').NavigationMenuRootActions | null }",
         onValueChange: "import('../types').NavigationMenuValueChangeEvent",
       },

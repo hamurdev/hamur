@@ -12,6 +12,8 @@ export interface ClientPaths {
   server: string[]
   /** Decoded file paths of `public/`; a directory with many files and no page under it is one `/<dir>/**` entry. */
   public: string[]
+  /** Each `[dir, extension]` stands for the files below `dir` with that extension, which `public` leaves out. */
+  publicExtensions?: Array<[dir: string, extension: string]>
   /** Route-rule patterns whose merged rule has `proxy`. */
   proxy: string[]
   /** Route-rule patterns whose rule sets `appLayout` or `scripts`, with those only; the server matches the same table. */
@@ -65,6 +67,7 @@ interface Compiled {
   lists: unknown[]
   files: Set<string>
   prefixes: string[]
+  extensions: Array<[prefix: string, extension: string]>
   server: Router<string>
   rules?: ReturnType<typeof compileRules>
 }
@@ -72,6 +75,10 @@ interface Compiled {
 const compiled = new WeakMap<ClientPaths, Compiled>()
 const shapeOf = (path: string) => path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ":")
 const EXTENSION = /\.[A-Za-z0-9]+$/
+
+/** The extension of the last segment of `path`, its dot included. */
+export const pathExtension = (path: string): string | undefined =>
+  EXTENSION.exec(path.slice(path.lastIndexOf("/") + 1))?.[0]
 
 /** The app's `app.caseSensitive`, as the list carries it. */
 export const pathsCaseSensitive = (paths: ClientPaths | undefined): boolean => paths?.caseSensitive !== false
@@ -81,6 +88,7 @@ function compile(paths: ClientPaths): Compiled {
   const lists = [
     paths.server,
     paths.public,
+    paths.publicExtensions,
     paths.proxy,
     paths.redirect,
     paths.redirectWhen,
@@ -98,6 +106,7 @@ function compile(paths: ClientPaths): Compiled {
       lists,
       files: new Set(paths.public.filter((path) => !path.endsWith("/**"))),
       prefixes: dirs.map((path) => path.slice(0, -2)),
+      extensions: (paths.publicExtensions ?? []).map(([dir, extension]) => [`${dir}/`, extension]),
       server,
     }
     compiled.set(paths, entry)
@@ -131,7 +140,7 @@ export function createPageProbe(table: RouteTable, paths: ClientPaths, baseURL: 
 }
 
 /** True when the page's last pattern segment is text that ends in `extension` (`sitemap.xml.tsx`). */
-function pageClaims(pattern: string, extension: string): boolean {
+export function pageClaims(pattern: string, extension: string): boolean {
   const last = parsePagePath(pattern).at(-1)
   if (last?.kind === "static") return last.text.endsWith(extension)
   if (last?.kind === "mixed") {
@@ -143,9 +152,14 @@ function pageClaims(pattern: string, extension: string): boolean {
 
 /** Why a URL path (below `baseURL`, as in `location.pathname`) is a normal browser load, or undefined when a page owns it. */
 export function clientPathReason(path: string, paths: ClientPaths, matchPage: PageProbe): PathReason | undefined {
-  const { files, prefixes, server, rules } = compile(paths)
+  const { files, prefixes, extensions, server, rules } = compile(paths)
   const decoded = decodeSegment(path)
-  if (files.has(decoded) || prefixes.some((prefix) => decoded.startsWith(prefix))) return "public"
+  if (
+    files.has(decoded) ||
+    prefixes.some((prefix) => decoded.startsWith(prefix)) ||
+    extensions.some(([prefix, extension]) => decoded.startsWith(prefix) && pathExtension(decoded) === extension)
+  )
+    return "public"
   let rewritten: string | null | undefined
   try {
     rewritten = ruleRewrite(path, "", paths)
@@ -165,7 +179,7 @@ export function clientPathReason(path: string, paths: ClientPaths, matchPage: Pa
   if (route && !page?.sameShapeAsServer) return "server-route"
   if (paths.fallbackProxy && (!page || page.pattern.includes("**"))) return "fallback-proxy"
   if (!page) return "no-page"
-  const extension = EXTENSION.exec(path.slice(path.lastIndexOf("/") + 1))?.[0]
+  const extension = pathExtension(path)
   if (extension && !pageClaims(page.pattern, extension)) return "extension"
   return undefined
 }

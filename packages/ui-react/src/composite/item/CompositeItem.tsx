@@ -16,7 +16,7 @@ export function CompositeItem(
 ): React.JSX.Element | null {
   const instance = useRootInstance(Context, 'Composite')
   const partKey = React.useId()
-  const guess = props.index === undefined ? guessCompositeIndex(instance, partKey) : undefined
+  const guess = guessCompositeIndex(instance, partKey, props.index)
   return usePart(instance, 'item', { ...props, partKey, guess }, compositeTags.item)
 }
 

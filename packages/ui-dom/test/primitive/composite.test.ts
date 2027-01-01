@@ -34,7 +34,7 @@ describe('compositePrimitive in the DOM', () => {
   }
   const group = (
     options: Record<string, unknown> = {},
-    itemProps: Record<string, unknown>[] = [],
+    itemProps: Array<Record<string, unknown> & { index?: number }> = [],
   ) => {
     const instance = create(options)
     const root = render(instance, 'root')
@@ -44,7 +44,7 @@ describe('compositePrimitive in the DOM', () => {
         'item',
         {
           key,
-          guess: composite.guessCompositeIndex(instance, key),
+          guess: composite.guessCompositeIndex(instance, key, itemProps[index]?.index),
           ...itemProps[index],
         },
         () => root,
@@ -56,6 +56,29 @@ describe('compositePrimitive in the DOM', () => {
   it('puts the tab stop on the guessed default index before the first map, and keeps it after', async () => {
     const { items } = group({ defaultHighlightedIndex: 1 })
     expect(tabIndices(items)).toEqual(['-1', '0', '-1'])
+    await flush()
+    expect(tabIndices(items)).toEqual(['-1', '0', '-1'])
+  })
+
+  it('reserves an explicit index across repeated evaluations until registration', async () => {
+    const { instance, items } = group({ defaultHighlightedIndex: 1 }, [{ index: 1 }])
+    expect(tabIndices(items)).toEqual(['0', '-1', '-1'])
+    expect(composite.guessCompositeIndex(instance, 'b')).toBe(0)
+    expect(composite.guessCompositeIndex(instance, 'c')).toBe(2)
+    await flush()
+    expect(tabIndices(items)).toEqual(['0', '-1', '-1'])
+  })
+
+  it('keeps one initial stop and honors a later explicit index after registration', async () => {
+    const { items } = group({}, [{}, { index: 0 }])
+    expect(tabIndices(items)).toEqual(['0', '-1', '-1'])
+    await flush()
+    expect(tabIndices(items)).toEqual(['-1', '0', '-1'])
+  })
+
+  it('keeps an excluded default index out of the tab order before registration', async () => {
+    const { items } = group({ disabledIndices: [0] })
+    expect(tabIndices(items)).toEqual(['-1', '-1', '-1'])
     await flush()
     expect(tabIndices(items)).toEqual(['-1', '0', '-1'])
   })

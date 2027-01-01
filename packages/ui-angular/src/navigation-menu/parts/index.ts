@@ -67,8 +67,8 @@ export type NavigationMenuRootState = SlotStateOf<typeof PRIMITIVE, 'root'>
   },
 })
 export class NavigationMenuRoot implements OnInit {
-  readonly value = input<NonNullable<Options['value']> | undefined>(undefined)
-  readonly defaultValue = input<NonNullable<Options['defaultValue']> | undefined>(undefined)
+  readonly value = input<Exclude<Options['value'], undefined> | undefined>(undefined)
+  readonly defaultValue = input<Exclude<Options['defaultValue'], undefined> | undefined>(undefined)
   readonly actionsRef = input<
     { current: import('../types').NavigationMenuRootActions | null } | undefined
   >(undefined)

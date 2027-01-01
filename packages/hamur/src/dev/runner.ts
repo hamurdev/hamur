@@ -132,7 +132,7 @@ import {
 } from "./dev-data.ts"
 import { devCertDir, devTls, usesDevCertificate } from "./tls.ts"
 import { createSeen, rewriteInPlace } from "./rewrite.ts"
-import { warmup } from "./warmup.ts"
+import { warmClient, warmPaths, type WarmupOptions } from "./warmup.ts"
 import { createClientLoads } from "./client-loads.ts"
 import { createSourceCss } from "./source-css.ts"
 import { createPublicPatches } from "./public-patches.ts"
@@ -561,7 +561,6 @@ async function startDev(
   process.on("exit", killProcesses)
   added.push(() => process.off("exit", killProcesses))
   let builtAt = Date.now()
-  const started = performance.now()
   const debuggerLine = options.inspect ? "Debugger: " + inspectorUrl(options.inspect) : undefined
   // Under `--inspect-brk` the first process waits for a debugger before it is ready, so its URL comes before `Local:`.
   if (options.inspect?.brk) log(debuggerLine!)
@@ -575,9 +574,6 @@ async function startDev(
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop)
     onSignals?.()
   }
-  await ssr
-    .rebuild()
-    .then((ready) => ready && log(`Server built in ${Math.round(performance.now() - started)} ms`), report)
 
   type SaveBatch = { files: string[]; done: PromiseWithResolvers<void> }
   const pending: SaveBatch[] = []
@@ -587,11 +583,6 @@ async function startDev(
   const settled = () => pending.at(-1)?.done.promise
 
   const configSources = new Set([...imports, ...moduleFiles(hamur.options.modules).map(appPath)])
-  const watchedFiles = new Set([
-    ...devHandlerFiles(hamur),
-    ...kitState(hamur).watchFiles,
-    ...(options.configFile === undefined ? [] : [resolve(options.rootDir, options.configFile)]),
-  ])
   const configDir = options.configFile === undefined ? undefined : resolve(options.rootDir)
   const envFiles = new Set(layered.map(({ srcDir }) => join(srcDir, "env.ts")))
   const toolsDirs = hamur.options.experimental.webmcp ? layered.map((dirs) => join(dirs.srcDir, "tools")) : []
@@ -1112,6 +1103,13 @@ async function startDev(
     appPath,
     write: writeLog,
   })
+  /** Requests that come before the first server build is done wait here; `undefined` once it is. */
+  let starting: PromiseWithResolvers<void> | undefined = Promise.withResolvers<void>()
+  const answerRequests = () => {
+    starting?.resolve()
+    starting = undefined
+  }
+  let warmPages: (() => void) | undefined
   if (!embedded) {
     const serve = (port: number) =>
       Bun.serve<DevSocketsData>({
@@ -1129,6 +1127,10 @@ async function startDev(
         websocket,
         async fetch(incoming, server) {
           try {
+            if (starting) {
+              server.timeout(incoming, 0)
+              await starting.promise
+            }
             return (await respond(incoming, server)) ?? undefined
           } catch (error) {
             return serveError(error, incoming, buildLogger())
@@ -1150,8 +1152,36 @@ async function startDev(
       return closeAndExit(1)
     }
     served(server.url)
+    const warmup: WarmupOptions = {
+      origin: server.url,
+      shell: SHELL_ROUTE,
+      baseURL: app.baseURL,
+      paths: devServer.warmup,
+      signal: warming.signal,
+      debug: (line) => buildLogger("hamur").debug(line),
+      init: own,
+    }
+    const client = warmClient(warmup)
+    warmPages = () => void client.then(() => warmPaths(warmup)).catch(report)
   }
 
+  const started = performance.now()
+  await ssr
+    .rebuild()
+    .then((ready) => ready && log(`Server built in ${Math.round(performance.now() - started)} ms`), report)
+  const savedSinceStart = async () =>
+    new Set([
+      ...changedBetween(startFiles, await snapshotFiles(startPaths, ignored, extras)),
+      ...(await changedSince(restartFiles)),
+    ])
+  // A save made during the build is not in it: requests then wait until the watcher has it, and with it for the next build.
+  if (!(await savedSinceStart()).size) answerRequests()
+
+  const watchedFiles = new Set([
+    ...devHandlerFiles(hamur),
+    ...kitState(hamur).watchFiles,
+    ...(options.configFile === undefined ? [] : [resolve(options.rootDir, options.configFile)]),
+  ])
   const hmr = hamur.options.devServer.hmr
   const serverOnly = serverOnlyFile(hamur)
   const forClient = (file: string) => !serverOnly(file) && (!named.counts(file) || clientLoads.has(file))
@@ -1730,11 +1760,11 @@ async function startDev(
   // macOS fs.watch returns before FSEvents delivers; a save right after `Local:` must not be missed.
   if (!(await watcher.armed(WATCH_ARM_MS)) && options.debug)
     log(`The file watcher reported no probe within ${WATCH_ARM_MS / 1000} s; a save made now may be missed`)
-  const saved = changedBetween(startFiles, await snapshotFiles(startPaths, ignored, extras))
-  for (const file of new Set([...saved, ...(await changedSince(restartFiles))])) {
+  for (const file of await savedSinceStart()) {
     if (outside.includes(file)) outsideChanged(file)
     else watcher.notify(file)
   }
+  answerRequests()
   const parts: DevParts = { hamur, shell, fetch: respond, websocket, close }
   if (embedded || !server) {
     if (kitState(hamur).restartRequested && !stale) await kitState(hamur).restart!()
@@ -1757,15 +1787,7 @@ async function startDev(
   printUrls(true)
   if (options.qr && networks[0] !== undefined) for (const line of qrLines(networks[0])) log(line)
   if (debuggerLine !== undefined && !options.inspect?.brk) log(debuggerLine)
-  void warmup({
-    origin: server.url,
-    shell: SHELL_ROUTE,
-    baseURL: app.baseURL,
-    paths: devServer.warmup,
-    signal: warming.signal,
-    debug: (line) => buildLogger("hamur").debug(line),
-    init: own,
-  }).catch(report)
+  warmPages?.()
   const shortcuts = shortcutsEnabled(process.env, { reader })
   if (shortcuts) log("press h + enter to show help")
   // Written past the logger: a logged line would sit in the ring that /_hamur/logs replays.

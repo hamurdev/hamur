@@ -203,9 +203,10 @@ export class ScrollDrag {
   }
 
   private handleSuppressedClick = (event: MouseEvent) => {
+    this.disarmClickSuppression()
+    if (event.detail === 0) return
     event.preventDefault()
     event.stopPropagation()
-    this.disarmClickSuppression()
   }
 
   private disarmClickSuppression = () => {

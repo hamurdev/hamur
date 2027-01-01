@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
+import { symlink, unlink, writeFile } from "node:fs/promises"
 import { createDevAssets } from "./assets.ts"
 import { writeDevBunfig } from "./bunfig.ts"
 import type { DevSocketData } from "./ssr.ts"
@@ -299,6 +300,65 @@ test("the dev worker reads public files and imports without a listening server",
     expect(await workers.rebuild()).toBe(true)
     const result = await workers.fetch(new Request("http://127.0.0.1:1/docs/read"), "")
     expect(await result?.json()).toEqual(["font", "public", 404])
+  } finally {
+    await workers.close()
+    await hamur.hooks.callHook("close")
+  }
+}, 30_000)
+
+test("the dev worker loads the check of public files only for a path that exists, and checks it on every request", async () => {
+  const app = await createApp({
+    "app/pages/index.ts": 'export default () => "home"',
+    "public/label.txt": "label",
+    "server/secret.txt": "hidden words",
+    "server/index.ts": 'export { loaded } from "./loaded.ts"',
+    "server/loaded.ts": `import { createRequire } from "node:module"
+import { defineHandler } from "hamur/server"
+export const loaded = defineHandler({ route: "/loaded", raw: true, method: "GET", handler: () =>
+  Response.json(Object.keys(createRequire(import.meta.url).cache)) })`,
+  })
+  apps.push(app)
+  const hamur = await createContext({
+    rootDir: app.root,
+    dev: true,
+    overrides: { routeRules: { "/r/**": { rewrite: "/**" } } },
+  })
+  const dir = join(app.root, ".hamur/dev")
+  await writeDevBunfig(app.root, dir)
+  const workers = createSsrWorkers(hamur, dir)
+  const link = join(app.root, "public/late.txt")
+  const get = async (path: string) => {
+    const answer = await workers.fetch(new Request("http://localhost" + path, { headers: { accept: "text/html" } }), "")
+    return { status: answer!.status, text: await answer!.text() }
+  }
+  const buildModules = async () =>
+    (JSON.parse((await get("/loaded")).text) as string[]).filter((file) => file.includes("/src/build/"))
+  const refused = async (path: string) => {
+    const { status, text } = await get(path)
+    expect(status).toBe(500)
+    expect(text).not.toContain("hidden words")
+    expect(text).toContain("HAMUR_E1371")
+  }
+  try {
+    expect(await workers.rebuild()).toBe(true)
+    expect((await get("/")).status).toBe(200)
+    expect((await get("/r/late.txt")).status).toBe(404)
+    expect(await buildModules()).toEqual([])
+
+    await symlink("../server/secret.txt", link)
+    await refused("/r/late.txt")
+    expect(await buildModules()).not.toEqual([])
+    await unlink(link)
+    expect((await get("/r/late.txt")).status).toBe(404)
+    await writeFile(link, "file")
+    expect(await get("/r/late.txt")).toEqual({ status: 200, text: "file" })
+    await unlink(link)
+    await symlink("label.txt", link)
+    expect(await get("/r/late.txt")).toEqual({ status: 200, text: "label" })
+    await unlink(link)
+    await symlink("../server", link)
+    await refused("/r/late.txt")
+    await refused("/r/late.txt/secret.txt")
   } finally {
     await workers.close()
     await hamur.hooks.callHook("close")

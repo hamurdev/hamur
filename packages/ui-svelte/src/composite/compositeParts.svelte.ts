@@ -35,7 +35,7 @@ export function useCompositeItem(slotProps: () => Props, restProps: () => Props,
       return {
         ...own,
         key: uid,
-        guess: own.index === undefined ? guessCompositeIndex(instance, uid) : undefined,
+        guess: guessCompositeIndex(instance, uid, own.index),
       }
     },
     rest: () => {

@@ -16,11 +16,15 @@ export interface WarmupOptions {
   fetch?: (url: URL, init: BunFetchRequestInit) => Promise<Response>
 }
 
-/** The shell, the client entry it names, then each `devServer.warmup` path, one at a time. */
-export async function warmup(options: WarmupOptions): Promise<void> {
+/** The shell, then the client entry it names. */
+export async function warmClient(options: WarmupOptions): Promise<void> {
   const shell = await warm(options, options.shell, true)
   const entry = shell?.match(CLIENT_SCRIPT)?.[1]
   if (entry !== undefined) await warm(options, entry, false)
+}
+
+/** Each `devServer.warmup` path, one at a time. */
+export async function warmPaths(options: WarmupOptions): Promise<void> {
   const base = options.baseURL.replace(/\/$/, "")
   for (const path of options.paths) await warm(options, base + path, false)
 }

@@ -13,9 +13,7 @@ import type { CompositeRootState } from './CompositeRoot'
 export function CompositeItem(props: CompositeItemProps): JSX.Element {
   const instance = useRootInstance(compositePrimitive, 'Composite')
   const key = createUniqueId()
-  const guess = untrack(() =>
-    props.index === undefined ? guessCompositeIndex(instance, key) : undefined,
-  )
+  const guess = untrack(() => guessCompositeIndex(instance, key, props.index))
   return usePart(
     instance,
     'item',

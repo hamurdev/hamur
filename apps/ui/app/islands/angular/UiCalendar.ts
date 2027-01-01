@@ -4,6 +4,11 @@ import { Calendar } from '@hamur/ui/angular/calendar/calendar'
 @Component({
   selector: 'ui-calendar-demo',
   imports: [Calendar],
-  template: `<div uiCalendar aria-label="Appointment date" class="rounded-lg border"></div>`,
+  template: `<div
+    uiCalendar
+    aria-label="Appointment date"
+    today="2026-11-07"
+    class="rounded-lg border"
+  ></div>`,
 })
 export default class Example {}

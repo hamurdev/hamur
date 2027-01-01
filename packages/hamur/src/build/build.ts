@@ -30,6 +30,7 @@ import { BUILD_OUTPUTS, checkDirectories } from "./paths.ts"
 import { buildCacheDir, openBuildCache } from "./build-cache.ts"
 import { contentMemo } from "./memo.ts"
 import { scanPublicFiles } from "./client-paths.ts"
+import { copyFolder } from "./copy-folder.ts"
 import { buildClient, clientOutDir } from "./client.ts"
 import { inlineDocuments } from "./client-bundle.ts"
 import { closeUnreachedHandlers, metaWithoutRoute, unexportedRoutes, unreachedWarning } from "./functions.ts"
@@ -149,10 +150,12 @@ async function copyPublic(hamur: HamurContext): Promise<void> {
       () => false,
     )
     if (isDirectory)
-      await cp(dir, target, {
-        recursive: true,
-        filter: async (source) => (await publishable(dir, source)) && check(dir, source),
-      })
+      await copyFolder(
+        dir,
+        target,
+        (source) => publishable(dir, source),
+        (source) => check(dir, source),
+      )
   }
   await copyModulePublic(hamur, target)
 }

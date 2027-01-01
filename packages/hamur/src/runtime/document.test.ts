@@ -431,6 +431,24 @@ test("a pattern is written as a URL pattern, its literal text escaped; no action
     expect(speculationRulesText(option, "bare", { baseURL: "/", paths })).toBe("")
 })
 
+test("the files the list names by extension are one URL pattern per directory", () => {
+  const rules = JSON.parse(
+    speculationRulesText({ prefetch: "moderate" }, "bare", {
+      baseURL: "/app/",
+      paths: {
+        ...{ server: [], public: ["/a.txt"], proxy: [], redirect: [] },
+        publicExtensions: [
+          ["/my (icons)", ".svg"],
+          ["", ".md"],
+        ],
+      },
+    }),
+  )
+  expect(rules.prefetch[0].where.and[1]).toEqual(
+    notLinks(["/app/_hamur/*", "/app/a.txt", "/app/my \\(icons\\)/*.svg", "/app/*.md"]),
+  )
+})
+
 test("the pages a navigation enters by a document are left out, their static text in lower case too without case", () => {
   const excluded = (caseSensitive: boolean) =>
     JSON.parse(

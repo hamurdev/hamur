@@ -3,10 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
-import { emptyClientPaths, hasPayloadFile, type ClientPaths } from "../app/client-paths.ts"
+import { clientPathReason, emptyClientPaths, hasPayloadFile, type ClientPaths } from "../app/client-paths.ts"
+import { createPatternProbe } from "../app/service-worker-pages.ts"
 import {
   MAX_DIR_FILES,
   clientPaths,
+  collapseExtensions,
   payloadListPaths,
   payloadPatterns,
   scanPublicFiles,
@@ -218,6 +220,88 @@ test("a directory with a page under it is listed file by file; a sibling without
   expect(clientPaths([], api, {}, true, undefined, false, ["/:slug"]).public).toEqual(["/api/**"])
   expect(clientPaths([], api, {}, true, undefined, false, ["/**:all"]).public).toEqual([...api].sort())
   expect(clientPaths([], api, {}, true, undefined, false, ["/other/page"]).public).toEqual(["/api/**"])
+})
+
+const collapsed = (files: string[], pages: string[], rules: HamurConfig["routeRules"] = {}, caseSensitive = true) => {
+  const paths = clientPaths([], [], rules, caseSensitive, undefined, false, pages)
+  return { paths, ...collapseExtensions(files, { pages, paths }) }
+}
+
+test("more than 50 files of an extension below a root catch-all are one entry per top directory, and the client still leaves each to the browser", () => {
+  const pages = ["/", "/**:slug"]
+  const files = [...many("/icons/a", 30), ...many("/icons/b", 30), "/icons/LICENSE", "/robots.txt", "/logo.png"]
+  const list = collapsed(files, pages)
+  expect(list.public).toEqual(["/icons/LICENSE", "/robots.txt", "/logo.png"])
+  expect(list.publicExtensions).toEqual([["/icons", ".png"]])
+  const paths = { ...list.paths, public: list.public, publicExtensions: list.publicExtensions }
+  const probe = createPatternProbe({ pages, paths }, "/")
+  const reasons = [...files, "/icons/a/1%2Epng"].map((file) => clientPathReason(file, paths, probe))
+  expect(new Set(reasons)).toEqual(new Set(["public"]))
+  expect(clientPathReason("/icons/a", paths, probe)).toBeUndefined()
+  expect(collapsed(many("/icons", MAX_DIR_FILES), pages).publicExtensions).toEqual([])
+})
+
+test("an extension spread over more than 50 places is one entry of the whole public/, unless a rewrite rule can answer there", () => {
+  const spread = Array.from({ length: MAX_DIR_FILES + 1 }, (_, index) => `/u${index}/me.png`)
+  const root = Array.from({ length: MAX_DIR_FILES + 1 }, (_, index) => `/${index}.md`)
+  const list = collapsed([...spread, ...root, "/a.txt"], ["/**:slug"])
+  expect(list.public).toEqual(["/a.txt"])
+  expect(list.publicExtensions).toEqual([
+    ["", ".png"],
+    ["", ".md"],
+  ])
+  const ruled = collapsed(spread, ["/**:slug"], { "/u1/**": { rewrite: "/show/**" } })
+  expect(ruled.public).toEqual(["/u1/me.png"])
+  expect(ruled.publicExtensions).toHaveLength(MAX_DIR_FILES)
+})
+
+test("files keep their names when no page matches them, a page claims their extension, or a rewrite rule can answer beside them", () => {
+  const files = many("/img")
+  for (const page of ["/sitemap.png", "/cards/:id.png"])
+    expect(collapsed(files, ["/**:slug", page]).public).toEqual(files)
+  for (const pattern of ["/img/**", "/img/new.png", "/:dir/new.png"])
+    expect([pattern, collapsed(files, ["/**:slug"], { [pattern]: { rewrite: "/show" } }).public]).toEqual([
+      pattern,
+      files,
+    ])
+  for (const pattern of ["/docs/**", "/img/new"])
+    expect(collapsed(files, ["/**:slug"], { [pattern]: { rewrite: "/show" } }).public).toEqual([])
+  expect(collapsed(files, ["/", "/img/new", "/:slug"]).public).toEqual(files)
+})
+
+test("a page claims an extension in any case only when app.caseSensitive is false", () => {
+  const files = many("/img")
+  for (const page of ["/feed/sitemap.PNG", "/cards/:id.PNG"]) {
+    expect([page, collapsed(files, ["/**:slug", page]).public]).toEqual([page, []])
+    expect([page, collapsed(files, ["/**:slug", page], {}, false).public]).toEqual([page, files])
+  }
+})
+
+test("below a root catch-all both lists name the many files of an extension once; a client with lazy discovery or app/reroute.ts and dev keep the names", async () => {
+  const files = {
+    "app/pages/[...slug].ts": "export default () => 'page';\n",
+    "public/robots.txt": "x",
+    ...Object.fromEntries(many("public/icons").map((file) => [file, "x"])),
+  }
+  app = await createApp(files)
+  const listOf = async (target: "client" | "server", overrides: HamurConfig = {}, dev = false) => {
+    const hamur = await createContext({ rootDir: app!.root, dev, overrides })
+    const source = await hamur.vfs.source("#hamur/client-paths", target)
+    return JSON.parse(source.replace(/^export default /, "").replace(/;\s*$/, "")) as ClientPaths
+  }
+  for (const target of ["client", "server"] as const) {
+    const list = await listOf(target)
+    expect(list.public).toEqual(["/robots.txt"])
+    expect(list.publicExtensions).toEqual([["/icons", ".png"]])
+    expect((await listOf(target, {}, true)).public).toHaveLength(MAX_DIR_FILES + 2)
+  }
+  const lazy: HamurConfig = { app: { routeDiscovery: "lazy" } }
+  expect((await listOf("client", lazy)).public).toHaveLength(MAX_DIR_FILES + 2)
+  expect((await listOf("server", lazy)).public).toEqual(["/robots.txt"])
+  await app.cleanup()
+  app = await createApp({ ...files, "app/reroute.ts": "export const input = () => undefined;\n" })
+  expect((await listOf("client")).public).toHaveLength(MAX_DIR_FILES + 2)
+  expect((await listOf("server")).public).toEqual(["/robots.txt"])
 })
 
 test("a guarded file is left out unless a page owns its path once its name is gone", () => {

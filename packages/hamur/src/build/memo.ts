@@ -8,7 +8,7 @@ import type { BuildTrace, TraceArgs } from "./trace.ts"
 
 /** A per-file build step whose result is kept by `memoKey`; `version` is raised by the change that makes it return other bytes for the same inputs. */
 export interface MemoStep {
-  name: "sizes" | "minify" | "compress"
+  name: "sizes" | "minify" | "compress" | "join"
   version: number
 }
 
@@ -24,7 +24,7 @@ export const MEMO_LIMIT = 1024 ** 3
 export const MEMO_FLOOR = 768 * 1024 ** 2
 
 const HEADER = "hamur-memo 1"
-const ENTRY_STEPS = ["minify", "compress"] as const
+const ENTRY_STEPS = ["minify", "compress", "join"] as const
 const TOUCH_AGE = 60 * 60 * 1000
 const STAT_BATCH = 256
 

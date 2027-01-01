@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { warmup, type WarmupOptions } from "./warmup.ts"
+import { warmClient, warmPaths, type WarmupOptions } from "./warmup.ts"
 
 const SHELL =
   '<!doctype html><html><head><script type="module" crossorigin src="/_bun/client/index-00aa11.js" data-bun-dev-server-script></script></head><body></body></html>'
@@ -33,7 +33,8 @@ test("the shell, the client entry it names and each listed path are requested in
     baseURL: "/app/",
     paths: ["/", "/about?tab=1"],
   })
-  await warmup(options)
+  await warmClient(options)
+  await warmPaths(options)
   expect(sent.map((entry) => entry.path)).toEqual([
     "/_hamur/shell",
     "/_bun/client/index-00aa11.js",
@@ -54,7 +55,8 @@ test("a failing request logs one debug line and the next one goes on", async () 
     },
     { paths: ["/missing", "/boom", "/about"] },
   )
-  await warmup(options)
+  await warmClient(options)
+  await warmPaths(options)
   expect(sent.map((entry) => entry.path).slice(2)).toEqual(["/missing", "/boom", "/about"])
   expect(lines).toEqual(["Warmup /missing failed: status 404", "Warmup /boom failed: socket closed"])
 })
@@ -67,7 +69,8 @@ test("a shell without a client script skips the entry, and a redirect is not a f
         : new Response(null, { status: 302, headers: { location: "/login" } }),
     { paths: ["/account"] },
   )
-  await warmup(options)
+  await warmClient(options)
+  await warmPaths(options)
   expect(sent.map((entry) => entry.path)).toEqual(["/_hamur/shell", "/account"])
   expect(lines).toEqual([])
 })
@@ -86,7 +89,7 @@ test("an abort mid-warmup stops the rest without a debug line or a rejection", a
     { paths: ["/a", "/b"] },
   )
   box.controller = controller
-  const run = warmup(options)
+  const run = warmClient(options).then(() => warmPaths(options))
   release()
   await expect(run).resolves.toBeUndefined()
   expect(sent.map((entry) => entry.path)).toEqual(["/_hamur/shell", "/_bun/client/index-00aa11.js"])
@@ -95,6 +98,7 @@ test("an abort mid-warmup stops the rest without a debug line or a rejection", a
 
 test("warmup paths stay on the dev server", async () => {
   const { sent, options } = recorder(() => new Response("ok"), { paths: ["/\\host/x?q=1"] })
-  await warmup(options)
+  await warmClient(options)
+  await warmPaths(options)
   expect(sent.at(-1)?.path).toBe("//host/x?q=1")
 })

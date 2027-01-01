@@ -107,6 +107,27 @@ test("a public file is native, spaces and escapes included; a /** entry covers e
   expect(reason("/images")).toBeUndefined()
 })
 
+test("a file named by its directory and extension is native however its path is written, before any page is matched", () => {
+  const paths: ClientPaths = {
+    ...list,
+    publicExtensions: [
+      ["/icons", ".png"],
+      ["", ".md"],
+    ],
+  }
+  const takesAll = (path: string) => clientPathReason(path, paths, (at) => ({ pattern: at, sameShapeAsServer: true }))
+  for (const path of ["/icons/a.png", "/icons/b/a%2Epng", "/icons/a.%70ng", "/icons%2Fa.png", "/a/%zz.md"])
+    expect([path, takesAll(path)]).toEqual([path, "public"])
+  for (const path of ["/icons/a.PNG", "/icons/a", "/icons/a.png/b", "/other/a.png"])
+    expect([path, takesAll(path)]).toEqual([path, undefined])
+})
+
+test("a page whose last segment writes its dot as an escape stays a page", () => {
+  const reason = check([page("edit", "/edit/:slug")])
+  expect(reason("/edit/notes%2Emd")).toBeUndefined()
+  expect(reason("/edit/notes.md")).toBe("extension")
+})
+
 test("a proxy rule pattern is native, with the route-rule wildcards", () => {
   const reason = check()
   expect(reason("/legacy/a/b")).toBe("proxy")

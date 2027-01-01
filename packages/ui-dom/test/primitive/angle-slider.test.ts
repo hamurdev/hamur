@@ -77,6 +77,70 @@ describe('angleSliderPrimitive', () => {
     expect(input.getAttribute('aria-valuenow')).toBe('359')
   })
 
+  function pointer(target: Element | Document, type: string, init: PointerEventInit = {}) {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        pointerType: 'pen',
+        buttons: 1,
+        clientX: 100,
+        clientY: 50,
+        ...init,
+      }),
+    )
+  }
+
+  function dial(options: Record<string, unknown> = {}) {
+    const view = render(options)
+    const control = mount(view.instance, 'control', { container: () => view.root })
+    unmounts.push(control.unmount)
+    control.element.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100)
+    control.element.append(view.thumb)
+    return { ...view, control: control.element }
+  }
+
+  it('ignores a rejected thumb press before a track press', () => {
+    const { thumb, control, input } = dial()
+    pointer(thumb, 'pointerdown', { button: 2 })
+    expect(input.getAttribute('aria-valuenow')).toBe('0')
+    pointer(control, 'pointerdown')
+    pointer(document, 'pointerup')
+    expect(input.getAttribute('aria-valuenow')).toBe('90')
+  })
+
+  it('keeps the original thumb offset when another pointer presses the thumb', () => {
+    const { thumb, input } = dial()
+    pointer(thumb, 'pointerdown')
+    pointer(thumb, 'pointerdown', { pointerId: 2, clientX: 50, clientY: 0 })
+    pointer(document, 'pointermove', { clientX: 50, clientY: 100 })
+    pointer(document, 'pointerup')
+    expect(input.getAttribute('aria-valuenow')).toBe('90')
+  })
+
+  it('keeps the pending controlled value when another pointer presses the control', () => {
+    const commits: number[] = []
+    const { control } = dial({ value: 0, onValueCommitted: (next: number) => commits.push(next) })
+    pointer(control, 'pointerdown')
+    pointer(control, 'pointerdown', { pointerId: 2 })
+    pointer(document, 'pointerup')
+    expect(commits).toEqual([90])
+  })
+
+  it('ends a drag without committing when only the control unmounts', () => {
+    const commits: number[] = []
+    const { instance, root } = render({ onValueCommitted: (next: number) => commits.push(next) })
+    const control = mount(instance, 'control', { container: () => root })
+    control.element.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100)
+    pointer(control.element, 'pointerdown')
+    expect(root.hasAttribute('data-dragging')).toBe(true)
+    control.unmount()
+    expect(root.hasAttribute('data-dragging')).toBe(false)
+    pointer(document, 'pointerup')
+    expect(commits).toEqual([])
+  })
+
   it('marks the markers on the arc to the value filled and the one at it active', () => {
     const { marks } = render({ defaultValue: 90 }, [0, 90, 180])
     expect(marks.map((mark) => mark.hasAttribute('data-filled'))).toEqual([true, true, false])

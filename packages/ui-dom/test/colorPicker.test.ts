@@ -121,7 +121,7 @@ function setupPointer(overrides: Partial<ColorPointerParams> = {}) {
     })
     return preventDefault
   }
-  return { surface, thumb, calls, commit, focus, setDragging, press, cleanup, params }
+  return { surface, thumb, calls, commit, focus, setDragging, press, cleanup, params, controller }
 }
 
 describe('ColorPointerController', () => {
@@ -167,6 +167,34 @@ describe('ColorPointerController', () => {
       expect(focus).not.toHaveBeenCalled()
     },
   )
+
+  it('stops a press when focus unmounts the surface', () => {
+    const { surface, calls, focus, press, cleanup, commit } = setupPointer()
+    focus.mockImplementation(cleanup)
+    press(surface, 20, 30)
+    document.dispatchEvent(pointer('pointerup', { clientX: 20, clientY: 30 }))
+    expect(calls).toEqual([])
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('lets a replacement surface drag even if the old surface unmounts later', () => {
+    const { params, controller, surface, press, cleanup, calls, setDragging, commit } =
+      setupPointer()
+    press(surface, 10, 10)
+    expect(setDragging).toHaveBeenLastCalledWith(true)
+    const next = document.createElement('div')
+    document.body.append(next)
+    params.surface = next
+    const detach = controller.mount()
+    expect(setDragging).toHaveBeenLastCalledWith(false)
+    press(next, 20, 30)
+    cleanup()
+    document.dispatchEvent(pointer('pointermove', { clientX: 80, clientY: 70, buttons: 1 }))
+    expect(calls.at(-1)).toEqual({ x: 80, y: 70, reason: 'drag' })
+    document.dispatchEvent(pointer('pointerup', { clientX: 80, clientY: 70 }))
+    expect(commit).toHaveBeenCalledTimes(1)
+    detach()
+  })
 
   it('keeps a touch drag through the pointercancel the browser sends once it pans', () => {
     const { surface, calls, commit, press } = setupPointer()

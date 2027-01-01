@@ -71,9 +71,7 @@ const itemLife: PartLife = (instance, props, attrs) => {
         name === 'partKey'
           ? key
           : name === 'guess'
-            ? props.index === undefined
-              ? guessCompositeIndex(instance, key)
-              : undefined
+            ? guessCompositeIndex(instance, key, props.index as number | undefined)
             : Reflect.get(target, name, receiver),
     }),
   }
