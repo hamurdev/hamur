@@ -4,6 +4,10 @@
 
 A numeric input with increment and decrement buttons and a scrub area. It parses and formats numbers for the locale and steps by `step`, `smallStep` or `largeStep`.
 
+Pasting inserts text at the caret or replaces the selection. If the clipboard has no text or the insertion would split a number with invalid characters such as `12x34`, the selection and value stay intact.
+
+With `useGrouping: false`, you can still paste a grouped number such as `1,234.56` in English (US) or `1.234,56` in German. The grouping separators disappear on blur. In German, a single period without a comma remains a decimal point, so `1.5` means one and a half.
+
 A number field that saves to a server takes `valueCommittedAction`: an async function called after `onValueCommitted` with the committed value and the same details, plus a `signal`, so typing stays local and only the finished number is sent. While its promise is pending, its parts get `data-pending` and it can still be changed. When it resolves, the value is kept; when it rejects or throws, an uncontrolled number field shows the last confirmed value again and `onActionError` is called with the reason (without it, the browser's reportError gets it). A controlled number field keeps showing its `value` prop, so put the earlier value back in `onActionError`. A commit made while one is pending waits for it, and a later commit replaces the waiting one. In React the action runs inside a Transition (startTransition).
 
 ## Pattern

@@ -1,8 +1,6 @@
 import {
   ANY_MINUS_DETECT_RE,
-  ANY_MINUS_RE,
   ANY_PLUS_DETECT_RE,
-  ANY_PLUS_RE,
   BASE_NON_NUMERIC_SYMBOLS,
   FORMAT_CONTROL_DETECT_RE,
   MINUS_SIGNS_WITH_ASCII,
@@ -200,7 +198,11 @@ export function getAllowedNonNumericKeys(
   minWithDefault: number,
   allowOutOfRange: boolean,
 ) {
-  const parts = getAllFormatParts(locale, format)
+  // A pasted group separator must stay editable even if it disappears on blur.
+  const parts = getAllFormatParts(
+    locale,
+    format?.useGrouping === false ? { ...format, useGrouping: true } : format,
+  )
   const formatStyle = format?.style
 
   const keys = new Set<string>(BASE_NON_NUMERIC_SYMBOLS)
@@ -229,9 +231,8 @@ export function getAllowedNonNumericKeys(
       return
     }
     addAll(Array.from(part.value))
-    if (SPACE_SEPARATOR_RE.test(part.value)) {
-      keys.add(' ')
-    }
+    if (SPACE_SEPARATOR_RE.test(part.value)) addAll([' ', '\u00a0', '\u202f'])
+    if (/['’]/.test(part.value)) addAll(["'", '’'])
   })
   // Digits follow the locale's numbering system, such as `১২` in bn-BD
   addAll(getLocaleDigits(locale, format))
@@ -381,6 +382,8 @@ export function getNumberFieldPasteResult(
   locale: Intl.LocalesArgument | undefined,
   format: Intl.NumberFormatOptions | undefined,
 ): NumberFieldPasteResult | null {
+  // A clipboard without a text representation must not delete the selected digits.
+  if (!pastedData && selectionStart !== selectionEnd) return null
   const text = inputValue.slice(0, selectionStart) + pastedData + inputValue.slice(selectionEnd)
   if (format?.notation === 'compact') {
     const keys = getAllowedNonNumericKeys(locale, format, -Infinity, true)
@@ -441,40 +444,20 @@ export function getNumberFieldKeyDownAction(
 
   const { decimal, currency, percentSign } = getNumberLocaleDetails(options.locale, options.format)
 
-  const isAllSelected = selectionStart === 0 && selectionEnd === inputValue.length
-
-  const selectionContainsIndex = (index: number) =>
-    selectionStart != null &&
-    selectionEnd != null &&
-    index >= selectionStart &&
-    index < selectionEnd
-
-  // Only allow a single sign character: permit it when there is no existing sign of either
-  // kind, when all text is selected, or when the selection covers the existing sign so it's
-  // being replaced.
-  const signGroups = [
-    [ANY_MINUS_DETECT_RE, ANY_MINUS_RE],
-    [ANY_PLUS_DETECT_RE, ANY_PLUS_RE],
-  ] as const
-  signGroups.forEach(([detectRe, globalRe]) => {
-    if (detectRe.test(key) && Array.from(allowedKeys).some((k) => detectRe.test(k))) {
-      const existingIndex = inputValue.search(globalRe)
-      const isReplacingExisting = existingIndex !== -1 && selectionContainsIndex(existingIndex)
-      isAllowedNonNumericKey =
-        !(ANY_MINUS_DETECT_RE.test(inputValue) || ANY_PLUS_DETECT_RE.test(inputValue)) ||
-        isAllSelected ||
-        isReplacingExisting
-    }
-  })
-
-  // Only allow one of each symbol.
-  ;[decimal, currency, percentSign].forEach((symbol) => {
-    if (symbol !== undefined && key === symbol) {
-      const symbolIndex = inputValue.indexOf(symbol)
-      const isSymbolHighlighted = selectionContainsIndex(symbolIndex)
-      isAllowedNonNumericKey = symbolIndex === -1 || isAllSelected || isSymbolHighlighted
-    }
-  })
+  // The selected text will be replaced. A sign of either kind occupies the same slot.
+  const available = (index: number) =>
+    index === -1 ||
+    (selectionStart != null &&
+      selectionEnd != null &&
+      index >= selectionStart &&
+      index < selectionEnd)
+  if (isAllowedNonNumericKey && (ANY_MINUS_DETECT_RE.test(key) || ANY_PLUS_DETECT_RE.test(key))) {
+    isAllowedNonNumericKey =
+      available(inputValue.search(ANY_MINUS_DETECT_RE)) &&
+      available(inputValue.search(ANY_PLUS_DETECT_RE))
+  } else if (key === decimal || key === currency || key === percentSign) {
+    isAllowedNonNumericKey = available(inputValue.indexOf(key))
+  }
 
   const isNavigateKey = NAVIGATE_KEYS.has(key)
   // Alt+ArrowUp/ArrowDown selects smallStep, so don't treat it as a bypass modifier.
