@@ -504,16 +504,18 @@ export async function buildClient(hamur: HamurContext): Promise<ClientBuild> {
   const workers = await trace.step("client/workers", () =>
     buildWorkers(hamur, output.metafile!, { ...config, outdir: config.outdir! }),
   )
-  // Without an island page every document starts the page's client, and its islands load after that.
-  const inPages = buildsIslandPages(hamur) ? [] : islands.map(({ file }) => file)
+  // Where every document starts alike, with the page's client or with the islands runtime, its islands load after that.
+  const inPages = buildsIslandPages(hamur) && !noEntry ? [] : islands.map(({ file }) => file)
   const start =
-    options.dev || noEntry || resumes(hamur)
+    options.dev || (!noEntry && resumes(hamur))
       ? undefined
       : await trace.step("client/join-start", () =>
           joinStart(hamur, output.metafile!, {
             ownDirs: [options.rootDir, ...options.layers.map((layer) => layer.rootDir)],
             // `dropComponentChunks` has deleted the file of the components' entry point.
-            entrypoints: config.entrypoints.filter((entry) => entry !== COMPONENT_CHUNKS).map(entryPointOf(hamur)),
+            entrypoints: config.entrypoints
+              .filter((entry) => entry !== COMPONENT_CHUNKS && !styles.includes(entry))
+              .map(entryPointOf(hamur)),
             afterStart: inPages,
             outdir: config.outdir!,
             minify: withoutIdentifiers(config.minify),

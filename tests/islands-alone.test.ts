@@ -3,6 +3,8 @@ import { readdir, readFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 import { build } from "../packages/hamur/src/build/build.ts"
 import { createContext } from "../packages/hamur/src/build/context.ts"
+import { ISLANDS_INPUT } from "../packages/hamur/src/build/manifest.ts"
+import { runOrder } from "../packages/hamur/src/build/start-chunks.ts"
 import type { HamurConfig } from "../packages/hamur/src/config/types.ts"
 import { addBuildLogSink, setBuildLogLevel } from "../packages/hamur/src/log/index.ts"
 import { buildFixture, copyFixture, type Fixture } from "./utils/app.ts"
@@ -79,6 +81,12 @@ describe("an app whose every document is an island page", () => {
   test("every script of the output is one the client metafile lists", () => {
     const listed = new Set(Object.keys(app.metafile.outputs).map((path) => basename(path)))
     expect([...app.scripts.keys()].filter((file) => !listed.has(file))).toEqual([])
+  })
+
+  test("the islands runtime loads in five files, as what every document runs together is joined", () => {
+    const { outputs } = app.metafile
+    const runtime = Object.keys(outputs).find((path) => outputs[path]!.entryPoint === ISLANDS_INPUT)!
+    expect(runOrder(outputs, [runtime])).toHaveLength(5)
   })
 
   test("every document keeps its stylesheets, a plugin's before the app root's, the layout's and the page's", async () => {
