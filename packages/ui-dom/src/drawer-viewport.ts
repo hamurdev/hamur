@@ -629,11 +629,6 @@ export class DrawerViewportController {
         ? touch.clientY - touchState.lastY
         : touch.clientX - touchState.lastX
 
-      // Avoid blocking pinch zoom or text selection adjustments on iOS Safari.
-      if (event.touches.length === 2) {
-        return
-      }
-
       const allowTouchMove = shouldIgnoreSwipeForTextSelection(doc, resolvedRootElement)
 
       if (allowTouchMove || nestedDrawerOpen) {
@@ -708,6 +703,10 @@ export class DrawerViewportController {
         return
       }
 
+      if (this.swipe.cancelMultiTouch(event)) {
+        this.resetTouchSwipeState(true)
+        return
+      }
       processTouchMove(event, touchState, touch)
       updateTouchScrollPosition(touchState, touch)
     }
@@ -877,6 +876,10 @@ export class DrawerViewportController {
 
   handleTouchStart = (input: SwipeDismissInput) => {
     const event = input.event as TouchEvent
+    if (this.swipe.cancelMultiTouch(event)) {
+      this.resetTouchSwipeState(true)
+      return
+    }
     const startedFromPenPointerDown =
       this.lastPointerType === 'pen' && this.ignoreNextTouchStartFromPen
     if (startedFromPenPointerDown) {

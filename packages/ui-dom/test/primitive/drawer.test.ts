@@ -33,6 +33,72 @@ describe('Drawer through bindPart', () => {
     return part
   }
 
+  describe('swipe area', () => {
+    function setup() {
+      const instance = create()
+      const area = render(instance, 'swipeArea', { tag: 'div', props: { key: 'area' } }).element
+      instance.hydrated()
+      function touch(type: string, ...positions: number[]) {
+        const touches = positions.map((clientY, identifier) => ({
+          clientX: 10,
+          clientY,
+          identifier,
+        }))
+        const event = new Event(type, { bubbles: true, cancelable: true })
+        Object.defineProperty(event, 'touches', { value: touches })
+        area.dispatchEvent(event)
+      }
+      return { area, instance, touch }
+    }
+
+    it.each(['touchstart', 'touchmove'])('stops a swipe on a second touch at %s', (type) => {
+      const { area, instance, touch } = setup()
+      touch('touchstart', 300)
+      expect(area.hasAttribute('data-swiping')).toBe(true)
+      touch(type, 300, 240)
+      expect(area.hasAttribute('data-swiping')).toBe(false)
+      touch('touchmove', 200, 260)
+      touch('touchend', 200)
+      touch('touchmove', 100)
+      touch('touchend')
+      expect(instance.state.open).toBe(false)
+      touch('touchstart', 300)
+      touch('touchmove', 290)
+      touch('touchmove', 100)
+      touch('touchend')
+      expect(instance.state.open).toBe(true)
+    })
+
+    it.each([
+      { type: 'touchcancel', remaining: [] },
+      { type: 'touchend', remaining: [200] },
+    ])('undoes a partial opening on $type with $remaining', ({ type, remaining }) => {
+      const { area, instance, touch } = setup()
+      touch('touchstart', 300)
+      touch('touchmove', 290)
+      touch('touchmove', 100)
+      expect(instance.state.open).toBe(true)
+      touch(type, ...remaining)
+      expect(instance.state.open).toBe(false)
+      expect(area.hasAttribute('data-swiping')).toBe(false)
+    })
+
+    it('undoes a partial opening on pointercancel', () => {
+      const { area, instance } = setup()
+      function pointer(type: string, clientY: number) {
+        area.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, pointerId: 1, buttons: 1, clientY }),
+        )
+      }
+      pointer('pointerdown', 300)
+      pointer('pointermove', 290)
+      pointer('pointermove', 100)
+      expect(instance.state.open).toBe(true)
+      pointer('pointercancel', 100)
+      expect(instance.state.open).toBe(false)
+    })
+  })
+
   describe('active trigger', () => {
     it.each([
       { name: 'swipe area then trigger', order: ['area', 'trigger'] },

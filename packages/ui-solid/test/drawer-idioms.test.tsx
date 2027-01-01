@@ -354,7 +354,7 @@ describe('Drawer idioms', () => {
     expect(area.getAttribute('aria-hidden')).toBe('true')
     expect(area.hasAttribute('data-closed')).toBe(true)
     expect(area.getAttribute('data-swipe-direction')).toBe('up')
-    expect(area.style.touchAction).toBe('pan-x')
+    expect(area.style.touchAction).toBe('pan-x pinch-zoom')
     const disabled = byId('disabled')!
     expect(disabled.id).not.toBe('')
     expect(disabled.hasAttribute('data-disabled')).toBe(true)

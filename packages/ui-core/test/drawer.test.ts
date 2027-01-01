@@ -24,6 +24,11 @@ describe('drawer', () => {
       { name: 'a number above 1 as pixels', value: 300, expected: 300 },
       { name: 'a px string', value: '148px', expected: 148 },
       { name: 'a rem string', value: '10rem', expected: 160 },
+      { name: 'a fractional rem', value: ' .5rem ', expected: 8 },
+      { name: 'an exponent', value: '1.2e2px', expected: 120 },
+      { name: 'a malformed pixel length', value: '148wrongpx', expected: null },
+      { name: 'a malformed rem length', value: '2oopsrem', expected: null },
+      { name: 'an overflowing rem length', value: '1e308rem', expected: null },
       { name: 'a string with another unit', value: '10em', expected: null },
       { name: 'a non-finite number', value: Number.NaN, expected: null },
     ])('resolves $name', ({ value, expected }) => {
@@ -168,9 +173,9 @@ describe('drawer', () => {
     expect(getDrawerSwipeDirections('left', true)).toEqual(['left'])
   })
 
-  it('leaves the cross axis to native scrolling in the swipe area', () => {
-    expect(getSwipeAreaTouchAction('left')).toBe('pan-y')
-    expect(getSwipeAreaTouchAction('down')).toBe('pan-x')
+  it('allows pinch zoom and native scrolling across the swipe axis', () => {
+    expect(getSwipeAreaTouchAction('left')).toBe('pan-y pinch-zoom')
+    expect(getSwipeAreaTouchAction('down')).toBe('pan-x pinch-zoom')
   })
 
   describe('getSwipeReleaseScalar', () => {
