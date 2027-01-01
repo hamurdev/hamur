@@ -520,6 +520,7 @@ export async function buildClient(hamur: HamurContext): Promise<ClientBuild> {
             outdir: config.outdir!,
             minify: withoutIdentifiers(config.minify),
             maps: maps !== "none",
+            memo: contentMemo(hamur),
           }),
         )
   if (start) output.metafile = start.metafile

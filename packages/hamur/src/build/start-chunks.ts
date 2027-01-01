@@ -1,6 +1,7 @@
 import { readFile, rm, writeFile } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
 import { SourceTextModule } from "node:vm"
+import pkg from "../../package.json" with { type: "json" }
 import { isInside } from "../dev/watch-paths.ts"
 import { buildLogger } from "../log/index.ts"
 import { withInlineMap, type SourceMapV3 } from "../shared/sourcemap.ts"
@@ -8,6 +9,7 @@ import { publicPath } from "./asset-name.ts"
 import { withoutTrailer } from "./chunks.ts"
 import type { HamurContext } from "./context.ts"
 import { APP_MODULES_INPUT, CLIENT_ENTRY_INPUT, ISLANDS_INPUT, ROUTE_CHUNKS_INPUT } from "./manifest.ts"
+import { memoKey, type ContentMemo, type MemoStep } from "./memo.ts"
 import { metafilePath, realPath } from "./paths.ts"
 
 type Metafile = Bun.BuildMetafile
@@ -33,6 +35,8 @@ const VIRTUAL = "hamur-virtual:"
 const NOT_JOINED = "start chunks not joined"
 const PACKAGES_APART = 32 * 1024
 const NAMESPACED = /^[a-z][\w+.-]+:/i
+
+export const JOIN_STEP: MemoStep = { name: "join", version: 1 }
 
 const linksOf = (outputs: Outputs, path: string, kinds: readonly string[]): string[] =>
   outputs[path]!.imports.flatMap((entry) => (kinds.includes(entry.kind) && outputs[entry.path] ? [entry.path] : []))
@@ -152,12 +156,38 @@ export function startRuns(metafile: Metafile, graph: StartGraph): string[][] {
   return runs.filter((run) => run.length > 1)
 }
 
+/** All that `joinChunks` reads, so the memo's key can hold it. */
+interface JoinInput {
+  base: string
+  minify: Bun.BuildConfig["minify"]
+  /** The entry points of each load, as `startLoads` gives them. */
+  loads: readonly (readonly string[])[]
+  /** The chunks of the start in the order it runs them. */
+  order: readonly string[]
+  runs: readonly (readonly string[])[]
+  /** The code of every chunk a load runs. */
+  chunks: ReadonlyMap<string, string>
+  /** The source map of every chunk of `runs`, in a build that writes them. */
+  maps?: ReadonlyMap<string, string>
+}
+
+interface JoinedChunks {
+  /** The runs that were joined, each into `start-<its place>.js`. */
+  runs: readonly (readonly string[])[]
+  /** The first chunk of the start with a top-level await. */
+  waiting?: string
+  /** Why the chunks must stay as they are. */
+  refused?: string
+  files: ReadonlyMap<string, string | Uint8Array>
+}
+
+const filesOf = (runs: JoinedChunks["runs"]) => new Map(runs.map((run, at) => [`./start-${at}.js`, run]))
+
 /** One file with the code of `run`, Bun's own output for each chunk, under the names the other chunks import. */
 async function joinRun(
   run: readonly string[],
-  chunks: ReadonlyMap<string, string>,
   names: ReadonlyMap<string, readonly string[]>,
-  { base, outdir, minify, maps }: { base: string; outdir: string; minify: Bun.BuildConfig["minify"]; maps: boolean },
+  { base, minify, chunks, maps }: JoinInput,
 ): Promise<{ code: string; map?: string }> {
   const lines = run.map((path) => {
     const exported = names.get(path)!
@@ -170,7 +200,7 @@ async function joinRun(
     format: "esm",
     ...(minify === undefined ? {} : { minify }),
     sourcemap: maps ? "external" : "none",
-    inputSourcemaps: maps,
+    inputSourcemaps: maps !== undefined,
     plugins: [
       {
         name: NAMESPACE,
@@ -180,12 +210,11 @@ async function joinRun(
             const chunk = path.startsWith(base) ? `./${path.slice(base.length)}` : path
             return inRun.has(chunk) ? { path: chunk, namespace: NAMESPACE } : { path, external: true }
           })
-          build.onLoad({ filter: /.*/, namespace: NAMESPACE }, async ({ path }) => {
+          build.onLoad({ filter: /.*/, namespace: NAMESPACE }, ({ path }) => {
             if (path === NAMESPACE) return { contents: lines.join("\n"), loader: "js" }
             const code = chunks.get(path)!
             if (!maps) return { contents: code, loader: "js" }
-            const map = JSON.parse(await readFile(join(outdir, `${path}.map`), "utf8")) as SourceMapV3
-            return { contents: withInlineMap(code, map), loader: "js" }
+            return { contents: withInlineMap(code, JSON.parse(maps.get(path)!) as SourceMapV3), loader: "js" }
           })
         },
       },
@@ -221,51 +250,31 @@ interface JoinOptions extends StartGraph {
   outdir: string
   minify: Bun.BuildConfig["minify"]
   maps: boolean
+  /** Where the joined files are looked up before the chunks are joined, and stored after. */
+  memo?: ContentMemo
 }
 
-/** The joined files by name and what they make of the metafile, with nothing written; a text says why there are none. */
-async function prepareJoin(
-  hamur: HamurContext,
-  metafile: Metafile,
-  { outdir, minify, maps, ...graph }: JoinOptions,
-): Promise<{ files: Map<string, string>; result: JoinedStart } | string> {
-  const { outputs } = metafile
-  let runs = startRuns(metafile, graph)
-  if (!runs.length) return ": no two of them always load together"
-  const loads = startLoads(metafile, graph)
-  const order = runOrder(outputs, loads[1]!)
+async function joinChunks(input: JoinInput): Promise<JoinedChunks> {
+  const { base, loads, order, chunks } = input
   const [entry] = loads[0]!
-  const chunks = new Map(
-    await Promise.all(
-      [...new Set(loads.flatMap((roots) => runOrder(outputs, roots)))].map(
-        async (path) => [path, withoutTrailer(await readFile(join(outdir, path), "utf8"))] as const,
-      ),
-    ),
-  )
   // What a chunk waits for at its top level may import a chunk that runs after it, and would then wait for the whole file.
-  const waiting = order.findIndex(
-    (path) => path !== entry && new SourceTextModule(chunks.get(path)!).hasTopLevelAwait(),
-  )
-  if (waiting !== -1) {
-    runs = runs.filter((run) => order.indexOf(run.at(-1)!) < waiting)
-    const why = ` from ${order[waiting]} on: it has a top-level await (${Object.keys(outputs[order[waiting]!]!.inputs).join(", ")})`
-    if (!runs.length) return why
-    buildLogger("hamur").debug(`${NOT_JOINED}${why}`)
-  }
-  const base = publicPath(hamur)
+  const first = order.findIndex((path) => path !== entry && new SourceTextModule(chunks.get(path)!).hasTopLevelAwait())
+  const runs = first === -1 ? input.runs : input.runs.filter((run) => order.indexOf(run.at(-1)!) < first)
+  const joined = { runs, ...(first === -1 ? {} : { waiting: order[first]! }) }
+  if (!runs.length) return { ...joined, files: new Map() }
+  const refuse = (refused: string): JoinedChunks => ({ ...joined, refused, files: new Map() })
   const parser = new Bun.Transpiler({ loader: "js" })
   const names = new Map(runs.flat().map((path) => [path, parser.scan(chunks.get(path)!).exports]))
   for (const run of runs) {
     const owner = new Map<string, string>()
     for (const path of run)
       for (const name of names.get(path)!) {
-        if (owner.has(name)) return `: ${owner.get(name)} and ${path} both export ${name}`
+        if (owner.has(name)) return refuse(`: ${owner.get(name)} and ${path} both export ${name}`)
         owner.set(name, path)
       }
   }
-  const files = await Promise.all(runs.map((run) => joinRun(run, chunks, names, { base, outdir, minify, maps })))
-  const runOf = new Map(runs.map((run, at) => [`./start-${at}.js`, run]))
-  const result = joinedMetafile(metafile, runOf)
+  const files = await Promise.all(runs.map((run) => joinRun(run, names, input)))
+  const runOf = filesOf(runs)
 
   const importsOf = (code: string) =>
     parser
@@ -275,15 +284,16 @@ async function prepareJoin(
       )
   const links = new Map([...chunks].map(([path, code]) => [path, importsOf(code)]))
   const joinedLinks = new Map([...runOf.keys()].map((path, at) => [path, importsOf(files[at]!.code)]))
-  const joinedName = (path: string) => result.joined.get(path) ?? path
+  const nameOf = new Map([...runOf].flatMap(([file, run]) => run.map((path) => [path, file] as const)))
+  const joinedName = (path: string) => nameOf.get(path) ?? path
   for (const roots of loads) {
     const before = depthFirst(roots, (path) => links.get(path) ?? [])
     const after = depthFirst(roots, (path) => (joinedLinks.get(path) ?? links.get(path) ?? []).map(joinedName))
     if (after.flatMap((path) => runOf.get(path) ?? [path]).join() !== before.join())
-      return `: a load of ${roots.at(-1)} would run them in another order`
+      return refuse(`: a load of ${roots.at(-1)} would run them in another order`)
   }
   return {
-    result,
+    ...joined,
     files: new Map(
       files.flatMap(({ code, map }, at) => [
         [`start-${at}.js`, code] as const,
@@ -291,6 +301,73 @@ async function prepareJoin(
       ]),
     ),
   }
+}
+
+/** `joinChunks`, or what an earlier build stored for the same input. */
+async function joinOnce(input: JoinInput, memo: ContentMemo | undefined): Promise<JoinedChunks> {
+  if (!memo) return joinChunks(input)
+  const { chunks, maps, ...rest } = input
+  const key = memoKey(
+    JOIN_STEP,
+    { ...rest, hamur: pkg.version, chunks: [...chunks.keys()], maps: maps && [...maps.keys()] },
+    [...chunks.values(), ...(maps?.values() ?? [])],
+  )
+  const found = await memo.get(JOIN_STEP, key)
+  if (found) {
+    const [head, ...files] = found.parts
+    const { names, ...joined } = JSON.parse(new TextDecoder().decode(head)) as Omit<JoinedChunks, "files"> & {
+      names: string[]
+    }
+    return { ...joined, files: new Map(names.map((name, at) => [name, files[at]!])) }
+  }
+  const { files, ...joined } = await joinChunks(input)
+  const encoder = new TextEncoder()
+  await memo.set(JOIN_STEP, key, {
+    parts: [
+      encoder.encode(JSON.stringify({ ...joined, names: [...files.keys()] })),
+      ...[...files.values()].map((text) => (typeof text === "string" ? encoder.encode(text) : text)),
+    ],
+  })
+  return { ...joined, files }
+}
+
+/** The joined files by name and what they make of the metafile, with nothing written; a text says why there are none. */
+async function prepareJoin(
+  hamur: HamurContext,
+  metafile: Metafile,
+  { outdir, minify, maps, memo, ...graph }: JoinOptions,
+): Promise<{ files: JoinedChunks["files"]; result: JoinedStart } | string> {
+  const { outputs } = metafile
+  const runs = startRuns(metafile, graph)
+  if (!runs.length) return ": no two of them always load together"
+  const loads = startLoads(metafile, graph)
+  const textsOf = async (paths: readonly string[], suffix = "") =>
+    new Map(
+      await Promise.all(
+        paths.map(async (path) => [path, await readFile(join(outdir, `${path}${suffix}`), "utf8")] as const),
+      ),
+    )
+  const texts = await textsOf([...new Set(loads.flatMap((roots) => runOrder(outputs, roots)))])
+  const joined = await joinOnce(
+    {
+      base: publicPath(hamur),
+      minify,
+      loads,
+      order: runOrder(outputs, loads[1]!),
+      runs,
+      chunks: new Map([...texts].map(([path, text]) => [path, withoutTrailer(text)])),
+      ...(maps ? { maps: await textsOf(runs.flat(), ".map") } : {}),
+    },
+    memo,
+  )
+  const { waiting, refused } = joined
+  if (waiting) {
+    const why = ` from ${waiting} on: it has a top-level await (${Object.keys(outputs[waiting]!.inputs).join(", ")})`
+    if (!joined.runs.length) return why
+    buildLogger("hamur").debug(`${NOT_JOINED}${why}`)
+  }
+  if (refused) return refused
+  return { files: joined.files, result: joinedMetafile(metafile, filesOf(joined.runs)) }
 }
 
 /**

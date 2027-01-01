@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { addBuildLogSink, setBuildLogLevel } from "../log/index.ts"
 import type { HamurContext } from "./context.ts"
 import { APP_MODULES_INPUT, CLIENT_ENTRY_INPUT, ISLANDS_INPUT } from "./manifest.ts"
-import { joinStart, runOrder, startRuns } from "./start-chunks.ts"
+import { createContentMemo } from "./memo.ts"
+import { JOIN_STEP, joinStart, runOrder, startRuns } from "./start-chunks.ts"
 
 type Outputs = Bun.BuildMetafile["outputs"]
 
@@ -147,10 +148,31 @@ const CODE: Record<string, string> = {
   e2: 'import{count}from"/_hamur/e1.js";export const read=()=>count;(globalThis.ran??=[]).push("e2");\n',
 }
 
-async function join2(code: Record<string, string> = {}) {
-  const outdir = await mkdtemp(join(tmpdir(), "hamur-start-chunks-"))
-  dirs.push(outdir)
-  for (const [name, text] of Object.entries({ ...CODE, ...code })) await writeFile(join(outdir, `${name}.js`), text)
+async function scratch() {
+  const dir = await mkdtemp(join(tmpdir(), "hamur-start-chunks-"))
+  dirs.push(dir)
+  return dir
+}
+
+interface Join2Options {
+  minify?: boolean
+  baseURL?: string
+  /** The text every chunk's source map holds as its source; without it the build writes no maps. */
+  source?: string
+  memo?: ReturnType<typeof createContentMemo>
+}
+
+async function join2(
+  code: Record<string, string> = {},
+  { minify = true, baseURL = "/", source, memo }: Join2Options = {},
+) {
+  const outdir = await scratch()
+  for (const [name, text] of Object.entries({ ...CODE, ...code })) {
+    await writeFile(join(outdir, `${name}.js`), text)
+    if (source === undefined) continue
+    const map = { version: 3, sources: [`../${name}.ts`], sourcesContent: [source], names: [], mappings: "AAAA" }
+    await writeFile(join(outdir, `${name}.js.map`), JSON.stringify(map))
+  }
   const before = await readdir(outdir)
   const metafile = {
     inputs: {},
@@ -165,13 +187,14 @@ async function join2(code: Record<string, string> = {}) {
   const level = setBuildLogLevel("debug")
   const remove = addBuildLogSink({ write: (record) => void lines.push(record.msg) })
   try {
-    const hamur = { options: { app: { baseURL: "/", buildAssetsDir: "/_hamur/" }, dev: false } } as HamurContext
+    const hamur = { options: { app: { baseURL, buildAssetsDir: "/_hamur/" }, dev: false } } as HamurContext
     const result = await joinStart(hamur, metafile, {
       ownDirs: ["/app"],
       entrypoints: START,
       outdir,
-      minify: true,
-      maps: false,
+      minify,
+      maps: source !== undefined,
+      ...(memo ? { memo } : {}),
     })
     return { outdir, before, metafile, result, reason: lines.filter((line) => line.startsWith("start chunks")) }
   } finally {
@@ -222,5 +245,87 @@ describe("joinStart", () => {
     expect(joined.result.metafile.outputs).toEqual(joined.metafile.outputs)
     expect(await readdir(joined.outdir)).toEqual(joined.before)
     expect(await readFile(join(joined.outdir, "e1.js"), "utf8")).toBe(CODE.e1!)
+  })
+
+  const memoIn = (root: string) => createContentMemo({ dir: join(root, "memo"), from: root })
+  const textsIn = async (dir: string) =>
+    Object.fromEntries(
+      await Promise.all(
+        (await readdir(dir)).sort().map(async (name) => [name, await readFile(join(dir, name), "utf8")] as const),
+      ),
+    )
+
+  test.each([{}, { source: "text" }])(
+    "takes the joined files of an earlier build of the same chunks: %o",
+    async (options) => {
+      const root = await scratch()
+      const plain = await join2({}, options)
+      const cold = await join2({}, { ...options, memo: memoIn(root) })
+      const build = spyOn(Bun, "build")
+      try {
+        const warm = await join2({}, { ...options, memo: memoIn(root) })
+        expect(build).not.toHaveBeenCalled()
+        for (const { outdir, result } of [cold, warm]) {
+          expect(await textsIn(outdir)).toEqual(await textsIn(plain.outdir))
+          expect(result).toEqual(plain.result)
+        }
+      } finally {
+        build.mockRestore()
+      }
+    },
+  )
+
+  test("joins again after a change of a chunk, a source map, the public path or an option", async () => {
+    const memo = memoIn(await scratch())
+    const changed: Array<Parameters<typeof join2>> = [
+      [],
+      [{ e1: CODE.e1!.replace("count++", "++count") }],
+      [{ modules: "export const plugins=[1];\n" }],
+      [{}, { minify: false }],
+      [{}, { baseURL: "/docs/" }],
+      [{}, { source: "one" }],
+      [{}, { source: "two" }],
+    ]
+    for (const [at, [code, options]] of changed.entries()) {
+      const kept = await join2(code, { ...options, memo })
+      expect(memo.counts("join")).toEqual({ hits: 0, misses: at + 1 })
+      expect(await textsIn(kept.outdir)).toEqual(await textsIn((await join2(code, options)).outdir))
+    }
+  })
+
+  test("joins again when the stored entry is damaged or cut", async () => {
+    const root = await scratch()
+    const { outdir } = await join2({}, { memo: memoIn(root) })
+    const [entry] = [...new Bun.Glob("join/*/*").scanSync({ cwd: join(root, "memo"), absolute: true })]
+    const whole = await Bun.file(entry!).bytes()
+    for (const broken of [whole.map((byte, at) => (at === whole.length - 9 ? byte ^ 1 : byte)), whole.slice(0, -9)]) {
+      await writeFile(entry!, broken)
+      const memo = memoIn(root)
+      const again = await join2({}, { memo })
+      expect(memo.counts("join")).toEqual({ hits: 0, misses: 1 })
+      expect(await textsIn(again.outdir)).toEqual(await textsIn(outdir))
+      expect(await Bun.file(entry!).bytes()).toEqual(whole)
+    }
+  })
+
+  test("says why chunks stay apart also when an earlier build found it", async () => {
+    const memo = memoIn(await scratch())
+    const code = { e2: 'export const read=await import("/_hamur/late.js");\n' }
+    const first = await join2(code, { memo })
+    const second = await join2(code, { memo })
+    expect(memo.counts("join")).toEqual({ hits: 1, misses: 1 })
+    expect(second.reason).toHaveLength(1)
+    expect(second.reason).toEqual(first.reason)
+    expect(second.result.joined.size).toBe(0)
+  })
+
+  // A join that returns other bytes for the same input needs a new version; the hash fails until it has one.
+  test("the step's version and the hash of its result for a fixed input", async () => {
+    const { outdir } = await join2()
+    expect(JOIN_STEP.version).toBe(1)
+    const bytes = await Bun.file(join(outdir, "start-0.js")).bytes()
+    expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe(
+      "0c0824b8e4a20e4342d1498579f7dedf7cd7a3f808f514fa42a869fb6d628f5c",
+    )
   })
 })
