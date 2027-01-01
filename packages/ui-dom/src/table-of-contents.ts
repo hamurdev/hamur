@@ -238,20 +238,29 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
       const target = id === null ? null : findSection(element, id)
       if (id === null || !target) return
       releaseFocus()
-      // The browser finds no fragment inside a shadow root, so nothing may scroll there.
-      const isReachable = target.getRootNode() === ownerDocument(target)
-      tracker.pin(id, { reason: REASONS.linkPress, event, trigger: element }, isReachable)
-      // Pinning can settle an earlier jump or unmount the root.
+      // A router can focus the heading synchronously in onValueChange. Keep its cleanup
+      // local while pinning, since pin can settle the previous jump.
+      let pending: (() => void) | undefined
       if (
-        runtime.tracker === tracker &&
         options.focusTarget &&
         (target.checkVisibility?.() !== false || target.closest('details:not([open])')) &&
         !isFocusable(target)
       ) {
         const remove = addTemporaryTabIndex(target as HTMLElement)
-        runtime.releaseFocus = () => {
+        pending = () => {
           if (!isFocused(target)) remove()
         }
+      }
+      // The browser finds no fragment inside a shadow root, so nothing may scroll there.
+      const isReachable = target.getRootNode() === ownerDocument(target)
+      try {
+        tracker.pin(id, { reason: REASONS.linkPress, event, trigger: element }, isReachable)
+        if (runtime.tracker === tracker && !runtime.releaseFocus) {
+          runtime.releaseFocus = pending
+          pending = undefined
+        }
+      } finally {
+        pending?.()
       }
     },
   }

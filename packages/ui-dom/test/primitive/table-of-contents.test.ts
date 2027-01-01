@@ -199,6 +199,28 @@ describe('tableOfContentsPrimitive', () => {
     expect(current()).toEqual(['#one'])
   })
 
+  it('lets a router focus the heading inside onValueChange', () => {
+    const heading = layout.headings.two
+    const { items } = setup(undefined, {
+      onValueChange(value: string, details: { event: Event }) {
+        if (value !== 'two') return
+        details.event.preventDefault()
+        heading.focus()
+      },
+    })
+    frame()
+    const { link } = items[1]
+    link.focus()
+    expect(document.activeElement).toBe(link)
+    expect(heading.hasAttribute('tabindex')).toBe(false)
+    expect(press(link)).toBe(false)
+    expect(document.activeElement).toBe(heading)
+    vi.advanceTimersByTime(QUIET)
+    expect(heading.getAttribute('tabindex')).toBe('-1')
+    heading.blur()
+    expect(heading.hasAttribute('tabindex')).toBe(false)
+  })
+
   it('lets the section take focus until it loses it', () => {
     const { items } = setup()
     frame()
