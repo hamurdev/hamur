@@ -181,10 +181,10 @@ export class SchedulerController {
       }
     },
     onRelease: (gesture, event) => this.#releaseGesture(gesture, event),
-    onCancel: (gesture) => {
-      if (gesture.started) {
-        this.#suppressClick = true
-      }
+    onCancel: (gesture, event) => {
+      // Losing capture can still lead to a click. A canceled pointer cannot.
+      if (event.type === 'pointercancel') this.#suppressClick = false
+      else if (gesture.started) this.#suppressClick = true
     },
     onEscape: () => this.#cancelGesture(),
   })

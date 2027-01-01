@@ -304,7 +304,7 @@ export class NumberFieldScrubController {
   registerGlobalListeners(): (() => void) | undefined {
     const initial = this.getParams()
     // Only listen while actively scrubbing; avoids unrelated pointerup events committing.
-    if (!initial.input || initial.disabled || !this.drag) {
+    if (!initial.scrubArea || initial.disabled || !this.drag) {
       return undefined
     }
 
@@ -322,7 +322,7 @@ export class NumberFieldScrubController {
           this.drag?.abort()
           this.drag = null
           this.changeScrubbing(false, event)
-          const canceled = event.type === 'pointercancel'
+          const canceled = event.type !== 'pointerup'
           if (!canceled) params.commit(event)
 
           // Dispatch a click if no movement happened. While the pointer is locked, the
@@ -352,7 +352,7 @@ export class NumberFieldScrubController {
         }
       }
 
-      if (platform.engine.gecko) {
+      if (platform.engine.gecko && event.type === 'pointerup') {
         // Firefox needs a small delay here when soft-clicking as the pointer
         // lock will not release otherwise.
         this.exitPointerLockTimeout.start(20, handler)
@@ -362,7 +362,12 @@ export class NumberFieldScrubController {
     }
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (!this.drag?.owns(event)) return
+      if (!this.drag?.owns(event) || this.exitPointerLockTimeout.isStarted()) return
+      // A release outside the window may be lost when pointer lock was denied.
+      if (event.pointerType === 'mouse' && event.buttons === 0) {
+        handlePointerUp(event)
+        return
+      }
 
       // Prevent text selection.
       event.preventDefault()
@@ -388,7 +393,7 @@ export class NumberFieldScrubController {
       }
     }
 
-    const win = ownerWindow(initial.input)
+    const win = ownerWindow(initial.scrubArea)
     const listeners = new AbortController()
     followDrag(win, listeners.signal, handlePointerMove, handlePointerUp, handlePointerUp, true)
     this.drag.signal.onabort = () => listeners.abort()
