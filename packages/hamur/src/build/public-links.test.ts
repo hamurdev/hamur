@@ -1,10 +1,11 @@
-import { afterEach, expect, test } from "bun:test"
-import { chmod, lstat, mkdir, readlink, symlink } from "node:fs/promises"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { chmod, lstat, mkdir, readlink, symlink, unlink } from "node:fs/promises"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import { createDevAssets } from "../dev/assets.ts"
 import { build } from "./build.ts"
 import { createContext } from "./context.ts"
+import * as guard from "./import-guard.ts"
 
 const apps: FakeApp[] = []
 afterEach(async () => {
@@ -101,3 +102,29 @@ for (const path of ["docs/photo.server.jpg", "node_modules/theme/server/logo.svg
     await symlink("../shared", src("link"))
     await expect(build(hamur)).rejects.toThrow("public/link/" + path)
   })
+
+test("public refuses a link in a nested folder and in a layer", async () => {
+  const { app, hamur, src } = await fixture()
+  await mkdir(src("one/two"), { recursive: true })
+  await symlink("../../../server/mail.html", src("one/two/link"))
+  await expect(build(hamur)).rejects.toThrow(/HAMUR_E1371.*public\/one\/two\/link/)
+  await unlink(src("one/two/link"))
+  await symlink("../../../server", join(app.root, "layers/base/public/link"))
+  await expect(build(hamur)).rejects.toThrow(/HAMUR_E1371.*layers\/base\/public\/link/)
+})
+
+test("the link check does not run for each real file of public", async () => {
+  const { app, hamur, src, out } = await fixture()
+  for (let i = 0; i < 20; i++) await app.write(`public/photos/${i}.txt`, String(i))
+  await symlink("robots.txt", src("link"))
+  const check = spyOn(guard, "checkBrowserFile")
+  try {
+    await build(hamur)
+    const asked = check.mock.calls.filter(([, , options]) => options?.publicDir).map(([, file]) => file)
+    expect(asked).toContain(src("link"))
+    expect(asked.filter((file) => file.includes("photos"))).toEqual([])
+  } finally {
+    check.mockRestore()
+  }
+  expect(await Bun.file(out("photos/19.txt")).text()).toBe("19")
+})
