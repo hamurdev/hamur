@@ -14,6 +14,7 @@ export interface FetchOptions {
   timeout?: number
   /** Bytes of the answer's body to read. A `Content-Length` above it, or a body that passes it while it is read, throws; for `responseType: "stream"` the stream errors. */
   maxBytes?: number
+  /** New attempts after a failed one; default 1 for a `GET` over the network or a `binding`, 0 for other methods and for a call answered in process. */
   retry?: number
   onRequest?: FetchHook | FetchHook[]
   onRequestError?: FetchHook | FetchHook[]
@@ -480,6 +481,8 @@ export interface FetchCall {
 export interface FetchSend {
   /** The signals the call follows besides its `timeout`; default its `signal`. */
   signals?: (AbortSignal | undefined)[]
+  /** The `retry` of a call that gives none; default 1 for `GET`, else 0. */
+  retry?: number | undefined
   /** Prepares one try under `signal`; default a network `fetch` of the call. */
   attempt?: (signal: AbortSignal | undefined) => Promise<FetchAttempt>
 }
@@ -586,7 +589,7 @@ export function createFetchLoop({ baseURL, run }: FetchSeam = {}): $Fetch {
         fetch: () => globalThis.fetch(target, { method, headers, body: body ?? null, signal: under }),
       }))
 
-    let attempts = finite(options.retry, method === "GET" ? 1 : 0)
+    let attempts = finite(options.retry, how.retry ?? (method === "GET" ? 1 : 0))
     let response: Response
     for (;;) {
       const tried = await attempt(signal)
