@@ -1279,7 +1279,7 @@ const quarantine: Quarantined[] = existsSync(QUARANTINE_FILE)
 const quarantinedIn = (suite: string, env: string) =>
   [
     ...quarantine.filter((q) => q.suite === suite && q.env === env).map((q) => q.file),
-    ...(bundles(suite, env) ? ALONE : []),
+    ...(env === 'chromium' && suiteRoots(suite).includes('tests/ui/src') ? ALONE : []),
   ].map((file) => resolve(ROOT, file))
 
 /** The test files a suite's project runs in `env` (`vitest list`), absolute. */
