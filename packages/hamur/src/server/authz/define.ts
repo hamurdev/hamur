@@ -36,10 +36,11 @@ export interface TemplateLink {
   resource?: EntityRef
 }
 
-/** The template links of one check; without `resource`, those of a list of `resourceType`. */
+/** The template links of one call, for each of `resources`; without them, for every resource of `resourceType`. */
 export type LinkSource = (request: {
   principal: EntityRef
-  resource?: EntityRef
+  /** The distinct resources the call still has to decide. */
+  resources?: readonly EntityRef[]
   resourceType: string
   event: HamurEvent
 }) => Promise<Iterable<TemplateLink>>

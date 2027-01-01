@@ -1,7 +1,8 @@
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import type { EntityUid, HeadScope } from "../../authz/parse.ts"
-import { formatUid } from "../../authz/values.ts"
+import { formatUid, uidKey } from "../../authz/values.ts"
 import type { EntityRef } from "../../shared/authz.ts"
+import { HAMUR_E2495 } from "../../shared/diagnostics/texts/server.ts"
 import { withinAuthz } from "../context.ts"
 import type { HamurEvent } from "../event.ts"
 import { linkSource, type AuthzSet } from "./define.ts"
@@ -73,17 +74,56 @@ export function linkTemplates(
   })
 }
 
-/** The policies `links` of `defineEntities` gives one check; without a resource, those of a list. */
+/** The policies `links` of `defineEntities` gives one call for `resources`; without them, for every resource of the type. */
 export async function linkedPolicies(
   event: HamurEvent,
   set: AuthzSet,
   principal: EntityRef,
   resourceType: string,
-  resource?: EntityRef,
+  resources?: readonly EntityRef[],
 ): Promise<AuthzSet["policies"]> {
   const source = await linkSource()
   if (!source) return []
-  const request = { principal, resourceType, event, ...(resource ? { resource: { ...resource } } : {}) }
+  let refused: DiagnosticError | undefined
+  const request = {
+    principal,
+    resourceType,
+    event,
+    ...(resources ? { resources: resources.map((resource) => ({ ...resource })) } : {}),
+    get resource(): never {
+      throw (refused = new DiagnosticError(HAMUR_E2495, {}))
+    },
+  }
   const links = await withinAuthz("links", event, () => source(request))
-  return linkTemplates(set, links, "links of defineEntities returned")
+  // A source that caught the error may lack a forbid.
+  if (refused) throw refused
+  const linked = linkTemplates(set, links, "links of defineEntities returned")
+  // A generator reads its request only once it is listed.
+  if (refused) throw refused
+  return linked
+}
+
+/**
+ * The linked policies that can hold on one resource of a type with `ancestors`: `resource == E` holds on `E` alone, and so does
+ * `resource in E` when `E` is of no ancestor type; any other scope may hold on each.
+ */
+export function linksByResource(
+  links: AuthzSet["policies"],
+  ancestors: ReadonlySet<string>,
+): (resource: EntityRef) => AuthzSet["policies"] {
+  const anywhere: AuthzSet["policies"][number][] = []
+  const byResource = new Map<string, AuthzSet["policies"][number][]>()
+  for (const entry of links) {
+    const { resource } = entry.policy
+    const target = targetOf(resource)
+    if (target?.kind !== "entity" || (resource.kind !== "eq" && ancestors.has(target.type))) {
+      anywhere.push(entry)
+      continue
+    }
+    const key = uidKey(target)
+    const held = byResource.get(key)
+    if (held) held.push(entry)
+    else byResource.set(key, [entry])
+  }
+  return (resource) => [...anywhere, ...(byResource.get(uidKey(resource)) ?? [])]
 }

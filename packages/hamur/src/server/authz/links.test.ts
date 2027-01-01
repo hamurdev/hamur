@@ -14,6 +14,8 @@ import { mountStorage, unmountStorage } from "../storage/index.ts"
 import { authorizedWhere } from "./authorized-where.ts"
 import { can, canEach, explain } from "./authorize.ts"
 import { defineEntities, linkSource, setAuthz, type LinkSource, type TemplateLink } from "./define.ts"
+import { exposeDecisions } from "./expose.ts"
+import { linksByResource, linkTemplates } from "./links.ts"
 import { createTableSource } from "./table.ts"
 
 const { schema } = resolveSchema([
@@ -22,12 +24,19 @@ const { schema } = resolveSchema([
 entity User in [Role];
 entity Folder;
 entity Document in [Folder] { public: Bool };
-action view, edit appliesTo { principal: [User], resource: [Document] };`,
+entity Report;
+action view, edit, share appliesTo { principal: [User], resource: [Document, Report] };`,
     "schema.cedarschema",
   ),
 ])
 
-const policies = parsePolicies(
+const policiesOf = (text: string) =>
+  parsePolicies(text, "docs.cedar").map((policy) => ({
+    id: policy.annotations[0]!.value,
+    source: `docs.cedar:${policy.loc.line}`,
+    policy,
+  }))
+const POLICIES = policiesOf(
   `@id("doc-public")
 permit (principal, action == Action::"view", resource) when { resource.public };
 @id("share")
@@ -38,12 +47,7 @@ permit (principal in ?principal, action, resource is Document in ?resource) unle
 forbid (principal == ?principal, action, resource);
 @id("lock")
 forbid (principal, action, resource == ?resource) when { resource.public };`,
-  "docs.cedar",
-).map((policy) => ({
-  id: policy.annotations[0]!.value,
-  source: `docs.cedar:${policy.loc.line}`,
-  policy,
-}))
+)
 
 const ref = (type: string) => (id: string) => ({ type, id })
 const [user, role, folder, doc] = [ref("User"), ref("Role"), ref("Folder"), ref("Document")]
@@ -57,6 +61,7 @@ const DOCS: Record<string, { public: boolean; parents: EntityRef[] }> = {
 }
 const IDS = Object.keys(DOCS)
 
+let policies: typeof POLICIES
 let links: LinkSource | undefined
 let calls: Array<Omit<Parameters<LinkSource>[0], "event">>
 let principal: EntityRef | null
@@ -66,12 +71,16 @@ const context = sharedRequestContext(() => new AsyncLocalStorage<RequestStore>()
 const request = () => createEvent(new Request("http://localhost/"))
 
 beforeEach(() => {
+  policies = POLICIES
   links = undefined
   calls = []
   principal = ada
   listed = false
   const record = schema.actions.get('Action::"view"')!.appliesTo!.context
-  const at = (...ids: string[]) => ids.map((id) => policies.findIndex((entry) => entry.id === id))
+  const applying = (action: string) =>
+    policies.flatMap(({ policy }, at) =>
+      !policy.template && (policy.action.kind !== "eq" || policy.action.entity.id === action) ? [at] : [],
+    )
   setAuthz({
     engine: () => import("./check.ts"),
     where: () => import("./where.ts"),
@@ -79,12 +88,18 @@ beforeEach(() => {
       default: {
         policies,
         entityTypes: schema.entityTypes,
-        contexts: { view: record, edit: record },
+        contexts: { view: record, edit: record, share: record },
         actions: {
           view: { type: "Action", id: "view", groups: [] },
           edit: { type: "Action", id: "edit", groups: [] },
+          share: { type: "Action", id: "share", groups: [] },
         },
-        index: { "view|User|Document": at("doc-public"), "edit|User|Document": [] },
+        index: Object.fromEntries(
+          ["view", "edit", "share"].flatMap((action) => [
+            [`${action}|User|Document`, applying(action)],
+            [`${action}|User|Report`, []],
+          ]),
+        ),
       },
     }),
     entities: async () => ({
@@ -114,8 +129,8 @@ beforeEach(() => {
         links:
           links &&
           (async (asked) => {
-            const { event: _, ...rest } = asked
-            calls.push(rest)
+            const { principal, resourceType, resources } = asked
+            calls.push({ principal, resourceType, ...("resources" in asked ? { resources } : {}) })
             return links!(asked)
           }),
       }),
@@ -185,21 +200,219 @@ test("a linked policy is named by its template, once for several links", async (
   ])
 })
 
-test("links is called once per check with the request, without a resource for a list and not at all without a principal", async () => {
+test("links is called with the resources a check still has to decide, without them for a list and not at all without a principal", async () => {
   given()
   const event = request()
   expect(await can(event, "view", doc("d1"))).toBe(false)
   expect(await can(event, "view", doc("d1"))).toBe(false)
-  expect(calls).toEqual([{ principal: ada, resource: doc("d1"), resourceType: "Document" }])
-  await canEach(event, "view", [doc("d1"), doc("d2"), doc("d3")])
-  expect(calls.slice(1).map(({ resource }) => resource?.id)).toEqual(["d2", "d3"])
+  expect(calls).toEqual([{ principal: ada, resources: [doc("d1")], resourceType: "Document" }])
+  const each = ["d1", "d2", "d3"].map(doc)
+  await canEach(event, "view", each)
+  await canEach(event, "view", each)
+  await exposeDecisions(event, ["view", "edit"], [doc("d3")])
+  expect(calls.slice(1).map(({ resources }) => resources?.map(({ id }) => id))).toEqual([["d2", "d3"], ["d3"]])
   calls = []
+  expect(await canEach(event, "view", [])).toEqual([])
+  expect(calls).toEqual([])
   await condition("view")
   expect(calls).toEqual([{ principal: ada, resourceType: "Document" }])
   calls = []
   principal = null
   expect(await can(request(), "view", doc("d1"))).toBe(false)
+  expect(await canEach(request(), "view", each)).toEqual([false, false, false])
   expect(calls).toEqual([])
+})
+
+test("one canEach or exposeDecisions calls links once per resource type, whatever the resources and the actions", async () => {
+  given()
+  const hundred = Array.from({ length: 100 }, (_, at) => doc(`d${at}`))
+  await canEach(request(), "view", hundred)
+  expect(calls).toEqual([{ principal: ada, resources: hundred, resourceType: "Document" }])
+  calls = []
+  await exposeDecisions(request(), ["view", "edit", "share"], hundred)
+  expect(calls).toEqual([{ principal: ada, resources: hundred, resourceType: "Document" }])
+  calls = []
+  await exposeDecisions(request(), ["view", "edit"], [doc("d1"), ref("Report")("r1"), doc("d2")])
+  expect(calls.map(({ resourceType, resources }) => [resourceType, resources?.length])).toEqual([
+    ["Document", 2],
+    ["Report", 1],
+  ])
+})
+
+test("two calls share no links, in a row or at once, and a link added between them counts", async () => {
+  const shares: TemplateLink[] = [{ template: "share", principal: ada, resource: doc("d1") }]
+  links = async () => [...shares]
+  const event = request()
+  expect(await canEach(event, "view", [doc("d1"), doc("d2")])).toEqual([true, false])
+  shares.push({ template: "share", principal: ada, resource: doc("d3") })
+  expect(await can(event, "view", doc("d3"))).toBe(true)
+  expect(calls).toHaveLength(2)
+  calls = []
+  const other = request()
+  expect(await Promise.all([canEach(other, "view", [doc("d1")]), canEach(other, "view", [doc("d3")])])).toEqual([
+    [true],
+    [true],
+  ])
+  expect(calls.map(({ resources }) => resources)).toEqual([[doc("d1")], [doc("d3")]])
+})
+
+test("a link reaches the resource it names and no other one of the call", async () => {
+  given({ template: "share", principal: ada, resource: doc("d2") }, { template: "lock", resource: doc("open") })
+  const [d1, d2, open] = ["d1", "d2", "open"].map(doc) as [EntityRef, EntityRef, EntityRef]
+  expect(await canEach(request(), "view", [d1, d2, open, d2])).toEqual([false, true, false, true])
+  expect(calls[0]!.resources).toEqual([d1, d2, open])
+  expect(await canEach(request(), "view", [d1])).toEqual([false])
+})
+
+test("a link that fails one call does not fail a later check without its resource", async () => {
+  links = async ({ principal, resources }) =>
+    resources!.map((resource) => ({ template: resource.id === "d2" ? "gone" : "share", principal, resource }))
+  const event = request()
+  expect(await failure(canEach(event, "view", [doc("d1"), doc("d2")]))).toBe(
+    'template link names "gone", which is not a template',
+  )
+  expect(await can(event, "view", doc("d1"))).toBe(true)
+  expect(await failure(can(event, "view", doc("d2")))).toBe('template link names "gone", which is not a template')
+})
+
+test("a link of an in template to a checked resource is a candidate for that resource alone, one to a folder for each", () => {
+  const entries = linkTemplates(
+    { policies: POLICIES, entityTypes: schema.entityTypes },
+    [doc("d1"), folder("f"), doc("d2")].map((resource) => ({ template: "folder-share", principal: ada, resource })),
+    "links",
+  )
+  const of = linksByResource(entries, schema.entityTypes.get("Document")!.ancestors)
+  expect(["d1", "d2", "d3"].map((id) => of(doc(id)))).toEqual([
+    [entries[1]!, entries[0]!],
+    [entries[1]!, entries[2]!],
+    [entries[1]!],
+  ])
+})
+
+test("a source that changes its request changes no decision", async () => {
+  links = async ({ principal, resources }) => {
+    for (const resource of resources!) Object.assign(resource, doc("open"))
+    return [{ template: "share", principal, resource: doc("d1") }]
+  }
+  expect(await canEach(request(), "view", [doc("d1"), doc("d2")])).toEqual([true, false])
+})
+
+test("links never runs for a call with a resource or an action the check refuses", async () => {
+  given()
+  expect(await failure(canEach(request(), "view", [doc("d1"), folder("f")]))).toBe(
+    'canEach got a Folder; action "view" applies to Document, Report',
+  )
+  expect(await failure(exposeDecisions(request(), ["view", "drop"], [doc("d1")]))).toBe(
+    '"drop" is not an action of the authorization schema',
+  )
+  expect(calls).toEqual([])
+})
+
+test("a source that reads, destructures or spreads resource fails every check, also in a generator and when it catches the error", async () => {
+  type Old = Parameters<LinkSource>[0] & { resource?: EntityRef }
+  const forms: Array<(asked: Old) => unknown> = [
+    (asked) => asked.resource,
+    ({ resource }) => resource,
+    (asked) => ({ ...asked }),
+    (asked) => {
+      try {
+        return asked.resource
+      } catch {
+        return undefined
+      }
+    },
+  ]
+  const sources = forms.flatMap((read): LinkSource[] => [
+    async (asked) => {
+      read(asked)
+      return []
+    },
+    async (asked) =>
+      (function* () {
+        read(asked)
+        yield* []
+      })(),
+  ])
+  for (const source of sources) {
+    links = source
+    listed = false
+    const runs = [
+      () => can(request(), "view", doc("open")),
+      () => canEach(request(), "view", [doc("open")]),
+      () => exposeDecisions(request(), ["view"], [doc("open")]),
+      () => condition("view"),
+    ]
+    for (const run of runs)
+      await expect(run()).rejects.toMatchObject({
+        code: "HAMUR_E2495",
+        text: 'links of defineEntities read "resource", which is now "resources", the list of the resources this call checks',
+      })
+  }
+})
+
+test("a call decides each resource as a check in a request of its own, whether links filters by resources or not", async () => {
+  let state = 7
+  const next = (limit: number) => {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0
+    return (state >>> 8) % limit
+  }
+  const pick = <T>(list: readonly T[]) => list[next(list.length)]!
+  const outcomes = new Set<string>()
+  for (let round = 0; round < 150; round++) {
+    const templates: Array<{ id: string; principal: boolean; resource: boolean }> = []
+    const texts = Array.from({ length: 6 }, (_, at) => {
+      const who = pick([
+        "principal",
+        "principal == ?principal",
+        "principal in ?principal",
+        "principal is User in ?principal",
+      ])
+      const what = pick([
+        ...["resource", 'resource == Document::"d1"', "resource == ?resource", "resource == ?resource"],
+        ...["resource in ?resource", "resource is Document in ?resource"],
+      ])
+      const [principal, resource] = [who.includes("?"), what.includes("?")]
+      if (principal || resource) templates.push({ id: `p${at}`, principal, resource })
+      const effect = pick(["permit", "permit", "forbid"])
+      const action = pick(["action", 'action == Action::"view"'])
+      return `@id("p${at}") ${effect} (${who}, ${action}, ${what}) ${pick(["", "when { resource.public }", "unless { resource.public }"])};`
+    })
+    policies = policiesOf(texts.join("\n"))
+    const all = Array.from({ length: templates.length ? 8 : 0 }, () => {
+      const { id, principal, resource } = pick(templates)
+      return {
+        template: id,
+        ...(principal ? { principal: pick([ada, user("eve"), role("staff"), role("admin")]) } : {}),
+        ...(resource ? { resource: pick([...IDS.map(doc), folder("f")]) } : {}),
+      }
+    })
+    const ignores: LinkSource = async () => all
+    const filters: LinkSource = async ({ resources }) =>
+      all.filter(
+        ({ resource }) => resource?.type !== "Document" || !resources || resources.some(({ id }) => id === resource.id),
+      )
+    const told = async (event: ReturnType<typeof request>, id: string) => {
+      const { decision, determining, errors } = await explain(event, "view", doc(id))
+      return { decision, determining, errors }
+    }
+    links = ignores
+    const alone = await Promise.all(IDS.map((id) => told(request(), id)))
+    for (const source of [ignores, filters]) {
+      links = source
+      const event = request()
+      const answers = await canEach(event, "view", IDS.map(doc))
+      calls = []
+      expect({ texts, all, told: await Promise.all(IDS.map((id) => told(event, id))) }).toEqual({
+        texts,
+        all,
+        told: alone,
+      })
+      expect(calls).toEqual([])
+      expect(answers).toEqual(alone.map(({ decision }) => decision === "allow"))
+    }
+    for (const { decision, determining } of alone) outcomes.add(`${decision} ${determining.length > 0}`)
+  }
+  expect([...outcomes].sort()).toEqual(["allow true", "deny false", "deny true"])
 })
 
 test("a link that names no template, or does not give exactly the template's slots, fails the check and the list", async () => {
@@ -258,8 +471,8 @@ test("links that throws, or checks on its own request, fails the check", async (
   expect(await failure(can(request(), "view", doc("open")))).toBe("no database")
   expect(await failure(condition("view"))).toBe("no database")
   listed = false
-  links = async ({ event, resource }) => {
-    await can(event, "edit", resource!)
+  links = async ({ event, resources }) => {
+    await can(event, "edit", resources![0]!)
     return []
   }
   expect(await failure(can(request(), "view", doc("open")))).toBe(

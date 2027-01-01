@@ -4,10 +4,10 @@ import { keyOf, formatUid, uidKey, type CedarRecord } from "../../authz/values.t
 import { show } from "../../authz/validate.ts"
 import type { EntityRef } from "../../shared/authz.ts"
 import type { HamurEvent } from "../event.ts"
-import type { AuthzExplanation, CheckRequest, Decision } from "./authorize.ts"
+import type { AuthzExplanation, CheckRequest, Decision, PrincipalCheck } from "./authorize.ts"
 import type { AuthzSet } from "./define.ts"
 import { isPlain, isRef, Mismatch, requestEntities, shown, toValue, type RequestEntities } from "./entities.ts"
-import { linkedPolicies } from "./links.ts"
+import { linkedPolicies, linksByResource } from "./links.ts"
 
 /** Kept by the entities they were made from, so a decision never outlives them. */
 const decisions = new WeakMap<RequestEntities, Map<string, Promise<Decision>>>()
@@ -79,10 +79,15 @@ export function contextOf(set: AuthzSet, action: string, context: unknown, calle
   }
 }
 
-/** The decision for a signed-in principal; anything that goes wrong on the way throws. */
-export async function decide(event: HamurEvent, principal: EntityRef, request: CheckRequest): Promise<Decision> {
-  const entities = await requestEntities(event)
-  const { set } = entities
+interface Check {
+  key: string
+  principal: EntityRef
+  action: string
+  resource: EntityRef
+  context: CedarRecord
+}
+
+function checked(set: AuthzSet, principal: EntityRef, request: CheckRequest): Check {
   const { action, resource, caller } = request
   checkAction(set, action)
   if (!isRef(resource))
@@ -90,33 +95,54 @@ export async function decide(event: HamurEvent, principal: EntityRef, request: C
   const uid = { type: resource.type, id: resource.id }
   checkResourceType(set, action, principal, uid.type, caller.resource)
   const context = contextOf(set, action, request.context, caller.context)
+  const key = [uidKey(principal), JSON.stringify(action), uidKey(uid), keyOf(context)].join(" ")
+  return { key, principal, action, resource: uid, context }
+}
 
+/**
+ * The decisions of one call for signed-in principals, in order; anything that goes wrong on the way throws. `links` runs once
+ * per principal and resource type, for the resources the request has not decided yet.
+ */
+export async function decideEach(event: HamurEvent, asked: readonly PrincipalCheck[]): Promise<Decision[]> {
+  const entities = await requestEntities(event)
+  const { set } = entities
+  const checks = asked.map(({ principal, request }) => checked(set, principal, request))
   let made = decisions.get(entities)
   if (!made) decisions.set(entities, (made = new Map()))
-  const key = [uidKey(principal), JSON.stringify(action), uidKey(uid), keyOf(context)].join(" ")
-  let decision = made.get(key)
-  if (!decision) made.set(key, (decision = evaluated(event, entities, principal, action, uid, context)))
-  return decision
+  const open = new Map<string, Check>()
+  for (const check of checks) if (!made.has(check.key)) open.set(check.key, check)
+  const pairs = Map.groupBy(open.values(), ({ principal, resource }) => `${uidKey(principal)} ${resource.type}`)
+  for (const pair of pairs.values()) {
+    const { principal, resource } = pair[0]!
+    const resources = new Map(pair.map((check) => [uidKey(check.resource), check.resource]))
+    const links = linkedPolicies(event, set, principal, resource.type, [...resources.values()]).then((linked) =>
+      linksByResource(linked, set.entityTypes.get(resource.type)!.ancestors),
+    )
+    for (const check of pair) made.set(check.key, evaluated(event, entities, check, links))
+    // The links of one resource can fail the call; a later check without that resource asks again.
+    links.catch(() => {
+      for (const { key } of pair) made.delete(key)
+    })
+  }
+  return Promise.all(checks.map(({ key }) => made.get(key)!))
 }
 
 async function evaluated(
   event: HamurEvent,
   entities: RequestEntities,
-  principal: EntityRef,
-  action: string,
-  resource: EntityRef,
-  context: CedarRecord,
+  { principal, action, resource, context }: Check,
+  linked: Promise<ReturnType<typeof linksByResource>>,
 ): Promise<Decision> {
   const started = performance.now()
   const asked = { entities: 0 }
   const { set } = entities
   const { type, id } = set.actions[action]!
-  const [, found, links] = await Promise.all([
+  const [, found, linksOf] = await Promise.all([
     entities.find(principal, asked),
     entities.find(resource, asked),
-    linkedPolicies(event, set, principal, resource.type, resource),
+    linked,
   ])
-  const candidates = candidatesOf(set, action, principal, resource.type, links)
+  const candidates = candidatesOf(set, action, principal, resource.type, linksOf(resource))
   const result = await entities.evaluate({ principal, action: { type, id }, resource, context }, candidates, asked)
   const determining = result.determining.map((name): AuthzExplanation["determining"][number] => {
     const { policy } = candidates.find((candidate) => candidate.id === name)!

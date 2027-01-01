@@ -84,12 +84,12 @@ test("the links function of the authorization guide reads only the shares of the
       }))
       const { shareLinks } = await import("./server/shares.ts")
 
-      const linked = async (id) => {
+      const linked = async (...ids) => {
         read = 0
         const links = await shareLinks({
           principal: { type: "User", id: "bob" },
           resourceType: "Document",
-          resource: id && { type: "Document", id },
+          resources: ids.length ? ids.map((id) => ({ type: "Document", id })) : undefined,
         })
         return { read, ids: links.map((link) => link.resource.id).sort() }
       }
@@ -97,6 +97,7 @@ test("the links function of the authorization guide reads only the shares of the
       test("links", async () => {
         expect(await linked("2")).toEqual({ read: 1, ids: ["2"] })
         expect(await linked("3")).toEqual({ read: 0, ids: [] })
+        expect(await linked("1", "2", "3")).toEqual({ read: 2, ids: ["1", "2"] })
         expect(await linked()).toEqual({ read: 2, ids: ["1", "2"] })
       })
     `,
