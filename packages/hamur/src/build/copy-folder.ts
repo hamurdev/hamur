@@ -40,7 +40,8 @@ export async function copyFolder(
     const listed = list(dir)
     if (!listed) return copyAny(dir)
     try {
-      mkdirSync(dir.to)
+      // Writable for the copy; the source's exact mode follows at the end.
+      mkdirSync(dir.to, { mode: listed.mode | 0o700 })
       made.push({ to: dir.to, mode: listed.mode })
     } catch {
       if (!lstatSync(dir.to, { throwIfNoEntry: false })?.isDirectory()) return copyAny(dir)
@@ -72,8 +73,11 @@ export async function copyFolder(
   }
 
   linked(folder)
-  await walk({ source: folder, to: target, real: realpathSync(folder) })
-  await mapLimited(files, copy)
-  // Last, since a folder can be read-only.
-  for (const { to, mode } of made.toReversed()) chmodSync(to, mode)
+  try {
+    await walk({ source: folder, to: target, real: realpathSync(folder) })
+    await mapLimited(files, copy)
+  } finally {
+    // Last, since a folder can be read-only, and after a failure too, as what was copied stays in the output.
+    for (const { to, mode } of made.toReversed()) chmodSync(to, mode)
+  }
 }

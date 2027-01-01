@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { chmod, lstat, mkdir, readlink, symlink, unlink } from "node:fs/promises"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import { createDevAssets } from "../dev/assets.ts"
 import { build } from "./build.ts"
@@ -122,7 +122,7 @@ test("the link check does not run for each real file of public", async () => {
     await build(hamur)
     const asked = check.mock.calls.filter(([, , options]) => options?.publicDir).map(([, file]) => file)
     expect(asked).toContain(src("link"))
-    expect(asked.filter((file) => file.includes("photos"))).toEqual([])
+    expect(asked.filter((file) => file.startsWith(src("photos") + sep))).toEqual([])
   } finally {
     check.mockRestore()
   }

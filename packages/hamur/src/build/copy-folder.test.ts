@@ -15,6 +15,7 @@ import {
 import { cp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { slashPath } from "../shared/slash-path.ts"
 import { copyFolder } from "./copy-folder.ts"
 
 let root: string
@@ -37,9 +38,9 @@ async function copy(options: { named?: (path: string) => boolean | void; refused
   await copyFolder(
     at("public"),
     at("out"),
-    async (source) => options.named?.(source.slice(root.length + 1)) ?? true,
+    async (source) => options.named?.(slashPath(source.slice(root.length + 1))) ?? true,
     (source) => {
-      const path = source.slice(root.length + 1)
+      const path = slashPath(source.slice(root.length + 1))
       asked.push(path)
       if (path === options.refused) throw new Error("refused " + path)
       return true
@@ -150,6 +151,15 @@ unixTest("keeps the modes of files and folders, whatever the umask, and of a fol
     chmodSync(at("public/closed"), 0o700)
     if (lstatSync(at("out/closed"), { throwIfNoEntry: false })) chmodSync(at("out/closed"), 0o700)
   }
+})
+
+unixTest("a failed copy leaves no folder more open than its source", async () => {
+  file("public/logo")
+  file("out/logo/index.svg")
+  file("public/photos/a.jpg")
+  chmodSync(at("public/photos"), 0o700)
+  await expect(copy()).rejects.toThrow()
+  expect(lstatSync(at("out/photos")).mode & 0o777).toBe(0o700)
 })
 
 const failures: Record<string, () => void> = {
