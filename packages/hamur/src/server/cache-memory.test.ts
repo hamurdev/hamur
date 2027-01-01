@@ -8,10 +8,14 @@ import {
   cacheLife,
   defineCachedFunction,
   revalidatePath,
+  revalidateTag,
+  sha256,
   type CachedHandlerOptions,
   type CacheEntry,
   type CachedResponse,
+  type CacheSeed,
 } from "./cache.ts"
+import { layoutTag, pathTag, routeTag } from "./cache-tag.ts"
 import { cacheFetch } from "./fetch-cache.ts"
 import { createEvent } from "./event.ts"
 import { builtFrom, runHandler } from "./handler.ts"
@@ -399,3 +403,141 @@ test("a batch overwrite discards the record and an invalid stored body misses", 
   await expect(storage.increment(key)).rejects.toThrow("needs an integer value (got an object)")
   expect(await (await request(handler)).text()).toBe("2")
 })
+
+const tagKey = async (tag: string) => `tags:${await sha256(tag)}`
+
+test("3,000 pages stay cached in the default mount, whose 10,000 entries no tag record takes", async () => {
+  let calls = 0
+  const handler = cachedHandler(
+    () => String(++calls),
+    { maxAge: 60 },
+    (event) => [pathTag(event.url.pathname)!, layoutTag(event.url.pathname)!, layoutTag("/")!, routeTag("page")!],
+  )
+  for (let round = 0; round < 2; round++)
+    for (let i = 0; i < 3000; i++) await request(handler, `http://localhost/p/${i}`)
+  expect(calls).toBe(3000)
+  const storage = useStorage("cache")
+  expect((await storage.getKeys("handlers")).length).toBe(3000)
+  expect((await storage.getKeys("tags")).length).toBe(2 * (2 * 3000 + 2))
+  for (let i = 0; i < 10_001; i++) await storage.setItem(`fill:${i}`, i)
+  expect((await storage.getKeys("handlers")).length).toBe(0)
+  expect((await storage.getKeys("fill")).length).toBe(10_000)
+  await storage.clear("tags")
+  expect(await storage.getKeys("tags")).toEqual([])
+  expect((await storage.getKeys()).length).toBe(10_000)
+})
+
+test("tag records are bounded and one that is read outlives any number that are not", async () => {
+  const { driver, read } = memoryStore({ max: 4 }, 40)
+  const shared = await tagKey("layout:/")
+  await driver.increment!(shared, 7, undefined)
+  await driver.setItem("page", new Uint8Array([1]))
+  for (let i = 0; i < 1000; i++) {
+    await driver.increment!(await tagKey(`path:/${i}`), 1, undefined)
+    if (i % 10 === 0) expect(read(shared)).toBe(7)
+    expect((await driver.getKeys("tags")).length).toBeLessThanOrEqual(40)
+  }
+  expect(read(await tagKey("path:/0"))).toBeUndefined()
+  expect(await driver.getKeys("page")).toEqual(["page"])
+})
+
+test("a configured max counts the tag records as entries", async () => {
+  const driver = memoryDriver({ max: 4 })
+  for (let i = 0; i < 10; i++) await driver.increment!(await tagKey(String(i)), 1, undefined)
+  expect(driver.size).toBe(4)
+})
+
+test("a version made again after its record was dropped equals none an entry can hold", async () => {
+  const { driver } = memoryStore({}, 4)
+  const key = await tagKey("posts")
+  await driver.increment!(key, 1000, undefined)
+  const held = await driver.increment!(key, 5, undefined)
+  for (let i = 0; i < 4; i++) await driver.increment!(await tagKey(String(i)), 1, undefined)
+  expect(await driver.getItem(key)).toBeUndefined()
+  expect(await driver.increment!(key, held!, undefined)).toBeGreaterThan(held!)
+})
+
+test("a build's answer never returns after a revalidation whose record was dropped", async () => {
+  const start = Date.now()
+  mountStorage("cache", memoryStore({ max: 4 }, 8).driver)
+  const seed = async (): Promise<CacheSeed> => ({
+    status: 200,
+    headers: [],
+    body: new TextEncoder().encode("build"),
+    mtime: start - 1000,
+  })
+  const handler = cachedHandler(
+    () => "live",
+    { maxAge: 60 },
+    () => [pathTag("/item")!],
+    seed,
+  )
+  const read = async () => (await request(handler)).text()
+  expect(await read()).toBe("build")
+  await revalidatePath("/item")
+  expect(await read()).toBe("live")
+  const storage = useStorage("cache")
+  for (let i = 0; i < 20; i++) {
+    await storage.increment(await tagKey(`other:${i}`))
+    await storage.setItem(`fill:${i}`, i)
+  }
+  expect(await read()).toBe("live")
+})
+
+test.each([1, 2, 3, 4, 5, 6])(
+  "no revalidated answer is served again in random interleavings (seed %i)",
+  async (seed) => {
+    setSystemTime(new Date(1_800_000_000_000))
+    let state: number = seed
+    const random = (below: number) => {
+      state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff
+      return (state >>> 8) % below
+    }
+    mountStorage("cache", memoryStore({ max: 3 + random(12) }, 4 + 2 * random(30)).driver)
+    const tagsOf = (path: string) => [
+      pathTag(path)!,
+      layoutTag("/")!,
+      layoutTag(path.slice(0, 2))!,
+      layoutTag(path)!,
+      routeTag("page")!,
+      `own${path.length % 3}`,
+    ]
+    const versions = new Map<string, number>()
+    const current = (path: string) =>
+      tagsOf(path)
+        .map((tag) => versions.get(tag) ?? 0)
+        .join()
+    const handler = cachedHandler(
+      (event) => current(event.url.pathname),
+      { maxAge: 1000 },
+      (event) => tagsOf(event.url.pathname),
+    )
+    const pick = () => `/${"ab"[random(2)]}/${"x".repeat(1 + random(8))}`
+    const visit = async (path: string, waits: Promise<unknown>[] = []) =>
+      (await request(handler, `http://localhost${path}`, {}, waits)).text()
+    const change = async (tag: string, mode: "expire" | "stale" = "expire") => {
+      versions.set(tag, (versions.get(tag) ?? 0) + 1)
+      await revalidateTag(tag, { mode })
+    }
+    for (let step = 0; step < 1500; step++) {
+      const path = pick()
+      const tag = tagsOf(path)[random(6)]!
+      const action = random(10)
+      if (action === 0) await change(tag)
+      else if (action === 1) await Promise.all([visit(path), change(tag), visit(pick())])
+      else if (action === 2) await useStorage("cache").increment(await tagKey(`filler:${step}`), Date.now())
+      else if (action === 3) await useStorage("cache").setItem(`fill:${step}`, step)
+      else if (action === 4) {
+        await change(tag, "stale")
+        // one stale answer to each page that holds the tag, then the refresh it started
+        for (const top of "ab")
+          for (let i = 1; i <= 8; i++) {
+            const waits: Promise<unknown>[] = []
+            await visit(`/${top}/${"x".repeat(i)}`, waits)
+            await Promise.all(waits)
+          }
+      }
+      expect(await visit(path)).toBe(current(path))
+    }
+  },
+)
