@@ -18,6 +18,8 @@ const REFETCH_INTERVAL = 60_000
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 
 interface KeySet {
+  /** When its fetch started; a set stored by an older version has none. */
+  startedAt?: number
   fetchedAt: number
   keys: JWK[]
 }
@@ -149,13 +151,21 @@ async function current(source: Source, state: UriState): Promise<KeySet> {
   return refreshOrStale(source, state)
 }
 
+async function storedSet(uri: string): Promise<KeySet | undefined> {
+  const stored = await useStorage("cache")
+    .getItem(storageKey(uri))
+    .catch(() => undefined)
+  return isKeySet(stored) ? stored : undefined
+}
+
+/** Whether the fetch of the set, by any process, started after `startedAt`; a start in the future is of a clock that is ahead and says nothing. */
+const startedLater = (set: KeySet | undefined, startedAt: number): set is KeySet =>
+  typeof set?.startedAt === "number" && set.startedAt > startedAt && set.startedAt <= Date.now()
+
 /** Takes the set another process stored when it is newer than this one's. */
 async function adoptStored(source: Source, state: UriState): Promise<void> {
-  const stored = await useStorage("cache")
-    .getItem(storageKey(source.uri))
-    .catch(() => undefined)
-  if (isKeySet(stored) && (!state.set || stored.fetchedAt > state.set.fetchedAt))
-    state.set = { fetchedAt: stored.fetchedAt, keys: stored.keys }
+  const stored = await storedSet(source.uri)
+  if (stored && (!state.set || stored.fetchedAt > state.set.fetchedAt)) state.set = stored
 }
 
 /** Starts at most one refresh per URI per 60 s; a failed one leaves the set as it is. */
@@ -220,14 +230,19 @@ async function load(source: Source, state: UriState, startedAt: number): Promise
   } finally {
     end = endedAt(state, startedAt)
   }
-  const set: KeySet = { fetchedAt: end, keys }
+  const set: KeySet = { startedAt, fetchedAt: end, keys }
   const overdue = end >= startedAt + FETCH_TIMEOUT
   // On Workers a request does not see the fetch of another one, which may start later and end first.
-  const passed = fetchNumber < (state.setBy ?? 0)
+  const passed = fetchNumber < (state.setBy ?? 0) || startedLater(state.set, startedAt)
   if (state.set && (passed || (overdue && state.set.fetchedAt > end))) return state.set
   state.setBy = fetchNumber
   state.set = set
   state.failure = undefined
+  const stored = await storedSet(source.uri)
+  if (startedLater(stored, startedAt)) {
+    if (state.set === set) state.set = stored
+    return state.set
+  }
   await useStorage("cache")
     .setItem(storageKey(source.uri), set, { ttl: source.ttl + STALE_FOR / 1000 })
     .catch(() => {})

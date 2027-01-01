@@ -1007,12 +1007,46 @@ describe("JWKS", () => {
     const k2 = await publicJwk(second, "k2")
     const jwks = route(() => Response.json({ keys: [k1, k2] }))
     const digest = new Bun.CryptoHasher("sha256").update(jwks.jwksUri).digest("hex")
-    await useStorage("cache").setItem(`jwks:${digest}`, { fetchedAt: start.getTime() + 100_000, keys: [k1] })
+    await useStorage("cache").setItem(`jwks:${digest}`, {
+      startedAt: start.getTime() + 99_000,
+      fetchedAt: start.getTime() + 100_000,
+      keys: [k1],
+    })
     await verifyJWT(await token(first, "k1"), jwks, ES256)
     expect(jwks.count()).toBe(0)
     expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
     expect(jwks.count()).toBe(1)
   })
+
+  for (const adopted of [true, false])
+    test(`a fetch does not replace a set another process fetched later and ${adopted ? "this one took over" : "only stored"}`, async () => {
+      const start = new Date(adopted ? "2026-11-05T12:40:00Z" : "2026-11-05T12:50:00Z")
+      setSystemTime(start)
+      const k1 = await publicJwk(first, "k1")
+      const k2 = await publicJwk(second, "k2")
+      let answer: Answer = () => Response.json({ keys: [k1] })
+      const jwks = route((request) => answer(request))
+      const old = await token(first, "k1")
+      const rotated = await token(second, "k2")
+      await verifyInRequest(old, jwks)
+      const slow = held()
+      answer = slow.answer
+      at(start, 599)
+      const kept: Promise<unknown>[] = []
+      await inRequest(() => verifyJWT(old, jwks, ES256), kept)
+      await until(() => jwks.count() === 2)
+      const key = `jwks:${new Bun.CryptoHasher("sha256").update(jwks.jwksUri).digest("hex")}`
+      const newer = { startedAt: start.getTime() + 600_000, fetchedAt: start.getTime() + 600_500, keys: [k2] }
+      await useStorage("cache").setItem(key, newer)
+      at(start, 601)
+      if (adopted) expect(await verifyInRequest(rotated, jwks)).toBeObject()
+      slow.resolve(Response.json({ keys: [k1] }))
+      await Promise.all(kept)
+      expect(await verifyInRequest(rotated, jwks)).toBeObject()
+      expect(await codeOf(verifyInRequest(old, jwks))).toBe("key")
+      expect(await useStorage("cache").getItem<typeof newer>(key)).toEqual(newer)
+      expect(jwks.count()).toBe(2)
+    })
 
   test("a hanging provider holds back no other one", async () => {
     const start = new Date("2026-11-05T13:00:00Z")
