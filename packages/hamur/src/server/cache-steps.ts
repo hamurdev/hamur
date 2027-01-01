@@ -152,7 +152,13 @@ export function storageSteps(
 
   return {
     run(base, step, read) {
-      const storage = useStorage(base)
+      let storage: Storage
+      try {
+        storage = useStorage(base)
+      } catch (error) {
+        // a mount that cannot open is a failed step, which the callers catch on the promise
+        return Promise.reject(error)
+      }
       if (memoryMount(base)) return step(storage)
       const pause = rows.get(storage)?.pause
       if (pause) {

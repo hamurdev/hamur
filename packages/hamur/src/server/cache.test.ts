@@ -5879,8 +5879,13 @@ test("a fill publishes to both tiers before transforming its answer, even when i
 describe("a storage that does not answer", () => {
   const context = sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!
   const lines: string[] = []
+  let digest: { mockRestore(): void } | undefined
   beforeEach(() => {
     lines.length = 0
+    // hashes end at once here, not when another thread is done, so that `flush` is enough on a busy machine too
+    digest = spyOn(crypto.subtle, "digest").mockImplementation((_algorithm: unknown, data: BufferSource) =>
+      Promise.resolve(Uint8Array.from(new Bun.CryptoHasher("sha256").update(data as Uint8Array).digest()).buffer),
+    )
     jest.useFakeTimers()
     at(0)
     setServerLogger(
@@ -5898,12 +5903,13 @@ describe("a storage that does not answer", () => {
   })
   afterEach(async () => {
     jest.useRealTimers()
+    digest?.mockRestore()
     setServerLogger(createLogger({ sink: createConsoleSink("json") }))
     await unmountStorage("cache:tags")
   })
 
   const flush = async () => {
-    for (let i = 0; i < 40; i++) await crypto.subtle.digest("SHA-256", new Uint8Array(1))
+    for (let i = 0; i < 1000; i++) await undefined
   }
   let clock = 0
   beforeEach(() => void (clock = 0))
