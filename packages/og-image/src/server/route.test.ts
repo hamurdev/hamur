@@ -442,9 +442,10 @@ test("a failed cache write fails the request that rendered and no other, and is 
       },
     },
   })
-  const [starter, ...others] = await Promise.allSettled([ask(url), ask(url), ask(url)])
-  expect(starter!.status === "rejected" && starter!.reason.message).toBe("store dropped")
-  expect(others.map((answer) => answer.status === "fulfilled" && answer.value.status)).toEqual([200, 200])
+  const answers = await Promise.allSettled([ask(url), ask(url), ask(url)])
+  // Each request checks its signature first, so any of the three may be the one that renders.
+  const seen = answers.map((answer) => (answer.status === "fulfilled" ? answer.value.status : answer.reason.message))
+  expect(seen.sort()).toEqual([200, 200, "store dropped"])
   expect(renders).toBe(1)
   expect((await ask(url)).status).toBe(200)
   expect(renders).toBe(2)
