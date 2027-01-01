@@ -207,6 +207,36 @@ describe('<SaveBar /> baseline of a Form', () => {
     expect(count.value).toBe('1')
   })
 
+  it.each(['', 'missing', 'not-a-form'])(
+    'leaves a number field with form="%s" out of the ancestor reset',
+    async (owner) => {
+      const onValueChange = vi.fn()
+      await render(
+        <Watched>
+          <div id="not-a-form" />
+          <NumberField.Root
+            form={owner}
+            name="count"
+            defaultValue={1}
+            onValueChange={onValueChange}
+          >
+            <NumberField.Input data-testid="count" />
+          </NumberField.Root>
+        </Watched>,
+      )
+      const count = screen.getByTestId<HTMLInputElement>('count')
+      fireEvent.change(count, { target: { value: '5' } })
+      await settle()
+      expect(onValueChange).toHaveBeenCalledWith(5, expect.anything())
+      expect(count.value).toBe('5')
+      expect(values()).toEqual({})
+      onValueChange.mockClear()
+      await reset()
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(count.value).toBe('5')
+    },
+  )
+
   it('drops a partial number draft when the value is still the baseline', async () => {
     const onValueChange = vi.fn()
     await render(

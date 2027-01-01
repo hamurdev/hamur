@@ -130,6 +130,7 @@ export function createInstance<P extends Primitive>(
   const { name, definition } = primitive
   const { asleep, uses = [] } = definition
   const descriptors = primitive.options as Record<string, OptionDescriptor>
+  const sources = [...uses, definition]
   const cleanups: (() => void)[] = []
   const wakeList: (() => void)[] = []
   let destroyed = false
@@ -142,6 +143,7 @@ export function createInstance<P extends Primitive>(
 
   const reactivity: Reactivity = (scope && graphs.get(scope)) || createGraph()
   const { batch } = reactivity
+  const browser = host.env === 'browser'
 
   // A field's cell is made by its first tracked read: an untracked read is its plain value.
   const fieldRead = <T>(f: Field<T>, tracker: Tracker | undefined): T =>
@@ -194,8 +196,8 @@ export function createInstance<P extends Primitive>(
   writeOptions(init.options ?? {})
 
   // Controlled keys: each descriptor built with `controlled: true` carries its code.
-  const controls: Record<string, ControlledKey | undefined> = {}
-  const stores: Record<string, Store> = {}
+  // Controlled keys are stores with an additional change callback.
+  const stores: Record<string, Store & Partial<Pick<ControlledKey, 'change'>>> = {}
   const fields: Record<string, Field> = {}
   const core: Core = { read: fieldRead, optionFields, stores, fields }
   const optionsProto = protoOf(primitive, '')
@@ -217,9 +219,7 @@ export function createInstance<P extends Primitive>(
       awake: () => awake,
       destroyed: () => destroyed,
     })
-    controls[key] = control
-    // Read through the state's getters like a store; `set` and `change` go to `controls`.
-    if (control) core.stores[key] = control
+    if (control) stores[key] = control
   }
 
   if (asleep) {
@@ -228,7 +228,7 @@ export function createInstance<P extends Primitive>(
 
   // The other state keys, from `state(options)`: a plain field, or a keyed key's own store.
   const initial: Record<string, any> = {}
-  for (const from of [...uses, definition]) {
+  for (const from of sources) {
     Object.assign(initial, from.state?.(optionsView))
   }
   for (const key in initial) {
@@ -244,6 +244,7 @@ export function createInstance<P extends Primitive>(
 
   const stateProto = protoOf(primitive, `${Object.keys(stores)}#${Object.keys(fields)}`, core)
   const stateView = createView(stateProto, core)
+  const plainView = { state: stateView, options: optionsView }
 
   function own(cleanup: () => void) {
     if (destroyed) cleanup()
@@ -251,12 +252,10 @@ export function createInstance<P extends Primitive>(
   }
 
   const write = (key: string, value: unknown) => {
-    if (controls[key]) {
-      controls[key].set(value)
+    if (stores[key]) {
+      stores[key].write(value)
     } else if (fields[key]) {
       fieldWrite(fields[key], value)
-    } else if (stores[key]) {
-      stores[key].write(value)
     } else if (process.env.NODE_ENV !== 'production') {
       devError(name, `"${key}" is not a key of its \`state\`.`)
     }
@@ -273,12 +272,7 @@ export function createInstance<P extends Primitive>(
       change: (key: string, value: unknown, change: ChangeInit<string, unknown>) =>
         batch(() => {
           // An agent's press reaches the hidden input through the user api (`realm.source`).
-          const details = controls[key]!.change(
-            value,
-            change,
-            realm.source || source,
-            callbacks[key],
-          )
+          const details = stores[key].change!(value, change, realm.source || source, callbacks[key])
           if (details && kept) {
             for (const watcher of realm.watchers) watcher.changed?.(instance, key, value, details)
           }
@@ -301,7 +295,7 @@ export function createInstance<P extends Primitive>(
     } as never
     // The controlled keys' change, for the agent bridge's `set<Key>` actions (rule 15).
     const api: Record<string, unknown> = { '~change': (context as { change: unknown }).change }
-    for (const from of [...uses, definition]) {
+    for (const from of sources) {
       const members = from.api?.(context) as Record<string, unknown> | undefined
       for (const key in members) {
         if (process.env.NODE_ENV !== 'production' && key in api && from !== definition) {
@@ -317,7 +311,7 @@ export function createInstance<P extends Primitive>(
     return api
   }
   const getApi = (source: ChangeSource) => {
-    wake()
+    if (!awake) wake()
     return (apis[source] ??= buildApi(source))
   }
 
@@ -327,7 +321,7 @@ export function createInstance<P extends Primitive>(
       awake = true
       batch(() => {
         woke?.set(true)
-        if (host.env === 'browser') getApi('user')
+        if (browser) getApi('user')
         for (const fn of wakeList.splice(0)) fn()
       })
     }
@@ -412,7 +406,7 @@ export function createInstance<P extends Primitive>(
     },
     as: getApi,
     keep() {
-      if (host.env === 'browser' && !kept) {
+      if (browser && !kept) {
         // A renderer whose effects end and start again on the same state (React's StrictMode,
         // `<Activity>`) keeps the instance it destroyed: the api is built again on its next use.
         if (destroyed) {
@@ -436,7 +430,7 @@ export function createInstance<P extends Primitive>(
       return version
     },
     view(tracker) {
-      if (!tracker) return { state: stateView, options: optionsView }
+      if (!tracker) return plainView
       if (!awake) tracker.read((woke ??= reactivity.cell(false)))
       return {
         state: createView(stateProto, core, tracker),
@@ -473,7 +467,7 @@ export function createInstance<P extends Primitive>(
       }
     },
     commit() {
-      if (host.env !== 'browser' || destroyed) return
+      if (!browser || destroyed) return
       committed = true
       if (awake && commits.length) {
         batch(() => {

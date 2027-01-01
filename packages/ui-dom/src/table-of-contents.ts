@@ -141,6 +141,12 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
     })
   }
 
+  // A router that takes the click over leaves the section without the focus.
+  const releaseFocus = () => {
+    runtime.releaseFocus?.()
+    runtime.releaseFocus = undefined
+  }
+
   const refresh = () => {
     if (!runtime.tracker) return
     runtime.tracker.refreshSoon()
@@ -177,11 +183,7 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
           first.cancel()
           if (value !== state.value) context.change('value', value, details)
         },
-        onPinSettled() {
-          // A router that takes the click over leaves the section without the focus.
-          runtime.releaseFocus?.()
-          runtime.releaseFocus = undefined
-        },
+        onPinSettled: releaseFocus,
       })
       const followHash = (reason: 'initial' | 'hash-change', event?: Event) => {
         const id = getTableOfContentsValue(win.location.hash)
@@ -235,21 +237,22 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
       const id = getLinkValue(element)
       const target = id === null ? null : findSection(element, id)
       if (id === null || !target) return
+      releaseFocus()
+      // The browser finds no fragment inside a shadow root, so nothing may scroll there.
+      const isReachable = target.getRootNode() === ownerDocument(target)
+      tracker.pin(id, { reason: REASONS.linkPress, event, trigger: element }, isReachable)
+      // Pinning can settle an earlier jump or unmount the root.
       if (
+        runtime.tracker === tracker &&
         options.focusTarget &&
-        !target.hasAttribute('tabindex') &&
         (target.checkVisibility?.() !== false || target.closest('details:not([open])')) &&
         !isFocusable(target)
       ) {
-        runtime.releaseFocus?.()
         const remove = addTemporaryTabIndex(target as HTMLElement)
         runtime.releaseFocus = () => {
           if (!isFocused(target)) remove()
         }
       }
-      // The browser finds no fragment inside a shadow root, so nothing may scroll there.
-      const isReachable = target.getRootNode() === ownerDocument(target)
-      tracker.pin(id, { reason: REASONS.linkPress, event, trigger: element }, isReachable)
     },
   }
 }

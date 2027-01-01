@@ -456,6 +456,34 @@ describe('<SearchField.Input />', () => {
   })
 
   describe('IME composition', () => {
+    it.each([
+      { name: 'read-only', lock: { readOnly: true } },
+      { name: 'disabled', lock: { disabled: true } },
+    ])('discards the pending draft when the field becomes $name', async ({ lock }) => {
+      const onValueChange = vi.fn()
+      const rootProps = { defaultValue: 'cats', onValueChange }
+      const { setProps } = await render(<Search rootProps={rootProps} />)
+      await focus(input())
+      await compose('catsに')
+      expect(input().value).toBe('catsに')
+
+      await setProps({ rootProps: { ...rootProps, ...lock } })
+      expect(input().value).toBe('cats')
+      await fireEvent.compositionEnd(input(), { data: 'に' })
+      await fireEvent.input(input(), {
+        target: { value: 'catsに' },
+        inputType: 'insertCompositionText',
+      })
+      expect(input().value).toBe('cats')
+      expect(onValueChange).not.toHaveBeenCalled()
+
+      await setProps({ rootProps })
+      await fireEvent.input(input(), { target: { value: 'cats!' }, inputType: 'insertText' })
+      expect(input().value).toBe('cats!')
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      expect(onValueChange.mock.calls[0][0]).toBe('cats!')
+    })
+
     it('discards the visible draft on Clear before compositionend', async () => {
       const onValueChange = vi.fn()
       await render(<Search rootProps={{ defaultValue: 'cats', onValueChange }} />)

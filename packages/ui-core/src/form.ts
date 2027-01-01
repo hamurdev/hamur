@@ -16,32 +16,53 @@ export function comesBeforeInSameTree(element: Node, reference: Node) {
   )
 }
 
-function focusInvalid(control: HTMLElement) {
-  control.focus()
-  const root = control.getRootNode?.() as Document | ShadowRoot | undefined
-  if (root?.activeElement !== control) return null
-  if (control.tagName === 'INPUT') {
-    const input = control as HTMLInputElement
-    input.select()
+function focusInvalid(controls: Set<HTMLElement>) {
+  // Keep the registration order between disconnected trees, and DOM order within each tree.
+  const trees = new Map<Node, HTMLElement[]>()
+  for (const control of controls) {
+    const root = control.getRootNode?.() ?? control
+    const list = trees.get(root)
+    if (list) list.push(control)
+    else trees.set(root, [control])
   }
-  return control
+  for (const [tree, list] of trees) {
+    const root = tree as Document | ShadowRoot
+    list.sort((a, b) => (comesBeforeInSameTree(a, b) ? -1 : 1))
+    for (const control of list) {
+      // A focus handler may redirect all the way back to the original submit button.
+      const doc = control.ownerDocument
+      const previous = doc?.activeElement
+      let entered = false
+      const mark = () => {
+        entered = true
+      }
+      root.addEventListener?.('focus', mark, true)
+      try {
+        control.focus()
+      } finally {
+        root.removeEventListener?.('focus', mark, true)
+      }
+      if (root.activeElement === control) {
+        if (control.tagName === 'INPUT') (control as HTMLInputElement).select()
+        return control
+      }
+      if (entered || doc?.activeElement !== previous) return null
+    }
+  }
+  return null
 }
 
 /** Focuses the first invalid control. Returns whether any field is invalid. */
 export function focusFirstInvalid(form: FormRegistry) {
   let hasInvalid = false
-  let firstControl: HTMLElement | null = null
+  const controls = new Set<HTMLElement>()
   for (const field of form.fields.values()) {
-    if (field.validityData.state.valid !== false) {
-      continue
-    }
+    if (field.validityData.state.valid !== false) continue
     hasInvalid = true
     const control = field.controlRef.current
-    if (control && (!firstControl || comesBeforeInSameTree(control, firstControl))) {
-      firstControl = control
-    }
+    if (control) controls.add(control)
   }
-  if (firstControl) focusInvalid(firstControl)
+  focusInvalid(controls)
   return hasInvalid
 }
 
@@ -67,13 +88,7 @@ export function focusFirstInvalidWithin(
   container: Node,
   extra: readonly HTMLElement[] = [],
 ) {
-  let first: HTMLElement | null = null
-  for (const control of [...getInvalidFieldsWithin(form, container), ...extra]) {
-    if (!first || comesBeforeInSameTree(control, first)) {
-      first = control
-    }
-  }
-  return first && focusInvalid(first)
+  return focusInvalid(new Set([...getInvalidFieldsWithin(form, container), ...extra]))
 }
 
 export function validateFormFields(form: FormRegistry, fieldName?: string) {

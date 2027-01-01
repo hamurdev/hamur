@@ -65,6 +65,17 @@ describe('focusWithTabIndex', () => {
     expect(element.getAttribute('tabindex')).toBe('-1')
   })
 
+  it.each([true, false])('respects redirected native focus (back to the start: %s)', (back) => {
+    const button = add('<button></button><input>')
+    const input = document.querySelector('input')!
+    if (back) input.focus()
+    expect(document.activeElement === input).toBe(back)
+    button.addEventListener('focus', () => input.focus(), { once: true })
+    expect(focusWithTabIndex(button)).toBe(false)
+    expect(document.activeElement).toBe(input)
+    expect(button.hasAttribute('tabindex')).toBe(false)
+  })
+
   it('leaves an element that takes focus as it is', () => {
     const element = add('<div tabindex="0"></div>')
     expect(focusWithTabIndex(element)).toBe(true)

@@ -142,7 +142,16 @@ export class SearchFieldController {
   update() {
     if (this.#connected) {
       this.#formReset.sync(this.#input)
+      if (this.isComposing()) this.#restoreIfLocked()
     }
+  }
+
+  // A field may become disabled or read-only while the IME is still sending events.
+  #restoreIfLocked(params = this.#getParams()) {
+    if (!params.disabled && !params.readOnly) return false
+    this.#endComposition(true)
+    this.#writeValueBack()
+    return true
   }
 
   #bind() {
@@ -184,6 +193,7 @@ export class SearchFieldController {
    */
   handleInputChange(value: string, event?: Event | undefined) {
     const params = this.#getParams()
+    if (this.#restoreIfLocked(params)) return
     if (this.isComposing()) {
       params.setComposingValue(value)
       return
@@ -197,10 +207,12 @@ export class SearchFieldController {
       }
       this.#endComposition()
     }
-    if (value === params.value) {
-      return
+    if (
+      value !== params.value &&
+      !this.request(value, createSearchFieldChangeDetails(REASONS.none, event))
+    ) {
+      this.#writeValueBack()
     }
-    this.request(value, createSearchFieldChangeDetails(REASONS.none, event))
   }
 
   /**
@@ -265,7 +277,7 @@ export class SearchFieldController {
 
   #handleCompositionStart = () => {
     const input = this.#input
-    if (platform.os.android || !input) {
+    if (platform.os.android || !input || this.#restoreIfLocked()) {
       return
     }
     this.#discarded = false
@@ -276,7 +288,7 @@ export class SearchFieldController {
 
   #handleCompositionEnd = (event: CompositionEvent) => {
     const input = this.#input
-    if (!this.isComposing() || !input) {
+    if (!this.isComposing() || !input || this.#restoreIfLocked()) {
       return
     }
     // WebKit fires `compositionend` before the `keydown` that ended it.
@@ -284,14 +296,8 @@ export class SearchFieldController {
     this.#compositionTimeout.start(platform.engine.webkit ? 5 : 0, NOOP)
     // Read before the composing value clears: a renderer may write the shown value at once.
     const next = input.value
-    const params = this.#getParams()
     this.#endComposition()
-    if (next === params.value) {
-      return
-    }
-    if (!this.request(next, createSearchFieldChangeDetails(REASONS.none, event))) {
-      input.value = params.value
-    }
+    this.handleInputChange(next, event)
   }
 
   #handleClearPress = (event: Event) => {

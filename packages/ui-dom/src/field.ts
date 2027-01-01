@@ -280,10 +280,11 @@ function createFieldRuntime(context: Context<typeof fieldOptions, FieldStateInit
     )
   }
   const setValidityData = (update: Update<FieldValidityData>) => set('validityData', update)
-  const validator = new FieldValidation(() => {
+  const validator: FieldValidation = new FieldValidation(() => {
     const o = options()
     const form = formOf(o)
     return {
+      getInput: registry.getInput,
       formElement: form.elementRef.current,
       form: form.formRef.current,
       // A Save Bar can move the initial value while an async `validate` runs.

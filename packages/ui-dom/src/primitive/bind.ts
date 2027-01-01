@@ -2,6 +2,7 @@ import { dispatchClickWithModifiers } from '@hamur/ui-core/events'
 import { makeEventPreventable } from '@hamur/ui-core/props'
 import { realm } from '@hamur/ui-core/primitive/env'
 import type { AnyInstance, BoundPart, PartHandle, SlotRecord } from '@hamur/ui-core'
+import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { afterCurrentAnimations, onFrame } from '../popups/animations'
 
 type Props = Record<string, unknown>
@@ -134,7 +135,7 @@ export function bindPart(
   slot: string,
   element: Element,
   props: Props = {},
-  { presence = true, listen, outer = false }: BindOptions = {},
+  { presence = true, listen = addEventListener, outer = false }: BindOptions = {},
 ): Unbind {
   const handle = instance.part(slot as never, props)
   const release = handle.retain()
@@ -151,12 +152,9 @@ export function bindPart(
     get api() {
       return instance.api
     },
-    get state() {
-      return instance.state
-    },
-    get options() {
-      return instance.options
-    },
+    // These are live views for the lifetime of the instance.
+    state: instance.state,
+    options: instance.options,
     get props() {
       return current
     },
@@ -174,15 +172,14 @@ export function bindPart(
     makeEventPreventable(event)
     const held = press.length > 0 && DISABLED_PRESS_TYPES.has(event.type) && disabled()
     // The user's handler for the event type among the props (`onKeyDown` for `keydown`).
-    let deferred = false
     for (const key in held ? {} : current) {
       const value = current[key]
       if (typeof value === 'function' && key.toLowerCase() === `on${event.type}`) {
-        deferred = value(event) === DEFER_PART
+        if (value(event) === DEFER_PART) return
         break
       }
     }
-    if (!deferred && !prevented(event)) {
+    if (!prevented(event)) {
       run(event)
       // The part's own skip of its later handlers must not reach the component it renders in.
       if (outer) (event as { baseUIHandlerPrevented?: boolean }).baseUIHandlerPrevented = false
@@ -224,11 +221,6 @@ export function bindPart(
     })
   }
 
-  const add = (type: string, fn: (event: Event) => void, capture: boolean) => {
-    if (listen) return listen(element, type, fn, capture)
-    element.addEventListener(type, fn, capture)
-    return () => element.removeEventListener(type, fn, capture)
-  }
   const own = (event: Event) => {
     if (event.target === element) listener(event)
   }
@@ -236,7 +228,9 @@ export function bindPart(
     if (event.target !== element) listener(event)
   }
   const removers = slotEventTypes(record).flatMap((type) =>
-    outer ? [add(type, own, true), add(type, descendants, false)] : add(type, listener, false),
+    outer
+      ? [listen(element, type, own, true), listen(element, type, descendants, false)]
+      : listen(element, type, listener, false),
   )
 
   const writeLive = () => {
@@ -273,11 +267,12 @@ export function bindPart(
   unbind.update = (next) => {
     const changed = current !== next
     current = next
-    if (changed && watchers && instance.awake) {
+    if (!instance.awake) return
+    if (changed && watchers) {
       const snapshot = [...watchers]
       for (const fn of snapshot) fn()
     }
-    if (instance.awake) writeLive()
+    writeLive()
   }
   const cancelWake = instance.whenAwake(() => {
     writeLive()

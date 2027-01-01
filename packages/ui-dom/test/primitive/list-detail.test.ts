@@ -509,6 +509,15 @@ describe('listDetailPrimitive', () => {
       expect(document.activeElement).toBe(list)
     })
 
+    it('keeps focus where an initial focus target redirected it', async () => {
+      const rendered = render(true, { options: { initialFocus: () => rendered.input } })
+      const { item, input, detail } = rendered
+      const next = detail.appendChild(document.createElement('input'))
+      input.addEventListener('focus', () => next.focus())
+      await press(item('a'))
+      expect(document.activeElement).toBe(next)
+    })
+
     it('uses `initialFocus` and `finalFocus`', async () => {
       const target = addInput()
       const rendered = render(true, {

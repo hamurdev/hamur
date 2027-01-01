@@ -212,6 +212,38 @@ describe('tableOfContentsPrimitive', () => {
     expect(heading.hasAttribute('tabindex')).toBe(false)
   })
 
+  it('preserves a new application tabindex after blur and before settling', () => {
+    const { items } = setup()
+    frame()
+    const heading = layout.headings.two
+    press(items[1].link)
+    heading.focus()
+    heading.blur()
+    expect(heading.hasAttribute('tabindex')).toBe(false)
+    heading.tabIndex = -1
+    vi.advanceTimersByTime(QUIET)
+    expect(heading.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it.each(['wheel', 'unmount'])(
+    'cleans up a pending target inside closed details on %s',
+    (reason) => {
+      const { items } = setup()
+      frame()
+      const heading = layout.headings.two
+      const details = layout.scroller.appendChild(document.createElement('details'))
+      details.append(heading)
+      heading.checkVisibility = () => false
+      // Settling a previous press must not release the new target.
+      if (reason === 'wheel') press(items[2].link)
+      press(items[1].link)
+      expect(heading.getAttribute('tabindex')).toBe('-1')
+      if (reason === 'wheel') layout.scroller.dispatchEvent(new Event('wheel', { bubbles: true }))
+      else unmounts[0]()
+      expect(heading.hasAttribute('tabindex')).toBe(false)
+    },
+  )
+
   it('leaves no temporary tabindex on a hidden target when the reader takes over', () => {
     const { items } = setup()
     frame()

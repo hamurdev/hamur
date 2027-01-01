@@ -252,24 +252,9 @@ export function createMutedFieldContext(real: FieldContext): FieldContext {
 }
 
 /** Registers the control with the Field while it is `enabled`; reads happen in the compute. */
-function sameRegistration(
-  a: FieldControlRegistration | undefined,
-  b: FieldControlRegistration | undefined,
-) {
-  if (!a || !b) {
-    return a === b
-  }
-  return (
-    a.controlRef === b.controlRef &&
-    a.getValue === b.getValue &&
-    a.id === b.id &&
-    a.name === b.name &&
-    Object.is(a.value, b.value)
-  )
-}
-
 export function useRegisterFieldControl(options: {
   controlRef: FieldControlRegistration['controlRef']
+  getInput?: FieldControlRegistration['getInput']
   id: () => string | undefined
   value: () => unknown
   getValue?: () => unknown
@@ -278,14 +263,16 @@ export function useRegisterFieldControl(options: {
 }) {
   const field = useFieldContext()
   const source = Symbol('field-control')
+  const { controlRef, getValue, getInput } = options
   let last: FieldControlRegistration | undefined | null = null
 
   createEffect(
     () =>
       options.enabled()
         ? {
-            controlRef: options.controlRef,
-            getValue: options.getValue,
+            controlRef,
+            getInput,
+            getValue,
             id: options.id(),
             name: options.name?.(),
             value: options.value(),
@@ -296,7 +283,14 @@ export function useRegisterFieldControl(options: {
       // register again. Two controls in one Field (a Field-aware input in `Combobox.Input`'s
       // `render`) would otherwise take the registration from each other on every run, and each
       // switch changes the field state both read.
-      if (last !== null && sameRegistration(last, registration)) {
+      if (
+        last === registration ||
+        (last &&
+          registration &&
+          last.id === registration.id &&
+          last.name === registration.name &&
+          Object.is(last.value, registration.value))
+      ) {
         return
       }
       last = registration

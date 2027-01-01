@@ -279,8 +279,7 @@ const UNSET = {}
 export class FieldControlLink {
   /** The id of the `<label>` found in the last commit. */
   private fallback: string | undefined
-  private params: FieldControlParams | undefined
-  private last: FieldControlParams | undefined
+  #params: FieldControlParams | undefined
   private value: unknown = UNSET
   private track: ((focused: boolean) => void) | undefined
   #hadExplicitId = false
@@ -293,7 +292,7 @@ export class FieldControlLink {
   #registered: [unknown[], (() => void) | void] | undefined
 
   constructor(private readonly instance: AnyInstance) {
-    this.native = new NativeControl(instance, () => this.params)
+    this.native = new NativeControl(instance, () => this.#params)
     this.controlRef = {
       get current() {
         return (instance.state as ControlState).controlElement ?? null
@@ -306,9 +305,7 @@ export class FieldControlLink {
       .fieldControl as FieldControlCapability
   }
 
-  private get input() {
-    return (this.instance.state as ControlState).inputElement
-  }
+  readonly #getInput = () => (this.instance.state as ControlState).inputElement
 
   /** What the render derives from its input. */
   prepare(input: FieldControlInput): FieldControlParams {
@@ -350,10 +347,9 @@ export class FieldControlLink {
   }
 
   sync(next: FieldControlParams) {
-    const last = this.last
+    const last = this.#params
     if (!last) this.instance.own(() => this.dispose())
-    this.params = next
-    this.last = next
+    this.#params = next
     const changed = (...keys: (keyof FieldControlParams)[]) =>
       !last || keys.some((key) => !Object.is(last[key], next[key]))
     const { field, labelable } = next
@@ -389,11 +385,18 @@ export class FieldControlLink {
         source,
         next.isDisabled || next.grouped
           ? undefined
-          : { controlRef, id, name: next.name, value: next.value, getValue },
+          : {
+              controlRef,
+              id,
+              name: next.name,
+              value: next.value,
+              getValue,
+              getInput: this.#getInput,
+            },
       )
     }
     // A native control's filled state is its element's value while uncontrolled.
-    const shown = native ? (next.value ?? this.input?.value) : next.value
+    const shown = native ? (next.value ?? this.#getInput()?.value) : next.value
     const { filled } = this.capability
     // A grouped control's filled and dirty state and change validation are its group's.
     if (
@@ -426,10 +429,10 @@ export class FieldControlLink {
 
   /** The control's `focus`: the field is focused while the control owns it. */
   focused(focused: boolean) {
-    const field = this.params?.field
+    const field = this.#params?.field
     if (!field || this.capability.focusParts) return
     this.track ??= createFieldFocusTracker(
-      () => this.params?.isDisabled,
+      () => this.#params?.isDisabled,
       field.focusOwnerRef,
       field.setFocused,
     )
@@ -438,13 +441,13 @@ export class FieldControlLink {
 
   /** The control's `blur`: touched, unfocused, and validated in the `onBlur` mode. */
   blurred() {
-    const { params } = this
+    const params = this.#params
     const { groupBlur } = this.capability
     if (params?.grouped && groupBlur) {
       if (!groupBlur(this.instance.state)) this.focused(false)
       return
     }
-    if (!params || !this.input || params.isDisabled || this.capability.focusParts) return
+    if (!params || !this.#getInput() || params.isDisabled || this.capability.focusParts) return
     params.field.setTouched(true)
     this.focused(false)
     if (params.field.validationMode !== 'onBlur') return
@@ -472,12 +475,12 @@ export class FieldControlLink {
     const { field } = next
     if (was?.setFilled !== field.setFilled && next.value) field.setFilled(true)
     const ref = field.validation.inputRef
-    if (ref && this.input && ref.current === this.input) ref.current = null
+    if (ref?.current && ref.current === this.#getInput()) ref.current = null
   }
 
   #registerInput(field: FieldLike) {
     const registration = this.capability.registration?.(this.instance.state, this.instance.options)
-    const input = this.input
+    const input = this.#getInput()
     const register = field.validation.registerInput
     const key = [input, registration?.value, register, registration !== undefined]
     if (this.#registered?.[0].every((part, index) => Object.is(part, key[index]))) return
@@ -494,8 +497,8 @@ export class FieldControlLink {
   }
 
   dispose() {
-    const params = this.params
-    if (!params || !this.last) return
+    const params = this.#params
+    if (!params) return
     this.focused(false)
     this.#registered?.[1]?.()
     this.#registered = undefined
@@ -505,7 +508,8 @@ export class FieldControlLink {
       this.#released[reference]?.[1]()
       this.#released[reference] = undefined
     }
-    this.last = undefined
+    this.track = undefined
+    this.#params = undefined
   }
 
   #syncControlId({ labelable, controlId, defaultControlId, owns }: FieldControlParams) {
@@ -529,7 +533,7 @@ export class FieldControlLink {
   }
 
   #unregisterControlId() {
-    const register = this.params?.labelable.registerControlId
+    const register = this.#params?.labelable.registerControlId
     if (this.#controlIdRegistered && register) {
       this.#controlIdRegistered = false
       register(this.#controlSource, undefined)

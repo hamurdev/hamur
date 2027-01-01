@@ -241,14 +241,14 @@ class ActionKey implements ControlledKey {
   runner: ActionRunner<unknown> | undefined
   confirmed: unknown
   known = false
-  readonly set: ControlledKey['set']
+  readonly write: ControlledKey['write']
 
   constructor(
     readonly init: ControlledInit,
     readonly base: ControlledKey,
     readonly suffix: 'ChangeAction' | 'CommittedAction',
   ) {
-    this.set = base.set
+    this.write = base.write
     init.core.stores.pending = new ActionStore(this, 'pending')
     init.core.stores.actionError = new ActionStore(this, 'error')
   }
@@ -275,7 +275,7 @@ class ActionKey implements ControlledKey {
     }
     const details = prepareChange(value, change, source, callback)
     if (!details) return undefined
-    if (change.automatic || !this.request(value, details, change.hold)) this.base.set(value)
+    if (change.automatic || !this.request(value, details, change.hold)) this.base.write(value)
     return details
   }
 
@@ -305,8 +305,8 @@ class ActionKey implements ControlledKey {
         },
         batch: init.reactivity.batch,
         order: 'queue',
-        commit: committed ? (confirmed) => this.remember(confirmed) : this.base.set,
-        rollback: committed ? () => this.base.set(this.confirmed) : undefined,
+        commit: committed ? (confirmed) => this.remember(confirmed) : this.base.write,
+        rollback: committed ? () => this.base.write(this.confirmed) : undefined,
         action: option as () => ChangeAction<unknown> | undefined,
         onError: () =>
           init.core.optionFields.onActionError?.value as ((error: unknown) => void) | undefined,

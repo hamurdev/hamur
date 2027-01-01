@@ -315,7 +315,7 @@ class Tracker implements ActiveSectionTracker<string> {
   }
 
   #endPin(next: ActiveSectionPin | null) {
-    const isMoving = this.#pinned && !this.#pinned.settled
+    const isMoving = this.#awaited || (this.#pinned && !this.#pinned.settled)
     this.#pinned = next
     this.#awaited = undefined
     for (const stop of this.#inputStops.splice(0)) stop()
@@ -396,7 +396,7 @@ class Tracker implements ActiveSectionTracker<string> {
     const observed = this.#observed
     const scroller = this.#scroller
     if (!resizes) return
-    const next = new Set<Element>([scroller!, container, ...Array.from(container.children)])
+    const next = new Set<Element>([scroller!, container, ...container.children])
     for (const element of observed) if (!next.has(element)) resizes.unobserve(element)
     for (const element of next) if (!observed.has(element)) resizes.observe(element)
     this.#observed = next
@@ -408,7 +408,7 @@ class Tracker implements ActiveSectionTracker<string> {
     this.#resizes?.disconnect()
     this.#settled = undefined
     this.#resizes = undefined
-    this.#observed = new Set()
+    this.#observed.clear()
     this.#scroller = undefined
   }
 }

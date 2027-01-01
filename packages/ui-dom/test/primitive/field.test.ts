@@ -253,6 +253,35 @@ describe('fieldPrimitive, fieldsetPrimitive and formPrimitive', () => {
     expect(onFormSubmit).not.toHaveBeenCalled()
   })
 
+  it('drops validation of a removed owner and restores only a still-mounted control', async () => {
+    const form = create(s.formPrimitive, {})
+    const api = form.api as import('@hamur/ui-core/form').FormApi
+    const context = api.context(form.state, form.options)
+    let resolve!: (error: string) => void
+    const validation = new Promise<string>((done) => {
+      resolve = done
+    })
+    const instance = create(s.fieldPrimitive, { form: context, validate: () => validation })
+    const root = field(instance)
+    const { registerFieldControl } = root.context(instance.state, instance.options)
+    const older = Symbol()
+    const newer = Symbol()
+    const controlRef = { current: document.createElement('input') }
+    register(instance, 'first', 'kept')
+    registerFieldControl(older, { id: 'a', name: 'older', value: 'old', controlRef })
+    registerFieldControl(newer, { id: 'b', name: 'newer', value: 'new', controlRef })
+    const fields = context.formRef.current.fields
+    const pending = root.validateAsync()
+    registerFieldControl(older, undefined)
+    expect(fields.get('b')?.getValue()).toBe('new')
+    registerFieldControl(newer, undefined)
+    resolve('Stale')
+    await pending
+    expect([...fields.keys()]).toEqual(['control'])
+    expect(fields.get('control')?.getValue()).toBe('kept')
+    expect(fields.get('control')?.validityData.error).toBe('')
+  })
+
   it('runs `onSubmit`, then hands the values to `onFormSubmit` and prevents the submit', () => {
     const onFormSubmit = vi.fn()
     const form = create(s.formPrimitive, { onFormSubmit })
