@@ -1,7 +1,7 @@
 import { GroupedBar, Line, XYContainer } from '@unovis/ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { registry } from '../../registry.ts'
-import { buildRegistry, stripHeader } from '../../scripts/build-registry.ts'
+import { stripHeader } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import * as styles from '../../styles/chart.ts'
 import { cn } from '../../styles/utils.ts'
 import { flushSync, type Component } from 'svelte'
@@ -338,7 +338,7 @@ describe('ChartTooltip', () => {
 })
 
 describe('the emitted Svelte chart item', () => {
-  const item = buildRegistry({ entries: registry }).items.svelte!.chart
+  const item = registryItems('svelte').chart
   const file = (name: string) =>
     stripHeader(item.files!.find((entry) => entry.target === `@ui/chart/${name}`)!.content)
 

@@ -11,8 +11,7 @@ import {
   useCarousel,
   type CarouselApi,
 } from '../../solid/carousel.tsx'
-import { registry } from '../../registry.ts'
-import { buildRegistry } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { buttonVariants } from '../../styles/button.ts'
 import * as styles from '../../styles/carousel.ts'
 import { cn } from '../../styles/utils.ts'
@@ -252,7 +251,7 @@ describe('CarouselAutoplayControl', () => {
 })
 
 describe('the emitted carousel item', () => {
-  const item = buildRegistry({ entries: registry }).items.solid!.carousel
+  const item = registryItems('solid').carousel
 
   it('depends on the headless package and the button item, with no Embla', () => {
     expect(item.dependencies).toEqual(['@hamur/ui-solid'])

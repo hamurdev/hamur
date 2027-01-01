@@ -12,8 +12,7 @@ import {
 } from '../../solid/chart.tsx'
 import * as styles from '../../styles/chart.ts'
 import { cn } from '../../styles/utils.ts'
-import { registry } from '../../registry.ts'
-import { buildRegistry } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { slot } from './parts.tsx'
 import { cleanup, interact, render, settle } from './render.tsx'
 
@@ -357,7 +356,7 @@ describe('Unovis marks', () => {
 })
 
 describe('the emitted chart item', () => {
-  const item = buildRegistry({ entries: registry }).items.solid!.chart
+  const item = registryItems('solid').chart
 
   it('pins Unovis and imports Base UI’s Toolbar and Tooltip', () => {
     expect(item.dependencies).toEqual(['@hamur/ui-core', '@hamur/ui-solid', '@unovis/ts@1.7.1'])

@@ -2,8 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { registry } from '../../registry.ts'
-import { buildRegistry, ROOT } from '../../scripts/build-registry.ts'
+import { ROOT } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { findState } from '../../scripts/markup-check.ts'
 
 // The emitted `chart` item (BN-327) with a bar and a line chart as the app's own file; names.test.ts
@@ -89,7 +89,7 @@ function placed(target: string) {
 
 /** Writes `chart` and `utils` and the example; returns the written item paths, app-relative. */
 function writeChartApp() {
-  const items = buildRegistry({ entries: registry }).items.react!
+  const items = registryItems('react')
   rmSync(DIR, { recursive: true, force: true })
   const written: string[] = []
   for (const name of ['utils', 'chart']) {
@@ -131,7 +131,7 @@ function typeErrors() {
 }
 
 describe('the chart registry item', () => {
-  const item = buildRegistry({ entries: registry }).items.react!.chart
+  const item = registryItems('react').chart
 
   it('names Unovis at the versions it was built on, and no Recharts', () => {
     expect(item.dependencies).toEqual([
