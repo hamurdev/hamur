@@ -158,7 +158,13 @@ export function normalizeNumberText(
     }
   }
 
-  const { exponentSeparator } = getNumberLocaleDetails(computedLocale, options)
+  // Only unit and currency labels need the plural samples. The same parts also give us
+  // the exponent separator, without a second formatter pass for locale details.
+  const parts =
+    options?.style === 'unit' || options?.style === 'currency'
+      ? getAllFormatParts(computedLocale, options)
+      : getFormatParts(computedLocale, options)
+  const exponentSeparator = parts.find((part) => part.type === 'exponentSeparator')?.value
   const localeDigits = getLocaleDigits(computedLocale, options)
 
   // Normalize unicode minus/plus to ASCII, handle leading/trailing signs
@@ -179,7 +185,7 @@ export function normalizeNumberText(
 
   // Remove the formatter's own labels while they still match exactly, so a `.` inside a label
   // (`st. C`) can't be read as a separator.
-  getAllFormatParts(computedLocale, options)
+  parts
     .filter((part) => part.type === 'currency' || part.type === 'unit')
     .map((part) => part.value.replace(FORMAT_CONTROL_GLOBAL_RE, ''))
     // Longest first, so a short label (`g`) can't cut into a longer one (`grame` in ak)
