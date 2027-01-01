@@ -37,11 +37,14 @@ const elementsOf = (form: HTMLFormElement) =>
 
 /** The inputs the components of a form write: hidden ones and those of their parts. */
 function getOwnInputs(form: HTMLFormElement) {
-  const controls = getFormControls(form)
+  // A NumberField's visible input can sit in this form while its submitted input belongs elsewhere.
+  const foreign = new Set<Element>()
+  const controls = getFormControls(form, foreign)
   const slots = Array.from(controls.keys(), ({ primitive }) => `${primitive.name}-`)
   const names = new Set(controls.values())
   return new Set(
     elementsOf(form).filter((element) => {
+      if (foreign.has(element)) return true
       const slot = element.getAttribute('data-slot') ?? ''
       if (slots.some((name) => slot.startsWith(name))) return true
       if (element.type === 'hidden' && slot) return true
@@ -79,14 +82,9 @@ function read(element: NativeElement): NativeValue {
   return isCheckable(element) ? element.checked : element.value
 }
 
-function isSame(a: NativeValue, b: NativeValue) {
-  if (typeof a !== 'object' || typeof b !== 'object') return a === b
-  return a.length === b.length && a.every((item, index) => item === b[index])
-}
-
 /** `false` when a select no longer has the option: none is selected then, not another one. */
 function write(element: NativeElement, value: NativeValue) {
-  if (isSame(read(element), value)) return true
+  if (isSameValue(read(element), value)) return true
   if (isSelect(element)) {
     const keys = value as readonly string[]
     const options = optionsOf(element)
@@ -145,8 +143,8 @@ function submitted(element: NativeElement, value: NativeValue): string[] {
  * then follows its default. A clone has the same value and still follows, so it is the one tried.
  */
 function isAsReset(input: HTMLInputElement | HTMLTextAreaElement) {
-  const copy = input.cloneNode() as HTMLInputElement
-  if (copy.type === 'checkbox' || copy.type === 'radio') {
+  const copy = input.cloneNode() as HTMLInputElement | HTMLTextAreaElement
+  if (isCheckable(copy)) {
     copy.defaultChecked = !copy.checked
     return copy.checked === copy.defaultChecked
   }
@@ -156,7 +154,7 @@ function isAsReset(input: HTMLInputElement | HTMLTextAreaElement) {
 }
 
 function isUntouched(element: NativeElement, form: HTMLFormElement) {
-  if (isSelect(element)) return isSame(read(element), readInitial(element, true))
+  if (isSelect(element)) return isSameValue(read(element), readInitial(element, true))
   if (element.type !== 'radio') return isAsReset(element)
   // Another radio that was checked since has unchecked this one.
   return elementsOf(form).every(
@@ -203,14 +201,12 @@ export class FormBaseline {
     hydrating: boolean,
   ) {
     const values = new Map(this.read())
-    const initials = new Map<NativeElement, NativeValue>()
     const changed = new Set<string>()
     for (const { element, isFile } of getNatives(form)) {
       if (isFile) continue
       const initial = readInitial(element, hydrating)
-      initials.set(element, initial)
       this.natives.set(element, initial)
-      if (element.name && !isSame(initial, read(element))) changed.add(element.name)
+      if (element.name && !isSameValue(initial, read(element))) changed.add(element.name)
     }
     for (const [instance] of getComponents(form)) {
       this.components.set(instance, readControl(instance))
@@ -218,7 +214,7 @@ export class FormBaseline {
     for (const name of changed) {
       const initial = elementsOf(form).flatMap((element) =>
         element.name === name && !element.matches(':disabled')
-          ? submitted(element, initials.get(element) ?? read(element))
+          ? submitted(element, this.natives.get(element) ?? read(element))
           : [],
       )
       if (initial.length > 0) values.set(name, initial)

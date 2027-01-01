@@ -60,7 +60,7 @@ export function createControllableState<T>(
   host: ReactiveHost,
   options: ControllableStateOptions<T>,
 ): ControllableState<T> {
-  const { controlled, name, state = 'value' } = options
+  const { controlled } = options
   // The internal value is the initial default until `set()` writes to the cell.
   const cell = host.cell<T | typeof UNSET>(UNSET)
   let isControlled: boolean | undefined
@@ -111,6 +111,7 @@ export function createControllableState<T>(
   }
 
   const checkInDevelopment = (current: T | undefined, controlledMode: boolean) => {
+    const { name, state = 'value' } = options
     if (controlledMode !== (current !== undefined)) {
       warnAfterUpdate(
         controlledSwitchMessage(name, state, controlledMode),

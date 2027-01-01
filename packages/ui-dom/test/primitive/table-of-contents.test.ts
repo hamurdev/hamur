@@ -199,6 +199,53 @@ describe('tableOfContentsPrimitive', () => {
     expect(current()).toEqual(['#one'])
   })
 
+  it('lets a router focus the heading inside onValueChange', () => {
+    const heading = layout.headings.two
+    const { items } = setup(undefined, {
+      onValueChange(value: string, details: { event: Event }) {
+        if (value !== 'two') return
+        details.event.preventDefault()
+        heading.focus()
+      },
+    })
+    frame()
+    const { link } = items[1]
+    link.focus()
+    expect(document.activeElement).toBe(link)
+    expect(heading.hasAttribute('tabindex')).toBe(false)
+    expect(press(link)).toBe(false)
+    expect(document.activeElement).toBe(heading)
+    vi.advanceTimersByTime(QUIET)
+    expect(heading.getAttribute('tabindex')).toBe('-1')
+    heading.blur()
+    expect(heading.hasAttribute('tabindex')).toBe(false)
+  })
+
+  it.each([
+    { action: 'clears', url: '/', currentHash: '#one' },
+    { action: 'replaces', url: '/#three', currentHash: '#three' },
+  ])(
+    'releases temporary focus when a router $action the fragment inside onValueChange',
+    ({ url, currentHash }) => {
+      const heading = layout.headings.two
+      let during: string | null = null
+      const { items } = setup(undefined, {
+        onValueChange(value: string, details: { event: Event }) {
+          if (value !== 'two') return
+          during = heading.getAttribute('tabindex')
+          details.event.preventDefault()
+          history.replaceState(null, '', url)
+          window.dispatchEvent(new PopStateEvent('popstate'))
+        },
+      })
+      frame()
+      expect(press(items[1].link)).toBe(false)
+      expect(during).toBe('-1')
+      expect(heading.hasAttribute('tabindex')).toBe(false)
+      expect(current()).toEqual([currentHash])
+    },
+  )
+
   it('lets the section take focus until it loses it', () => {
     const { items } = setup()
     frame()
@@ -211,6 +258,38 @@ describe('tableOfContentsPrimitive', () => {
     heading.blur()
     expect(heading.hasAttribute('tabindex')).toBe(false)
   })
+
+  it('preserves a new application tabindex after blur and before settling', () => {
+    const { items } = setup()
+    frame()
+    const heading = layout.headings.two
+    press(items[1].link)
+    heading.focus()
+    heading.blur()
+    expect(heading.hasAttribute('tabindex')).toBe(false)
+    heading.tabIndex = -1
+    vi.advanceTimersByTime(QUIET)
+    expect(heading.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it.each(['wheel', 'unmount'])(
+    'cleans up a pending target inside closed details on %s',
+    (reason) => {
+      const { items } = setup()
+      frame()
+      const heading = layout.headings.two
+      const details = layout.scroller.appendChild(document.createElement('details'))
+      details.append(heading)
+      heading.checkVisibility = () => false
+      // Settling a previous press must not release the new target.
+      if (reason === 'wheel') press(items[2].link)
+      press(items[1].link)
+      expect(heading.getAttribute('tabindex')).toBe('-1')
+      if (reason === 'wheel') layout.scroller.dispatchEvent(new Event('wheel', { bubbles: true }))
+      else unmounts[0]()
+      expect(heading.hasAttribute('tabindex')).toBe(false)
+    },
+  )
 
   it('leaves no temporary tabindex on a hidden target when the reader takes over', () => {
     const { items } = setup()

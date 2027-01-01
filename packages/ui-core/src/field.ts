@@ -134,6 +134,7 @@ function getNativeErrors(element: HTMLInputElement | null): string[] {
 }
 
 export interface FieldValidationParams {
+  getInput?: (() => HTMLInputElement | null | undefined) | undefined
   formElement: HTMLFormElement | null
   form: FormRegistry
   setValidityData: (data: FieldValidityData) => void
@@ -275,7 +276,7 @@ export class FieldValidation {
     const resolveRepresentativeInput = () =>
       this.registeredInputs.size > 0
         ? findRepresentativeInput(this.registeredInputs, params.formElement)
-        : this.inputRef.current
+        : (params.getInput?.() ?? this.inputRef.current)
 
     let element = resolveRepresentativeInput()
 
@@ -411,6 +412,7 @@ export function getValidationProps(
 }
 
 export interface FieldControlRegistration {
+  getInput?: (() => HTMLInputElement | null | undefined) | undefined
   controlRef: Ref<any>
   id: string | undefined
   name?: string | undefined
@@ -435,6 +437,8 @@ export interface FieldRegistryParams {
 export class FieldRegistry {
   private activeSource: symbol | null = null
 
+  private readonly registrations = new Map<symbol, FieldControlRegistration>()
+
   private registration: FieldControlRegistration | null = null
 
   private initialValueCaptured = false
@@ -443,6 +447,9 @@ export class FieldRegistry {
   private fields: FormRegistry['fields'] | undefined
 
   constructor(private readonly getParams: () => FieldRegistryParams) {}
+
+  // The shared input ref may have been cleared by the control that just unmounted.
+  getInput = () => this.registration?.getInput?.()
 
   getValueForForm = () => {
     const { registration } = this
@@ -493,16 +500,23 @@ export class FieldRegistry {
   register = (source: symbol, registration: FieldControlRegistration | undefined) => {
     const params = this.getParams()
 
-    if (!registration) {
-      if (this.activeSource === source) {
+    // The most recently registered control owns the field while it remains eligible.
+    this.registrations.delete(source)
+    if (registration) {
+      this.registrations.set(source, registration)
+    } else {
+      if (this.activeSource !== source) return
+      const fallback = Array.from(this.registrations.entries()).at(-1)
+      if (!fallback) {
         this.activeSource = null
         params.change(undefined, true)
         this.delete()
         this.registration = null
         params.setRegisteredFieldName(undefined)
         params.registeredFieldIdRef.current = undefined
+        return
       }
-      return
+      ;[source, registration] = fallback
     }
 
     const previousId = this.registration?.id

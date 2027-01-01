@@ -224,8 +224,16 @@ function createListDetailRuntime(context: {
     return false
   }
 
-  const focusFirst = (targets: (HTMLElement | null)[]) =>
-    targets.find((element) => element && isReachable(element) && focusWithTabIndex(element)) ?? null
+  const focusFirst = (targets: (HTMLElement | null)[]) => {
+    const start = getActive()
+    for (const element of targets) {
+      if (!element || !isReachable(element)) continue
+      if (focusWithTabIndex(element)) return element
+      const redirected = getActive()
+      if (redirected && redirected !== start) return redirected
+    }
+    return null
+  }
 
   const reveal = (element: HTMLElement | null) =>
     element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })

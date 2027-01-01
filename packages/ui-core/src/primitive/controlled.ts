@@ -2,7 +2,7 @@ import { createControllableState } from '../controllable-state'
 import type { ControllableState, ReactiveCell } from '../controllable-state'
 import { createChangeEventDetails } from '../events'
 import type { ChangeDetails, ChangeSource, OptionDescriptor } from './options'
-import type { Reactivity, Tracker } from './reactive'
+import type { Reactivity } from './reactive'
 import type { Field, Kit, Store } from './store'
 import type { ChangeInit } from './types'
 
@@ -28,11 +28,7 @@ export interface ControlledInit {
   readonly destroyed: () => boolean
 }
 
-export interface ControlledKey {
-  /** The state key, as an evaluation reads it. */
-  view(tracker: Tracker | undefined): unknown
-  /** Writes the internal value (the `client` stage); nothing while controlled. */
-  set(value: unknown): void
+export interface ControlledKey extends Store {
   /** Runs `onXChange(value, details)`, then writes unless canceled; the details if written. */
   change(
     value: unknown,
@@ -67,8 +63,6 @@ export const prepareChange: ControlledKey['change'] = (value, change, source, ca
  */
 export function controlledKey(init: ControlledInit): ControlledKey {
   const {
-    name,
-    key,
     descriptor,
     prop,
     fallback,
@@ -83,28 +77,28 @@ export function controlledKey(init: ControlledInit): ControlledKey {
   const controllable = () =>
     (state ??= createControllableState(
       {
-        untrack: reactivity.untrack,
-        schedule: reactivity.schedule,
-        // An instance destroyed and kept again in the same task (StrictMode) is not disposed.
-        onCleanup(cleanup) {
-          if (process.env.NODE_ENV === 'production') return
-          const own = () =>
-            init.own(() => queueMicrotask(() => (init.destroyed() ? cleanup() : own())))
-          own()
-        },
+        ...reactivity,
+        ...(process.env.NODE_ENV !== 'production' && {
+          // A StrictMode remount in the same task keeps the instance alive.
+          onCleanup(cleanup: () => void) {
+            const own = () =>
+              init.own(() => queueMicrotask(() => (init.destroyed() ? cleanup() : own())))
+            own()
+          },
+        }),
         cell(initial) {
           return (internal = reactivity.cell(initial))
         },
       },
       {
-        controlled: () => read(prop, undefined),
-        default: () => orDefault(read(fallback, undefined)),
+        controlled: () => prop.value,
+        default: () => orDefault(fallback.value),
         // The component's name, as upstream's warnings spell it (`toggle-group`: `ToggleGroup`).
         name:
           process.env.NODE_ENV === 'production'
-            ? name
-            : name.replace(/(?:^|-)(\w)/g, (_, letter: string) => letter.toUpperCase()),
-        state: key,
+            ? init.name
+            : init.name.replace(/(?:^|-)(\w)/g, (_, letter: string) => letter.toUpperCase()),
+        ...(process.env.NODE_ENV !== 'production' && { state: init.key }),
       },
     ))
   const set = (value: unknown) => {
@@ -124,7 +118,7 @@ export function controlledKey(init: ControlledInit): ControlledKey {
       }
       return current.value
     },
-    set,
+    write: set,
     change(value, change, source, callback) {
       const details = prepareChange(value, change, source, callback)
       if (details) set(value)

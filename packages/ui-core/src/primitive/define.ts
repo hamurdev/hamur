@@ -44,11 +44,12 @@ export function linked<P extends Primitive>(): LinkedInit<P> {
   return { '~keyed': true, initial: undefined, '~store': linkedStore } as never
 }
 
-export const isKeyed = (value: unknown): value is KeyedInit<unknown> =>
-  typeof value === 'object' && value !== null && '~keyed' in value
+const hasMarker = (value: unknown, key: string) =>
+  typeof value === 'object' && value !== null && key in value
 
-export const isNames = (entry: unknown): entry is AttrNames =>
-  typeof entry === 'object' && entry !== null && '~names' in entry
+export const isKeyed = (value: unknown): value is KeyedInit<unknown> => hasMarker(value, '~keyed')
+
+export const isNames = (entry: unknown): entry is AttrNames => hasMarker(entry, '~names')
 
 /**
  * The escape of a static attribute map (rule 4): a record computed from state, written only for
@@ -86,8 +87,7 @@ export function ref<const Target extends string, St = any, Op = any, Pr = any>(
   } as AttrRef<Target, St>
 }
 
-export const isRef = (entry: unknown): entry is AttrRef =>
-  typeof entry === 'object' && entry !== null && '~ref' in entry
+export const isRef = (entry: unknown): entry is AttrRef => hasMarker(entry, '~ref')
 
 /** Declares a slot. Inside `slots`, the builder passed in is the same function, typed. */
 export const slot: SlotBuilder<any, any, any> = (def) => def
@@ -173,11 +173,15 @@ function mergeSlot(
       record[field][key] = entry
     }
   }
-  for (const key in def.props) {
-    if (process.env.NODE_ENV !== 'production' && key in record.props) {
-      devError(primitive, `the ${name} slot's prop "${key}" is declared twice.`)
+  if (def.props) {
+    if (process.env.NODE_ENV !== 'production') {
+      for (const key in def.props) {
+        if (key in record.props) {
+          devError(primitive, `the ${name} slot's prop "${key}" is declared twice.`)
+        }
+      }
     }
-    record.props = { ...record.props, [key]: def.props[key] }
+    record.props = { ...record.props, ...def.props }
   }
   for (const type in def.on) {
     ;(record.on[type] ??= []).push((def.on as Record<string, any>)[type])

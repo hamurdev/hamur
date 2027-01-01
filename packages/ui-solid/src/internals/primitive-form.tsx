@@ -51,7 +51,8 @@ export const capability =
     const labelable = useLabelableContext()
     const disabled = () => Boolean(field.disabled) || Boolean(options.disabled)
     const controlRef: { current: HTMLElement | null } = { current: null }
-    if (inside) {
+    // A sibling may clear the shared validation ref when it unmounts.
+    if (inside || fieldControl.focusParts) {
       Object.defineProperty(controlRef, 'current', {
         get: () => (instance.state as { controlElement?: HTMLElement }).controlElement ?? null,
         set() {},
@@ -73,9 +74,10 @@ export const capability =
     const value = useSelect(instance, fieldControl.value)
 
     useRegisterFieldControl({
-      controlRef: fieldControl.focusParts ? field.validation.inputRef : controlRef,
+      controlRef,
       id,
       value,
+      getInput: () => inputRef.current,
       getValue: native && (() => inputRef.current?.value),
       enabled: () => !disabled() && !grouped(),
       name: () => options.name,
@@ -142,10 +144,8 @@ export const capability =
     const setInput = (element: HTMLInputElement | null) => {
       inputRef.current = element
       if (owned) field.validation.inputRef.current = element
-      applyRefs(
-        untrack(() => options.inputRef),
-        element,
-      )
+      const ref = untrack(() => options.inputRef)
+      applyRefs(ref, element)
     }
     const events = native?.props(chain, options)
     const hiddenParts = () =>

@@ -165,6 +165,25 @@ describe('trackActiveSection', () => {
     expect(changes.at(-1)).toEqual(['three', 'link-press'])
   })
 
+  it.each(['dispose', 'redirect'])(
+    'respects %s during the first reading of a missing target',
+    (action) => {
+      layout = createSections(TOPS)
+      tracker = trackActiveSection(document.body, {
+        getTargets: () => Object.entries(layout.headings).map(([id, element]) => ({ id, element })),
+        onChange(id) {
+          changes.push([id])
+          if (id !== 'one') return
+          if (action === 'dispose') tracker!.dispose()
+          else press('two')
+        },
+      })
+      press('missing')
+      expect(changes[0]).toEqual(['one'])
+      expect(tracker.pendingId).toBe(action === 'dispose' ? undefined : 'two')
+    },
+  )
+
   it.each([{ held: true }, { held: false }])(
     'preserves the pin policy when a target mounts late (held: $held)',
     ({ held }) => {

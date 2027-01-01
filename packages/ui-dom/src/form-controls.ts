@@ -1,5 +1,6 @@
 import { realm, watchInstances } from '@hamur/ui-core/primitive/env'
 import type { AnyInstance, FieldValidityData } from '@hamur/ui-core'
+import { formOwner } from './form-reset'
 
 type Values = Record<string, unknown>
 type ChangeKey = (
@@ -87,6 +88,7 @@ export function getOwnerForm(element: Element | null | undefined): HTMLFormEleme
   while (current) {
     const { form } = current as { form?: unknown }
     if ((form as Node | null | undefined)?.nodeType === 1) return form as HTMLFormElement
+    if (form === null && current.hasAttribute('form')) return null
     // Vue gives a teleported part's comment node.
     const closest = current.closest?.('form')
     if (closest) return closest
@@ -97,9 +99,10 @@ export function getOwnerForm(element: Element | null | undefined): HTMLFormEleme
 
 function formOf(instance: AnyInstance, element: Element) {
   const { form } = instance.options as { form?: unknown }
-  const root = element.getRootNode() as Document | ShadowRoot
-  const named = typeof form === 'string' && form ? root.getElementById?.(form) : null
-  return inputOf(instance)?.form ?? (named as HTMLFormElement | null) ?? getOwnerForm(element)
+  const input = inputOf(instance)
+  if (input?.hasAttribute('form')) return input.form
+  if (typeof form === 'string') return formOwner(element, form)
+  return input?.form ?? getOwnerForm(element)
 }
 
 // A single picker's Control belongs to the field it renders, so the picker can have no bound part.
@@ -109,11 +112,14 @@ function controlOf(instance: AnyInstance) {
 }
 
 /** The components that are controls of `form`, each with the name it is submitted under. */
-export function getFormControls(form: HTMLFormElement) {
+export function getFormControls(form: HTMLFormElement, foreign?: Set<Element>) {
   const controls = new Map<AnyInstance, string | undefined>()
   const collect = (instance: AnyInstance, element: Element) => {
-    if (controls.has(instance) || !isComponent(instance) || formOf(instance, element) !== form)
+    if (controls.has(instance) || !isComponent(instance)) return
+    if (formOf(instance, element) !== form) {
+      if (foreign && (element as HTMLInputElement).form === form) foreign.add(element)
       return
+    }
     const { field } = instance.state as { field?: { name?: string } }
     controls.set(instance, field?.name ?? (instance.options as { name?: string }).name)
   }

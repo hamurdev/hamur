@@ -121,8 +121,9 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
     const targets = new Map<string, ActiveSectionTarget>()
     for (const link of links) {
       const id = getLinkValue(link)
-      const element = id === null || targets.has(id) ? null : findSection(link, id)
-      if (id !== null && element) targets.set(id, { id, element })
+      if (id === null || targets.has(id)) continue
+      const element = findSection(link, id)
+      if (element) targets.set(id, { id, element })
     }
     return [...targets.values()]
   }
@@ -139,6 +140,12 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
         seen.add(id)
       }
     })
+  }
+
+  // A router that takes the click over leaves the section without the focus.
+  const releaseFocus = () => {
+    runtime.releaseFocus?.()
+    runtime.releaseFocus = undefined
   }
 
   const refresh = () => {
@@ -159,7 +166,7 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
       const showCurrent = (value: string | null) => {
         const isUsed = isPointed || contains(root, activeElement(doc))
         if (value === null || isUsed || !isScrollableY(root)) return
-        const link = Array.from(links).find((each) => getLinkValue(each) === value)
+        const link = [...links].find((each) => getLinkValue(each) === value)
         if (!link) return
         const style = getComputedStyle(root)
         const size = root.clientHeight
@@ -171,17 +178,22 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
         else if (after > 0) root.scrollTop += Math.min(after, before)
       }
 
+      let revision = 0
       const spy = trackActiveSection(root, {
         getTargets,
         onChange(value, details) {
           first.cancel()
-          if (value !== state.value) context.change('value', value, details)
+          // A synchronous history change can report another section, even the original one.
+          const report = ++revision
+          if (value === state.value) return
+          context.change('value', value, {
+            ...details,
+            beforeWrite(change) {
+              if (report !== revision) change.cancel()
+            },
+          })
         },
-        onPinSettled() {
-          // A router that takes the click over leaves the section without the focus.
-          runtime.releaseFocus?.()
-          runtime.releaseFocus = undefined
-        },
+        onPinSettled: releaseFocus,
       })
       const followHash = (reason: 'initial' | 'hash-change', event?: Event) => {
         const id = getTableOfContentsValue(win.location.hash)
@@ -233,23 +245,32 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
       const { tracker } = runtime
       if (!tracker || event.defaultPrevented || opensElsewhere(element, event)) return
       const id = getLinkValue(element)
-      const target = id === null ? null : findSection(element, id)
-      if (id === null || !target) return
+      if (id === null) return
+      const target = findSection(element, id)
+      if (!target) return
+      releaseFocus()
+      // A router can focus the heading synchronously in onValueChange. Keep its cleanup
+      // local while pinning, since pin can settle the previous jump.
+      let pending: (() => void) | undefined
       if (
         options.focusTarget &&
-        !target.hasAttribute('tabindex') &&
         (target.checkVisibility?.() !== false || target.closest('details:not([open])')) &&
         !isFocusable(target)
       ) {
-        runtime.releaseFocus?.()
         const remove = addTemporaryTabIndex(target as HTMLElement)
-        runtime.releaseFocus = () => {
+        pending = () => {
           if (!isFocused(target)) remove()
         }
       }
       // The browser finds no fragment inside a shadow root, so nothing may scroll there.
       const isReachable = target.getRootNode() === ownerDocument(target)
-      tracker.pin(id, { reason: REASONS.linkPress, event, trigger: element }, isReachable)
+      try {
+        tracker.pin(id, { reason: REASONS.linkPress, event, trigger: element }, isReachable)
+      } finally {
+        // A release, redirect or unmount inside the handler ends this jump immediately.
+        if (tracker.pendingId === id && !runtime.releaseFocus) runtime.releaseFocus = pending
+        else pending?.()
+      }
     },
   }
 }

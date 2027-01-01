@@ -61,6 +61,8 @@ export interface ActiveSectionOptions<Reason extends string = ActiveSectionReaso
 }
 
 export interface ActiveSectionTracker<Reason extends string = ActiveSectionReason> {
+  /** The section whose jump is waiting for its target or for scrolling to settle. */
+  readonly pendingId: string | undefined
   /**
    * Holds the target of a jump as the current section until the next scroll after it. Without
    * `held`, only if the scroll ends where a jump to it does. One that is not in the page yet is
@@ -149,6 +151,10 @@ class Tracker implements ActiveSectionTracker<string> {
     this.#win = ownerWindow(owner) as Window & typeof globalThis
   }
 
+  get pendingId() {
+    return this.#awaited?.id ?? (this.#pinned?.settled ? undefined : this.#pinned?.id)
+  }
+
   pin(id: string, change: AnyChange, held = false) {
     // The `popstate` and the `hashchange` of a press come after it.
     if (!held) {
@@ -159,9 +165,10 @@ class Tracker implements ActiveSectionTracker<string> {
     const target = targets.find((each) => each.id === id)
     if (!target || !isVisible(target.element)) {
       this.#endPin(null)
-      this.#read(change)
+      // The first reading can redirect the jump or dispose the tracker.
       this.#awaited = { id, change, held }
-      this.#watchInput()
+      this.#read(change)
+      if (this.#awaited) this.#watchInput()
       return
     }
     this.#awaited = undefined
@@ -315,7 +322,7 @@ class Tracker implements ActiveSectionTracker<string> {
   }
 
   #endPin(next: ActiveSectionPin | null) {
-    const isMoving = this.#pinned && !this.#pinned.settled
+    const isMoving = this.pendingId !== undefined
     this.#pinned = next
     this.#awaited = undefined
     for (const stop of this.#inputStops.splice(0)) stop()
@@ -396,7 +403,7 @@ class Tracker implements ActiveSectionTracker<string> {
     const observed = this.#observed
     const scroller = this.#scroller
     if (!resizes) return
-    const next = new Set<Element>([scroller!, container, ...Array.from(container.children)])
+    const next = new Set<Element>([scroller!, container, ...container.children])
     for (const element of observed) if (!next.has(element)) resizes.unobserve(element)
     for (const element of next) if (!observed.has(element)) resizes.observe(element)
     this.#observed = next
@@ -408,7 +415,7 @@ class Tracker implements ActiveSectionTracker<string> {
     this.#resizes?.disconnect()
     this.#settled = undefined
     this.#resizes = undefined
-    this.#observed = new Set()
+    this.#observed.clear()
     this.#scroller = undefined
   }
 }

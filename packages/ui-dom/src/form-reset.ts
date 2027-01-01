@@ -63,12 +63,17 @@ export function flushFormReset(control: object) {
  */
 class ResetBinding {
   #target: Node | null = null
+  #tree: Node | null = null
   #control: object | null = null
   #stop: (() => void) | null = null
   #owner: (() => HTMLFormElement | null) | undefined
   readonly #timeouts = new Set<ReturnType<typeof setTimeout>>()
 
-  constructor(private readonly onReset: (event: Event) => void) {}
+  readonly #onReset: (event: Event) => void
+
+  constructor(onReset: (event: Event) => void) {
+    this.#onReset = onReset
+  }
 
   /** Whether a reset happened that an ancestor could still have canceled. */
   get waiting() {
@@ -79,25 +84,49 @@ class ResetBinding {
     target: Node | null,
     control: object | null = null,
     owner?: () => HTMLFormElement | null,
+    tree: Node | null = null,
   ) {
     this.#owner = owner
-    if (this.#target === target && this.#control === control) return
-    if (this.#control) pendingByControl.delete(this.#control)
-    this.#timeouts.forEach(clearTimeout)
-    this.#timeouts.clear()
+    if (this.#target === target && this.#control === control && this.#tree === tree) return
+    // A render can follow a move after the new owner has already dispatched its reset.
+    // Keep that work for the same control and check its owner again at commit.
+    if (!owner || control !== this.#control) {
+      if (this.#control) pendingByControl.delete(this.#control)
+      this.#timeouts.forEach(clearTimeout)
+      this.#timeouts.clear()
+    }
     this.#stop?.()
     this.#control = control
     this.#target = target
-    this.#stop = target && addEventListener(target, 'reset', this.#handleReset, true)
+    this.#tree = tree
+    const watch = (node: Node | null) =>
+      node && addEventListener(node, 'reset', this.#handleReset, true)
+    const direct = watch(target)
+    const delegated = watch(tree)
+    this.#stop = () => {
+      direct?.()
+      delegated?.()
+    }
   }
 
   dispose() {
     this.listen(null)
   }
 
+  get #form() {
+    return this.#owner ? this.#owner() : this.#target
+  }
+
   #handleReset = (event: Event) => {
+    // When the whole form moves into a different tree only its direct listener sees the reset.
+    if (
+      this.#tree &&
+      event.currentTarget !== this.#tree &&
+      event.composedPath().includes(this.#tree)
+    )
+      return
     const form = getTarget(event)
-    if (form !== (this.#owner ? this.#owner() : this.#target)) return
+    if (form !== this.#form) return
     // A later cancelled reset must not replace an earlier accepted one.
     const control = this.#control
     const commit = () => {
@@ -106,9 +135,7 @@ class ResetBinding {
       }
       clearTimeout(timeout)
       this.#timeouts.delete(timeout)
-      if (!event.defaultPrevented && (!this.#owner || this.#owner() === form)) {
-        this.onReset(event)
-      }
+      if (!event.defaultPrevented && this.#form === form) this.#onReset(event)
     }
     if (control) pendingByControl.set(control, commit)
     const timeout = setTimeout(commit, 0)
@@ -131,11 +158,9 @@ export class FormReset extends ResetBinding {
 
   /** Watches `form`; another form, or `null`, drops the reset that waits. */
   watch(form: HTMLFormElement | null, control?: object | null, owned?: HTMLInputElement | null) {
-    if (owned?.hasAttribute?.('form')) {
-      this.listen(owned.getRootNode(), control, () => owned.form)
-    } else {
-      this.listen(form, control)
-    }
+    // An input can move or gain a form attribute without a render.
+    const tree = owned?.getRootNode?.()
+    this.listen(form, control, tree ? () => owned!.form : undefined, tree)
   }
 }
 

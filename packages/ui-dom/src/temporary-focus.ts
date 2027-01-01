@@ -1,4 +1,4 @@
-import { ownerDocument } from '@hamur/ui-utils/owner'
+import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { activeElement } from '@hamur/ui-utils/shadowDom'
 import { focusEntryControl } from './focus-entry-control'
 
@@ -6,7 +6,7 @@ export { getFirstControl } from './focus-entry-control'
 
 /** Whether `element` has focus, in a shadow tree too. */
 export function isFocused(element: Element) {
-  return activeElement(ownerDocument(element)) === element
+  return activeElement(element.ownerDocument) === element
 }
 
 /** Lets `element` take focus until it loses it; returns the removal, for one that never got it. */
@@ -17,11 +17,13 @@ export function addTemporaryTabIndex(element: HTMLElement): () => void {
 function installTabIndex(element: HTMLElement) {
   if (element.hasAttribute('tabindex')) return undefined
   element.tabIndex = -1
-  const remove = () => {
-    element.removeEventListener('blur', remove)
+  let stop: (() => void) | undefined = addEventListener(element, 'blur', remove)
+  function remove() {
+    if (!stop) return
+    stop()
+    stop = undefined
     if (element.getAttribute('tabindex') === '-1') element.removeAttribute('tabindex')
   }
-  element.addEventListener('blur', remove)
   return remove
 }
 
@@ -30,8 +32,23 @@ function installTabIndex(element: HTMLElement) {
  * loses the focus; one with a `tabindex` of its own is left as it is. Returns whether it has focus.
  */
 export function focusWithTabIndex(element: HTMLElement) {
-  element.focus({ preventScroll: true })
+  // The target may immediately redirect focus, even back to the original control.
+  let entered = false
+  const stop = addEventListener(
+    element,
+    'focus',
+    () => {
+      entered = true
+    },
+    true,
+  )
+  try {
+    element.focus({ preventScroll: true })
+  } finally {
+    stop()
+  }
   if (isFocused(element)) return true
+  if (entered) return false
   const remove = installTabIndex(element)
   if (!remove) return false
   element.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
