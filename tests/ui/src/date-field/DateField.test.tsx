@@ -410,6 +410,39 @@ describe('<DateField />', () => {
       expect(seg('month')).toHaveValue('3')
     })
 
+    it.each([
+      { name: 'read-only', lock: { readOnly: true } },
+      { name: 'disabled', lock: { disabled: true } },
+    ])('discards an unfinished composition when the field becomes $name', async ({ lock }) => {
+      const onValueChange = vi.fn()
+      const { user, setProps } = await render(
+        <DateField.Root
+          aria-label="Birthday"
+          locale="en-US"
+          defaultValue={TODAY}
+          onValueChange={onValueChange}
+        >
+          <DateField.Input />
+        </DateField.Root>,
+      )
+      await focus('month')
+      await fireEvent.compositionStart(seg('month'))
+      await fireEvent.input(seg('month'), { target: { value: '１２' }, isComposing: true })
+      expect(onValueChange).not.toHaveBeenCalled()
+
+      await setProps(lock)
+      expect(seg('month')).toHaveValue('11')
+      expect(onValueChange).not.toHaveBeenCalled()
+      await setProps({ readOnly: false, disabled: false })
+      await focus('day')
+      await user.keyboard('{ArrowUp}')
+      expect(seg('day')).toHaveValue('8')
+
+      await fireEvent.compositionEnd(seg('month'), { data: '１２' })
+      expect(seg('month')).toHaveValue('11')
+      expect(onValueChange.mock.calls.map(([value]) => value)).toEqual(['2026-11-08'])
+    })
+
     it('waits for compositionend and then applies the committed digits', async () => {
       await render(<Dates />)
       await focus('month')
@@ -652,6 +685,30 @@ describe('<DateField />', () => {
       expect(seg('day')).toHaveFocus()
     })
   })
+
+  it.each(['cut', 'paste', 'beforeinput'] as const)(
+    'leaves the date unchanged when a capture listener cancels %s',
+    async (type) => {
+      const onValueChange = vi.fn()
+      await render(<Dates rootProps={{ defaultValue: TODAY, onValueChange }} />)
+      await focus('year')
+      const target = seg('year')
+      expect(target).toHaveValue('2026')
+      target.addEventListener(type, (event) => event.preventDefault(), {
+        capture: true,
+        once: true,
+      })
+      if (type === 'cut') {
+        expect(cut(target)).toEqual({})
+      } else if (type === 'paste') {
+        await pasteText(target, '2025-01-03')
+      } else {
+        await beforeInput(target, '1999')
+      }
+      expect(target).toHaveValue('2026')
+      expect(onValueChange).not.toHaveBeenCalled()
+    },
+  )
 
   describe('paste', () => {
     it('fills every segment from the ISO form', async () => {

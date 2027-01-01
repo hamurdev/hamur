@@ -38,6 +38,7 @@ import {
   getWeekPickerTriggerProps,
 } from './weekPicker'
 import type { PickerPopover } from './picker-primitive'
+import { acceptPickerOpenChange } from './primitive/pickerOpenChange'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
 import type { GroupFieldInput, GroupFieldKind } from './primitive/groupField'
@@ -601,10 +602,8 @@ export const weekPickerPrimitive = /* @__PURE__ */ definePrimitive({
       setVisibleMonth,
       openChange(open, details, notify) {
         const [state, opts] = viewOf(instance)
-        if (open && (opts.readOnly || isDisabled(state, opts))) {
-          details.cancel()
-          return
-        }
+        const locked = opts.readOnly || isDisabled(state, opts)
+        if (!acceptPickerOpenChange(open, locked, details, notify)) return
         if (open) {
           const month = getWeekPickerOpenMonth(
             snappedOf(state, opts),
@@ -614,13 +613,7 @@ export const weekPickerPrimitive = /* @__PURE__ */ definePrimitive({
           if (month && month !== visibleMonthOf(state, opts)) {
             setVisibleMonth(month, createChangeEventDetails(REASONS.none, details.event))
           }
-        }
-        notify?.(open, details)
-        if (
-          !details.isCanceled &&
-          !open &&
-          (details.reason === 'focus-out' || details.reason === 'outside-press')
-        ) {
+        } else if (details.reason === 'focus-out' || details.reason === 'outside-press') {
           touch(instance)
         }
       },

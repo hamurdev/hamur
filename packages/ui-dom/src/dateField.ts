@@ -220,7 +220,7 @@ export class DateFieldController {
   #initial: string | null | undefined = undefined
   #formReset = new FormReset((event) => this.#handleReset(event))
   #pendingFocus: FieldEditableType | null = null
-  #composing = false
+  #composing: FieldEditableType | null = null
 
   /** Called after the state changed. */
   onUpdate: (() => void) | undefined
@@ -268,6 +268,14 @@ export class DateFieldController {
     const config = this.#getConfig(params)
     if (this.#lastParams !== params) {
       this.#lastParams = params
+      const composing = this.#composing
+      if (composing && (params.disabled || params.readOnly)) {
+        // Locking a segment can interrupt the IME without a compositionend.
+        this.#composing = null
+        queueMicrotask(() => {
+          if (this.#composing !== composing) this.#syncElement(composing)
+        })
+      }
       const external =
         params.value == null || params.value === ''
           ? null
@@ -373,6 +381,7 @@ export class DateFieldController {
     if (current && current.element === element) {
       return
     }
+    if (this.#composing === type) this.#composing = null
     current?.off()
     this.#elements.delete(type)
     if (!element) {
@@ -387,7 +396,7 @@ export class DateFieldController {
       on<InputEvent>('beforeinput', (event) => this.#onBeforeInput(type, event)),
       on<InputEvent>('input', (event) => this.#onInput(type, event)),
       on<CompositionEvent>('compositionstart', () => {
-        this.#composing = true
+        if (this.#canEdit()) this.#composing = type
       }),
       on<CompositionEvent>('compositionend', (event) => this.#onCompositionEnd(type, event)),
       on<ClipboardEvent>('paste', (event) => this.#onPaste(type, event)),
@@ -463,6 +472,7 @@ export class DateFieldController {
       off()
     }
     this.#elements.clear()
+    this.#composing = null
     this.#hidden = null
     this.#formReset.dispose()
     this.#pendingFocus = null
@@ -723,7 +733,7 @@ export class DateFieldController {
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
-      this.#composing ||
+      this.#composing === type ||
       isComposingKeyEvent(event)
     ) {
       return
@@ -787,7 +797,11 @@ export class DateFieldController {
   }
 
   #onBeforeInput(type: FieldEditableType, event: InputEvent) {
-    if (this.#composing || event.inputType === 'insertCompositionText') {
+    if (
+      event.defaultPrevented ||
+      this.#composing === type ||
+      event.inputType === 'insertCompositionText'
+    ) {
       return
     }
     // Everything the browser would put into the input is ours to interpret.
@@ -818,7 +832,7 @@ export class DateFieldController {
 
   /** The fallback for a browser that edited the input without a cancelable `beforeinput`. */
   #onInput(type: FieldEditableType, event: Event) {
-    if (this.#composing) {
+    if (this.#composing === type) {
       return
     }
     const element = event.target as HTMLInputElement
@@ -850,23 +864,16 @@ export class DateFieldController {
   }
 
   #onCompositionEnd(type: FieldEditableType, event: CompositionEvent) {
-    this.#composing = false
-    const element = this.#elements.get(type)?.element
-    const { config, parts } = this.model()
-    if (element) {
-      element.value = getSegmentText(
-        config,
-        parts,
-        type,
-        this.#typing.type === type ? this.#typing.buffer : '',
-      )
-    }
-    if (event.data && this.#canEdit()) {
+    const active = this.#composing === type
+    if (active) this.#composing = null
+    this.#syncElement(type)
+    if (active && event.data && this.#canEdit()) {
       this.#insertText(type, event.data, event)
     }
   }
 
   #onPaste(type: FieldEditableType, event: ClipboardEvent) {
+    if (event.defaultPrevented) return
     event.preventDefault()
     if (!this.#canEdit()) {
       return
@@ -895,6 +902,7 @@ export class DateFieldController {
   }
 
   #onCut(type: FieldEditableType, event: ClipboardEvent) {
+    if (event.defaultPrevented) return
     event.preventDefault()
     const { config, parts } = this.model()
     event.clipboardData?.setData('text/plain', getSegmentText(config, parts, type))

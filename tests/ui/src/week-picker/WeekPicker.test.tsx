@@ -202,6 +202,31 @@ describe.skipIf(!ported)('<WeekPicker />', () => {
       expect(await open(user)).toHaveAccessibleName('Reporting calendar')
     })
 
+    it('changes the visible month only after an open request is accepted', async () => {
+      const onVisibleMonthChange = vi.fn()
+      const onOpenChange = vi.fn().mockImplementationOnce((_open, details) => details.cancel())
+      const { user } = await render(
+        <Picker
+          rootProps={{
+            weekRule: 'iso',
+            defaultValue: '2026-12-28',
+            defaultVisibleMonth: '2026-11',
+            onOpenChange,
+            onVisibleMonthChange,
+          }}
+        />,
+      )
+      await user.click(trigger())
+      expect(onOpenChange).toHaveBeenCalledTimes(1)
+      expect(dialog()).toBe(null)
+      expect(onVisibleMonthChange).not.toHaveBeenCalled()
+
+      await open(user)
+      expect(heading()).toBe(monthLabel('2026-12'))
+      expect(onVisibleMonthChange).toHaveBeenCalledTimes(1)
+      expect(onVisibleMonthChange.mock.calls[0][0]).toBe('2026-12')
+    })
+
     it("shows the value's month and focuses its row", async () => {
       const { user } = await render(
         <Picker rootProps={{ weekRule: 'iso', defaultValue: '2026-12-28' }} />,

@@ -84,6 +84,31 @@ describe('<TimeRangePicker />', () => {
     expect(texts('end')).toEqual(['5', '00', 'PM'])
   })
 
+  it('keeps the pending start when Escape is canceled', async () => {
+    const onValueChange = vi.fn()
+    const onOpenChange = vi.fn((open: boolean, details: any) => {
+      if (!open && details.reason === 'escape-key') details.cancel()
+    })
+    const { user } = await render(<Picker rootProps={{ onValueChange, onOpenChange }} />)
+    await user.click(trigger())
+    await screen.findByRole('dialog')
+    await user.click(option('09:00'))
+    await waitFor(() => expect(values()[0]).toBe('10:00'))
+    await waitFor(() => expect(dialog()?.contains(document.activeElement)).toBe(true))
+
+    onOpenChange.mockClear()
+    await user.keyboard('{Escape}')
+    expect(onOpenChange.mock.calls[0][1].reason).toBe('escape-key')
+    expect(dialog()).not.toBe(null)
+    expect(values()[0]).toBe('10:00')
+    expect(onValueChange).not.toHaveBeenCalled()
+
+    await user.click(option('11:00'))
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    expect(onValueChange.mock.calls[0][0]).toEqual({ start: '09:00', end: '11:00' })
+    await waitFor(() => expect(dialog()).toBe(null))
+  })
+
   it('lists the end times through midnight with overnight', async () => {
     const onValueChange = vi.fn()
     const { user } = await render(<Picker rootProps={{ onValueChange, overnight: true }} />)

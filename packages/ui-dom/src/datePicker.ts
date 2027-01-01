@@ -13,6 +13,7 @@ import type {
 } from '@hamur/ui-core'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
+import { isFocusable } from './popups/tabbable'
 
 /**
  * The DOM glue DatePicker and DateRangePicker add to the Popover: where the popup was opened from,
@@ -55,20 +56,13 @@ export function getDatePickerInitialFocus(popup: Element | null): HTMLElement | 
 
 /**
  * The element focus returns to on close: the segment the popup was opened from while it is still
- * in the document and enabled, else the trigger. `null` lets the Popover decide.
+ * focusable, else the trigger. `null` lets the Popover decide.
  */
 export function getDatePickerFinalFocus(
   origin: DatePickerOrigin,
   trigger: HTMLElement | null,
 ): HTMLElement | null {
-  if (
-    origin.from === 'segment' &&
-    origin.segment?.isConnected &&
-    !origin.segment.matches(':disabled')
-  ) {
-    return origin.segment
-  }
-  return trigger
+  return origin.from === 'segment' && isFocusable(origin.segment) ? origin.segment : trigger
 }
 
 export interface DatePickerTriggerPropsOptions {

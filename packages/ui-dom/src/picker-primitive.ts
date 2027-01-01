@@ -59,6 +59,7 @@ import {
 } from './datePicker'
 import type { DatePickerOrigin } from './datePicker'
 import type { DateFieldController } from './dateField'
+import { acceptPickerOpenChange } from './primitive/pickerOpenChange'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
 import type { GroupFieldInput, GroupFieldKind } from './primitive/groupField'
@@ -1419,12 +1420,8 @@ export function definePicker(name: string, unit: CalendarUnit, range: boolean) {
         },
         openChange(open, details, notify) {
           const [state, options] = view()
-          if (open && (options.readOnly || isPickerDisabled(state, options))) {
-            details.cancel()
-            return false
-          }
-          notify?.(open, details)
-          if ('isCanceled' in details && details.isCanceled) return false
+          const locked = options.readOnly || isPickerDisabled(state, options)
+          if (!acceptPickerOpenChange(open, locked, details, notify)) return false
           if (open) {
             if (details.reason !== REASONS.keyboard) {
               box.origin = { from: 'trigger', segment: null }

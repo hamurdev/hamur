@@ -53,6 +53,7 @@ import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { closest } from '@hamur/ui-utils/shadowDom'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 import { warn } from '@hamur/ui-utils/warn'
+import { acceptPickerOpenChange } from './primitive/pickerOpenChange'
 import { DEFAULT_DATE_PICKER_ORIGIN } from './datePicker'
 import { getCurrentTime } from './calendar'
 import {
@@ -906,10 +907,8 @@ export function defineTimePicker(name: string, range: boolean) {
         setView: () => false,
         openChange(open, details, notify) {
           const [state, options] = view()
-          if (open && (options.readOnly || isPickerDisabled(state, options))) {
-            details.cancel()
-            return false
-          }
+          const locked = options.readOnly || isPickerDisabled(state, options)
+          if (!acceptPickerOpenChange(open, locked, details, notify)) return false
           if (open) {
             if (details.reason !== REASONS.keyboard) {
               box.origin = { from: 'trigger', segment: null }
@@ -922,7 +921,6 @@ export function defineTimePicker(name: string, range: boolean) {
           } else if (state.pendingStart !== null) {
             set('pendingStart', null)
           }
-          notify?.(open, details)
           return true
         },
         openChangeComplete(open, notify) {
