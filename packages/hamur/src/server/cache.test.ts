@@ -38,16 +38,17 @@ import { sharedRequestContext, useEvent, withEvent, type RequestStore } from "./
 import { getCookie, getSignedCookie, setCookie } from "./cookie.ts"
 import { flushSessions, useSession } from "./session.ts"
 import { isDraftRequest, skipsCaches } from "./draft.ts"
-import { createEvent, eventInternals, type HamurEvent } from "./event.ts"
+import { createEvent, eventInternals, setServerLogger, type HamurEvent } from "./event.ts"
 import { eventHandler, runHandler, type EventHandler } from "./handler.ts"
 import { getRequestIP, getRequestURL } from "./utils.ts"
 import { memoryDriver } from "./storage/drivers/memory.ts"
 import { nullDriver } from "./storage/drivers/null.ts"
-import { mountStorage, unmountStorage, useStorage } from "./storage/index.ts"
+import { mountStorage, unmountStorage, useStorage, type StorageDriver } from "./storage/index.ts"
+import { rateLimit } from "./rate-limit.ts"
 import { linkRequest } from "./telemetry/request-id.ts"
 import { isStreamBody, markStreamBody } from "./telemetry/trace.ts"
 import { fakeWorkerd } from "../../../../tests/utils/workerd-requests.ts"
-import { createLogger } from "../log/index.ts"
+import { createConsoleSink, createLogger } from "../log/index.ts"
 import { markPrerender } from "../shared/prerender.ts"
 
 afterEach(() => setSystemTime())
@@ -5873,4 +5874,451 @@ test("a fill publishes to both tiers before transforming its answer, even when i
   expect(log.indexOf("written")).toBeLessThan(log.indexOf("remove"))
   expect(await useStorage(base).getKeys()).toEqual([])
   expect(await useStorage(slow).getKeys()).toEqual([])
+})
+
+describe("a storage that does not answer", () => {
+  const context = sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!
+  const lines: string[] = []
+  beforeEach(() => {
+    lines.length = 0
+    jest.useFakeTimers()
+    at(0)
+    setServerLogger(
+      createLogger({
+        sink: {
+          write: ({ level, msg, err }) => {
+            const text = (err instanceof Error ? err.message : msg)
+              .replace(/^HAMUR_[EW]\d+ /, "")
+              .replace(/; see .*/, "")
+            lines.push(`${level} ${text}`)
+          },
+        },
+      }),
+    )
+  })
+  afterEach(async () => {
+    jest.useRealTimers()
+    setServerLogger(createLogger({ sink: createConsoleSink("json") }))
+    await unmountStorage("cache:tags")
+  })
+
+  const flush = async () => {
+    for (let i = 0; i < 40; i++) await crypto.subtle.digest("SHA-256", new Uint8Array(1))
+  }
+  let clock = 0
+  beforeEach(() => void (clock = 0))
+  /** `ms` go by, then the turn of the event loop a deadline gives an answer that is already there. */
+  async function pass(ms: number) {
+    jest.advanceTimersByTime(ms)
+    clock += ms
+    at(clock / 1000)
+    await flush()
+    jest.advanceTimersByTime(1)
+    await flush()
+  }
+  function watched<T>(promise: Promise<T>) {
+    const state: { value?: T; error?: unknown; done: boolean } = { done: false }
+    promise.then(
+      (value) => Object.assign(state, { value, done: true }),
+      (error: unknown) => Object.assign(state, { error, done: true }),
+    )
+    return state
+  }
+
+  /** A mount over memory whose calls wait, are refused or run, as `mode` says when they are made; `release` runs or fails those that wait. */
+  function mountFlaky(name = `flaky-${++mounts}`) {
+    const store = memoryDriver()
+    const calls: string[] = []
+    const held: Array<(error?: Error) => void> = []
+    const state = { mode: "ok" as "ok" | "silent" | "refused" }
+    const guarded =
+      <A extends [string, ...unknown[]], R>(operation: string, call: (...args: A) => Promise<R>) =>
+      (...args: A): Promise<R> => {
+        if (!args[0].endsWith("$")) calls.push(operation)
+        if (state.mode === "refused") return Promise.reject(new Error("refused"))
+        if (state.mode === "ok") return call(...args)
+        return new Promise<R>((resolve, reject) =>
+          held.push((error) => (error ? reject(error) : void call(...args).then(resolve, reject))),
+        )
+      }
+    const driver: StorageDriver = {
+      getItem: guarded("get", store.getItem),
+      setItem: guarded("set", store.setItem),
+      hasItem: guarded("has", store.hasItem),
+      removeItem: guarded("remove", store.removeItem),
+      getKeys: guarded("keys", store.getKeys),
+      clear: guarded("clear", store.clear),
+      increment: guarded("increment", store.increment!),
+    }
+    mountStorage(name, driver)
+    return {
+      base: name,
+      state,
+      calls,
+      release: async (error?: Error) => {
+        for (const settle of held.splice(0)) settle(error)
+        await flush()
+      },
+    }
+  }
+
+  const ask = (handler: EventHandler, path = "/x", waits: Promise<unknown>[] = []) => {
+    const asked = event(path, { waits })
+    return watched(
+      context
+        .run({ event: asked }, () => runHandler(handler, asked))
+        .then(async (response) => {
+          return [response.headers.get("x-hamur-cache"), await response.text()] as const
+        }),
+    )
+  }
+  const pageOn = (base: string | string[], options: Partial<CachedHandlerOptions> = {}) => {
+    const runs = { count: 0 }
+    const page = cachedHandler(() => `run ${++runs.count}`, { maxAge: 3600, base, statusHeader: true, ...options })
+    return { page, runs }
+  }
+  /** Three requests time out together, which starts the pause. */
+  async function pause(page: EventHandler, store: ReturnType<typeof mountFlaky>) {
+    store.state.mode = "silent"
+    const asked = ["/p1", "/p2", "/p3"].map((path) => ask(page, path))
+    await flush()
+    await pass(3000)
+    expect(asked.every(({ done }) => done)).toBe(true)
+  }
+
+  test("the first request answers after 3 s and not later, with a nested cached function and tags", async () => {
+    const store = mountFlaky()
+    mountStorage("cache:tags", memoryDriver())
+    const inner = defineCachedFunction(async () => "inner", { maxAge: 60, base: store.base, tags: ["posts"] })
+    const page = cachedHandler(async () => `page ${await inner()} ${await inner()}`, {
+      maxAge: 60,
+      base: store.base,
+      tags: ["posts"],
+      statusHeader: true,
+    })
+    store.state.mode = "silent"
+    const asked = ask(page)
+    await flush()
+    await pass(2990)
+    expect(asked.done).toBe(false)
+    await pass(10)
+    expect(asked.value).toEqual(["MISS", "page inner inner"])
+    expect(store.calls).toEqual(["get"])
+    expect(lines).toEqual([`error storage "${store.base}" did not answer the cache within 3 s`])
+  })
+
+  test("a silent tag index makes a tagged entry of a healthy storage a miss, after one wait", async () => {
+    const store = mountFlaky()
+    const index = mountFlaky("cache:tags")
+    const { page, runs } = pageOn(store.base, { tags: ["posts"] })
+    const first = ask(page)
+    await flush()
+    expect(first.value).toEqual(["MISS", "run 1"])
+    index.state.mode = "silent"
+    const second = ask(page)
+    await flush()
+    expect(second.done).toBe(false)
+    await pass(3000)
+    expect(second.value).toEqual(["MISS", "run 2"])
+    expect(runs.count).toBe(2)
+    expect(lines).toEqual(['error storage "cache:tags" did not answer the cache within 3 s'])
+    await index.release()
+  })
+
+  test("steps of one request that wait together end with the first of them and count as one timeout", async () => {
+    const store = mountFlaky()
+    const read = defineCachedFunction(async (name: string) => name, { maxAge: 60, base: store.base })
+    store.state.mode = "silent"
+    const asked = event("/many")
+    const all = watched(
+      context.run({ event: asked }, async () => {
+        const early = [read("a"), read("b"), read("c")]
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        return Promise.all([...early, read("d")])
+      }),
+    )
+    await flush()
+    await pass(1000)
+    expect(store.calls).toHaveLength(4)
+    await pass(2000)
+    expect(all.value).toEqual(["a", "b", "c", "d"])
+    expect(lines).toEqual([`error storage "${store.base}" did not answer the cache within 3 s`])
+  })
+
+  test("after three timeouts the next request waits for nothing, is a MISS and stores nothing", async () => {
+    const store = mountFlaky()
+    const { page } = pageOn(store.base)
+    await pause(page, store)
+    const calls = store.calls.length
+    const asked = ask(page)
+    await flush()
+    expect(asked.value).toEqual(["MISS", "run 4"])
+    expect(store.calls).toHaveLength(calls)
+  })
+
+  test("50 requests for one key run the handler once during a pause", async () => {
+    const store = mountFlaky()
+    let runs = 0
+    const resume = Promise.withResolvers<void>()
+    const page = cachedHandler(
+      async ({ url }) => {
+        if (url.pathname !== "/hot") return "cold"
+        await resume.promise
+        return `run ${++runs}`
+      },
+      { maxAge: 60, base: store.base, statusHeader: true },
+    )
+    await pause(page, store)
+    const asked = Array.from({ length: 50 }, () => ask(page, "/hot"))
+    await flush()
+    resume.resolve()
+    await flush()
+    expect(asked.map(({ value }) => value)).toEqual(asked.map(() => ["MISS", "run 1"]))
+  })
+
+  test("two timeouts, an answer and two timeouts start no pause; an error neither counts nor resets", async () => {
+    const store = mountFlaky()
+    const { page } = pageOn(store.base)
+    const once = async (mode: typeof store.state.mode, path: string) => {
+      store.state.mode = mode
+      const asked = ask(page, path)
+      await flush()
+      if (mode === "silent") await pass(3000)
+      expect(asked.value?.[0]).toBe("MISS")
+    }
+    await once("silent", "/1")
+    await once("silent", "/2")
+    await once("ok", "/3")
+    await once("silent", "/4")
+    await once("silent", "/5")
+    expect(lines.filter((line) => line.startsWith("warn"))).toEqual([])
+    await once("refused", "/6")
+    await once("silent", "/7")
+    expect(lines.filter((line) => line.startsWith("warn"))).toEqual([
+      `warn storage "${store.base}" did not answer 3 times in a row; the cache skips it and tries it every 10 s`,
+    ])
+  })
+
+  test("a paused storage gets one trial per 10 s that no request waits for, and after an answered one the entry is a HIT", async () => {
+    const store = mountFlaky()
+    const { page } = pageOn(store.base)
+    const filled = ask(page)
+    await flush()
+    expect(filled.value).toEqual(["MISS", "run 1"])
+    await pause(page, store)
+    store.calls.length = 0
+
+    await pass(9000)
+    expect(ask(page)).toBeDefined()
+    await flush()
+    expect(store.calls).toEqual([])
+
+    await pass(1000)
+    const waits: Promise<unknown>[] = []
+    const trial = ask(page, "/x", waits)
+    const beside = ask(page)
+    await flush()
+    expect([trial.value?.[0], beside.value?.[0]]).toEqual(["MISS", "MISS"])
+    expect(store.calls).toEqual(["get"])
+    expect(waits).toHaveLength(1)
+
+    await pass(3000)
+    await pass(9000)
+    ask(page)
+    await flush()
+    expect(store.calls).toEqual(["get"])
+
+    store.state.mode = "ok"
+    await pass(1000)
+    ask(page)
+    await flush()
+    expect(store.calls.filter((call) => call === "get")).toHaveLength(2)
+    const hit = ask(page)
+    await flush()
+    expect(hit.value?.[0]).toBe("HIT")
+  })
+
+  test("the log has one line for the first timeout, one for the pause, one a minute while it goes on and one for its end", async () => {
+    const store = mountFlaky()
+    const { page } = pageOn(store.base)
+    const name = `storage "${store.base}"`
+    await pause(page, store)
+    const start = [
+      `error ${name} did not answer the cache within 3 s`,
+      `warn ${name} did not answer 3 times in a row; the cache skips it and tries it every 10 s`,
+    ]
+    expect(lines).toEqual(start)
+    for (let i = 0; i < 12; i++) {
+      await pass(10_000)
+      ask(page)
+      await flush()
+    }
+    const still = (count: number) =>
+      `warn ${name} still does not answer; the cache skipped it ${count} times in the last minute`
+    // the first minute also has the three requests that began the pause, whose answers were not stored
+    expect(lines).toEqual([...start, still(9), still(6)])
+    store.state.mode = "ok"
+    await pass(10_000)
+    ask(page)
+    await flush()
+    expect(lines).toHaveLength(5)
+    expect(lines[4]).toBe(`info ${name} answers again after 130 s`)
+  })
+
+  test("invalidate and revalidateTag reach a paused storage and reject with its error", async () => {
+    const store = mountFlaky("cache:tags")
+    const { page } = pageOn(store.base)
+    await pause(page, store)
+    await pass(30_000)
+    await store.release(new Error("closed"))
+    store.calls.length = 0
+    const removed = watched(page.invalidate("http://localhost/x"))
+    const revalidated = watched(revalidateTag("posts"))
+    await flush()
+    await pass(3000)
+    expect([removed.done, revalidated.done]).toEqual([false, false])
+    expect(store.calls).toContain("clear")
+    expect(store.calls).toContain("set")
+    await store.release(new Error("closed"))
+    await store.release(new Error("closed"))
+    expect((removed.error as Error).message).toBe("closed")
+    expect((revalidated.error as Error).message).toBe("closed")
+  })
+
+  test("an invalidation waits for a write whose 3 s are over", async () => {
+    const store = mountFlaky()
+    const fn = defineCachedFunction(
+      async () => {
+        store.state.mode = "silent"
+        return "value"
+      },
+      { maxAge: 60, base: store.base },
+    )
+    const asked = watched(fn())
+    await flush()
+    await pass(3000)
+    expect(asked.value).toBe("value")
+    store.state.mode = "ok"
+    const removed = watched(fn.invalidate())
+    await flush()
+    expect(removed.done).toBe(false)
+    expect(store.calls).toEqual(["get", "set"])
+    await store.release()
+    expect(removed.done).toBe(true)
+    expect(removed.error).toBeUndefined()
+    expect(await useStorage(store.base).getKeys()).toEqual([])
+  })
+
+  test("shouldInvalidateCache sends its removal during a pause and answers at once; a removal that fails later is logged", async () => {
+    const store = mountFlaky()
+    const state = { drop: false }
+    const { page } = pageOn(store.base, { shouldInvalidateCache: () => state.drop })
+    await pause(page, store)
+    store.calls.length = 0
+    lines.length = 0
+    state.drop = true
+    await store.release()
+    const asked = ask(page)
+    await flush()
+    expect(asked.value).toEqual(["MISS", "run 4"])
+    expect(store.calls).toEqual(["remove"])
+    await store.release(new Error("closed"))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(
+      new RegExp(`^error the cache entry handlers:\\S+ was not removed from storage "${store.base}": closed$`),
+    )
+  })
+
+  test("shouldInvalidateCache waits 3 s at most, then runs the handler and not the entry it could not remove", async () => {
+    const store = mountFlaky()
+    const second = freshBase()
+    const state = { drop: false }
+    const { page } = pageOn([store.base, second], { shouldInvalidateCache: () => state.drop })
+    ask(page)
+    await flush()
+    state.drop = true
+    store.state.mode = "silent"
+    const asked = ask(page)
+    await flush()
+    expect(asked.done).toBe(false)
+    store.state.mode = "ok"
+    await pass(3000)
+    expect(asked.value).toEqual(["MISS", "run 2"])
+    expect(store.calls.filter((call) => call === "get")).toHaveLength(1)
+  })
+
+  test("a removal the storage refuses at once still fails the request", async () => {
+    const store = mountFlaky()
+    const { page } = pageOn(store.base, { shouldInvalidateCache: () => true })
+    store.state.mode = "refused"
+    const asked = ask(page)
+    await flush()
+    expect((asked.error as Error).message).toBe("refused")
+  })
+
+  test("a second tier still answers, and is still filled", async () => {
+    const store = mountFlaky()
+    const { page } = pageOn([store.base, freshBase()])
+    await pause(page, store)
+    const first = ask(page)
+    await flush()
+    const second = ask(page)
+    await flush()
+    expect([first.value, second.value]).toEqual([
+      ["MISS", "run 4"],
+      ["HIT", "run 4"],
+    ])
+  })
+
+  test("useStorage, a session and a rate limit wait for a paused storage as before", async () => {
+    const store = mountFlaky("cache")
+    try {
+      const { page } = pageOn("cache")
+      await pause(page, store)
+      const asked = event("/limited")
+      const step = rateLimit({ limit: 5, window: 60, storage: "cache", key: () => "one" })
+      const waiting = [
+        watched(useStorage("cache").getItem("a")),
+        watched(
+          useSession(event("/session"), {
+            password: "a-password-that-is-32-chars-long",
+            storage: "cache",
+            maxAge: 60,
+          }).then((session) => session.update({ user: 1 })),
+        ),
+        watched(
+          Promise.resolve(step({ event: asked, input: undefined, context: {}, next: async () => undefined } as never)),
+        ),
+      ]
+      await flush()
+      await pass(20_000)
+      expect(waiting.map(({ done }) => done)).toEqual([false, false, false])
+    } finally {
+      await store.release(new Error("closed"))
+      store.state.mode = "ok"
+      await unmountStorage("cache")
+    }
+  })
+
+  test("on Workers a trial whose request ended leaves the pause to a later one", async () => {
+    const fake = fakeWorkerd()
+    try {
+      const store = mountFlaky()
+      const { page } = pageOn(store.base)
+      await pause(page, store)
+      store.calls.length = 0
+      await pass(10_000)
+      ask(page)
+      await flush()
+      jest.clearAllTimers()
+      store.state.mode = "ok"
+      await pass(13_000)
+      ask(page)
+      await flush()
+      expect(store.calls.filter((call) => call === "get")).toHaveLength(2)
+      expect(lines.at(-1)).toBe(`info storage "${store.base}" answers again after 23 s`)
+    } finally {
+      fake.close()
+    }
+  })
 })

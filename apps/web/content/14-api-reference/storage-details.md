@@ -479,6 +479,18 @@ const getPost = defineCachedFunction(
 - An anonymous function is `defineCachedFunction integrity needs a named function: with integrity the name, not the source, tells caches apart, so it must be unique per integrity (got an anonymous function)`.
 - An empty or non-string value is `defineCachedFunction integrity must be a non-empty string (got "")`.
 
+## Silent storage
+
+A storage that refuses connections fails at once: that is a `cache` error and the entry is a miss. For one that accepts a connection and does not answer, a cache has limits of its own. They hold for every mount of a cache but a `memory` one, for the tag index too, and have no option.
+
+- **3 seconds.** Each read, write or counter step has 3 seconds. After that a read is a miss, an entry whose tags cannot be read is a miss, and a fill is not stored. The first timeout is the `cache` error `storage "cache" did not answer the cache within 3 s` ([HAMUR_E2496](/errors/HAMUR_E2496)).
+- **Once per request.** After its first timeout a request skips that mount until it ends, in the cached functions and in-process calls it makes too.
+- **A pause.** After three timeouts in a row the process skips the mount: other mounts of `base` are still read and written, otherwise the handler runs, the status is `MISS` and nothing is stored. Requests that miss on one key at the same time still share one run. The log has a warning when the pause starts ([HAMUR_W2497](/errors/HAMUR_W2497)) and one a minute while it goes on ([HAMUR_W2498](/errors/HAMUR_W2498)).
+- **A trial.** Every 10 seconds one read goes to the mount in the background, and no request waits for it. When it gets an answer or an error in time, the pause ends and the log says so.
+- **Invalidations are never skipped.** `invalidate`, `expire`, `revalidateTag`, `revalidatePath` and `invalidateRouteCache` go to the storage, wait as long as its driver does and reject when it fails. The removal `shouldInvalidateCache` asks for is sent too, but the request waits for it 3 seconds at most, and not at all during a pause; one that fails later is the `cache` error [HAMUR_E2499](/errors/HAMUR_E2499).
+- A storage that needs more than 3 seconds for a large entry does not serve it. Keep such entries in a nearer mount.
+- `useStorage("cache")` in your own code, sessions, rate limits and locks keep the timeouts of the driver.
+
 ## Range requests
 
 - A request with a `Range` header never reads or writes the cache, in the `cache` of a handler and in the `cache` and `swr` route rules.

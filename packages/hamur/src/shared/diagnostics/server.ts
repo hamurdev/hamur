@@ -3203,4 +3203,31 @@ export const DIAGNOSTICS = {
     cause: "A server plugin is still starting. An in-process request to a route must wait until all plugins finish.",
     fix: "Share a server function with the route or call $fetch after setup. Without async context, this applies to every local call that would wait for the plugin.",
   },
+  HAMUR_E2496: {
+    title: "A storage did not answer the cache",
+    message: "storage {name} did not answer the cache within 3 s",
+    cause:
+      "A cached answer needed the storage, and a call to it had no result after 3 seconds: the server behind it accepts connections and stays silent, the network drops packets, or an entry is so large that it takes longer. The answer was made without the cache.",
+    fix: "Check the server of that storage and the network to it. Keep large entries in a storage near the app, or leave them out with `maxEntrySize`.",
+  },
+  HAMUR_W2497: {
+    title: "The cache skips a storage that does not answer",
+    message: "storage {name} did not answer 3 times in a row; the cache skips it and tries it every 10 s",
+    cause:
+      "Three calls of the cache in a row had no answer within 3 seconds. Until the storage answers a trial, cached pages, handlers and functions run on every miss, so the app has the load of an empty cache.",
+    fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers.",
+  },
+  HAMUR_W2498: {
+    title: "A storage still does not answer the cache",
+    message: "storage {name} still does not answer; the cache skipped it {count} times in the last minute",
+    cause: "The storage has answered none of the trials the cache makes every 10 seconds.",
+    fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers.",
+  },
+  HAMUR_E2499: {
+    title: "A cache entry was not removed",
+    message: "the cache entry {key} was not removed from storage {name}: {reason}",
+    cause:
+      "`shouldInvalidateCache` asked for the removal of an entry, the storage did not answer in time, and the removal failed after the request had its answer. The old entry can be served again once the storage answers.",
+    fix: "Check the server of that storage, then remove the entry with `invalidate()` of the cached function or `invalidateRouteCache()`.",
+  },
 } as const satisfies Record<string, DiagnosticRow>

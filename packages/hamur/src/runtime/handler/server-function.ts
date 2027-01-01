@@ -696,7 +696,6 @@ async function cachedFunction(
   ]
   const invalidated = await hooks.invalidate([input, event])
   if (skipsCaches(event)) return undefined
-  if (invalidated) await cache.remove(key)
   const answer: { life?: CacheLife; tags?: string[]; rescued?: boolean } = {}
   let status: CacheStatus = "MISS"
   const statusName = statusHeaderName(options.statusHeader)
@@ -715,6 +714,8 @@ async function cachedFunction(
     },
     undefined,
     event,
+    undefined,
+    invalidated,
   )
   if (filled === SKIPPED) return undefined
   if (isLiveAnswer(filled)) status = "MISS"

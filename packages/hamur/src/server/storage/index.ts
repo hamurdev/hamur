@@ -1157,6 +1157,12 @@ export function withMountDriver<T>(name: string, work: (driver: StorageDriver) =
   return mounts.get(name)!.enter(work)
 }
 
+/** True when mount `name` is open and writes through the `memory` driver. */
+export function memoryMount(name: string): boolean {
+  const driver = mounts.get(name)?.driver
+  return driver !== undefined && names.get(driver) === "memory"
+}
+
 /** The name of the driver mount `name` writes through (`"custom"` for one Hamur does not name), whether `encrypt` seals it and whether it `evicts` live entries, opening the mount; `undefined` when `name` has no mount and no build default. */
 export async function storageMountDriver(
   name: string,

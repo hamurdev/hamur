@@ -18,6 +18,7 @@ import {
   HAMUR_E2398,
   HAMUR_E2399,
   HAMUR_E2401,
+  HAMUR_E2499,
 } from "../shared/diagnostics/texts/server.ts"
 import { createError } from "../app/error.ts"
 import { stringify } from "../shared/serialize.ts"
@@ -33,6 +34,7 @@ import {
   MemoryCacheIndex,
   clearSubscriptionGap,
 } from "./cache-generation.ts"
+import { SILENT, storageSteps, type StorageSteps } from "./cache-steps.ts"
 import { checkCacheTag, implicitTags, layoutTag, pathTag, routeTag } from "./cache-tag.ts"
 import { currentRuns, noteNoStore, requestStore, withCallers, withEvent, type CallRun } from "./context.ts"
 import { isDraftRequest, skipsCaches } from "./draft.ts"
@@ -298,6 +300,8 @@ export interface CacheFill {
   left?: true
   /** Set when a streamed answer of the fill is handed to its request before its body ended. */
   begun?: true
+  /** The storage calls of the lookup that started the fill; a `tagsOnly` fill makes none. */
+  steps?: StorageSteps
   /** The version reads `cacheTag` started, which the fill awaits before it stores. */
   reads?: Promise<void>[]
   /** Set when the fill's run returned; `cacheTag` then starts no read of its own, and the fill's final version read covers the tag. */
@@ -541,9 +545,10 @@ const counterKey = async (tag: string, stale: boolean) => `${await tagKey(tag)}$
 const revalidatedAtKey = async (tag: string) => `${await tagKey(tag)}:at`
 
 /** Whether one of `tags` was revalidated after `time`. */
-async function revalidatedSince(tags: string[], time: number): Promise<boolean> {
+async function revalidatedSince(tags: string[], time: number, steps: StorageSteps): Promise<boolean> {
   if (!tags.length) return false
-  const items = await tagIndex().getItems(await Promise.all(tags.map(revalidatedAtKey)))
+  const keys = await Promise.all(tags.map(revalidatedAtKey))
+  const items = await steps.run(providerMount("cache:tags"), (index) => index.getItems(keys))
   return items.some(({ value }) => typeof value === "number" && value > time)
 }
 
@@ -558,14 +563,14 @@ export async function recordPathInvalidation(path: string, remote: boolean): Pro
   return memory
 }
 
-async function tagVersions(tags: string[]): Promise<TagVersions[]> {
+async function tagVersions(tags: string[], steps: StorageSteps): Promise<TagVersions[]> {
   if (!tags.length) return []
   const parts = tags.map(tagKey)
   const names = parts.every((key) => typeof key === "string") ? parts : await Promise.all(parts)
   const keys = names.flatMap((key) => [key, `${key}:stale`])
   const base = providerMount("cache:tags")
   const local = memoryValues(base, keys)
-  const items = local ? undefined : await useStorage(base).getItems(keys)
+  const items = local ? undefined : await steps.run(base, (index) => index.getItems(keys), "read")
   // a stored version is at least 1, so a counter the driver lost never matches one
   const count = (value: unknown) => (typeof value === "number" && Number.isSafeInteger(value) ? value : ABSENT)
   const version = (i: number) => count(local ? local[i] : items![i]?.value)
@@ -585,8 +590,8 @@ function revalidatedDuring(fill: CacheFill, read = Infinity): boolean {
   return false
 }
 
-function createFill(tags: string[]): CacheFill {
-  return { tags: new Map(tags.map((tag) => [tag, undefined])), start: sequence }
+function createFill(tags: string[], steps: StorageSteps): CacheFill {
+  return { tags: new Map(tags.map((tag) => [tag, undefined])), start: sequence, steps }
 }
 
 function addTag(fill: CacheFill, tag: string, versions?: TagVersions): void {
@@ -598,7 +603,7 @@ function addTag(fill: CacheFill, tag: string, versions?: TagVersions): void {
 /** Reads the versions of the fill's tags that have none yet, merged with any a nested read gave meanwhile. */
 async function settle(fill: CacheFill): Promise<void> {
   const missing = [...fill.tags].filter(([, versions]) => !versions).map(([tag]) => tag)
-  const versions = await tagVersions(missing)
+  const versions = await tagVersions(missing, fill.steps!)
   missing.forEach((tag, i) => addTag(fill, tag, versions[i]))
 }
 
@@ -610,12 +615,12 @@ const creating = inFlight<number>()
  * creation, and one that finds the counter made since its read takes that value. A revalidation in this process during the fill still
  * leaves it unstored.
  */
-function createCounter(key: string): Promise<number> {
+function createCounter(key: string, steps: StorageSteps): Promise<number> {
   return creating(key, async () => {
-    const index = tagIndex()
-    const current = await index.getItem(key)
+    const base = providerMount("cache:tags")
+    const current: unknown = await steps.run(base, (index) => index.getItem(key))
     if (typeof current === "number" && Number.isSafeInteger(current) && current >= 1) return current
-    return index.increment(key, Date.now())
+    return steps.run(base, (index) => index.increment(key, Date.now()))
   })
 }
 
@@ -624,20 +629,20 @@ function createCounter(key: string): Promise<number> {
  * of tags. Each counter is still read again right before its own increment, so one made meanwhile is taken and not moved. A
  * revalidation of this process during the fill is caught after the creation, whatever the order; after a failure nothing new starts.
  */
-async function withCounters(read: [string, TagVersions][]): Promise<TagVersions[]> {
+async function withCounters(read: [string, TagVersions][], steps: StorageSteps): Promise<TagVersions[]> {
   const made = read.map(([, versions]): TagVersions => [...versions])
   const missing = read.flatMap(([tag], at) =>
     ([0, 1] as const).filter((i) => made[at]![i] === ABSENT).map((i) => ({ tag, at, i })),
   )
   await mapLimited(missing, async ({ tag, at, i }) => {
-    made[at]![i] = await createCounter(await counterKey(tag, i === 1))
+    made[at]![i] = await createCounter(await counterKey(tag, i === 1), steps)
   })
   return made
 }
 
 async function createCounters(fill: CacheFill): Promise<void> {
   const absent = [...fill.tags].filter((tag): tag is [string, TagVersions] => tag[1]?.includes(ABSENT) === true)
-  const made = await withCounters(absent)
+  const made = await withCounters(absent, fill.steps!)
   absent.forEach(([tag, versions], i) => {
     if (fill.tags.get(tag) === versions) fill.tags.set(tag, made[i]!)
   })
@@ -645,8 +650,11 @@ async function createCounters(fill: CacheFill): Promise<void> {
 
 /** Reads the versions of `tags` for the fill now, creating a counter read as absent, so a revalidation after this read reaches the entry. */
 async function readTags(fill: CacheFill, tags: string[]): Promise<void> {
-  const read = await tagVersions(tags)
-  const made = await withCounters(tags.map((tag, i) => [tag, read[i]!]))
+  const read = await tagVersions(tags, fill.steps!)
+  const made = await withCounters(
+    tags.map((tag, i) => [tag, read[i]!]),
+    fill.steps!,
+  )
   tags.forEach((tag, i) => addTag(fill, tag, made[i]))
 }
 
@@ -1217,8 +1225,10 @@ export function createCache<T>(
   const source = async () =>
     (sourceHex ??= await hashing("", async () => (await sha256(integrity ?? fn.toString())).slice(0, 16)))
   const cacheId = async () => (kind === "fetch" ? kind : `${kind}:${name}:${await source()}`)
+  /** A write to the mount `base`, whose end an invalidation waits for even when the cached answer it was made for no longer does. */
+  type Write = { base: string; ended: Promise<unknown> }
   /**
-   * A fill in progress; `detached` once `invalidate` or `expire` named its key, so it stores nothing; `writing` while it writes; `runs`
+   * A fill in progress; `detached` once `invalidate` or `expire` named its key, so it stores nothing; `writes` once it writes; `runs`
    * the fills of its owner (`flightOwner`), which later lookups of that owner join.
    */
   type Run = {
@@ -1229,13 +1239,13 @@ export function createCache<T>(
     call: Promise<Answered<T> | typeof SKIPPED>
     fill: CacheFill
     detached: boolean
-    writing?: Promise<unknown>
+    writes?: Write[]
     runs?: Map<string, Run>
   }
   /** The fills a lookup joins, the process's on Bun and Node and its own request's on Workers. */
   const runsOf = perOwner(() => new Map<string, Run>())
   const seeding = perOwner(() => new Set<string>())
-  /** Every fill in progress whatever its owner, which `detach` reaches; on Workers a fill whose request ended goes with that request. */
+  /** Every fill in progress or still writing, whatever its owner, which `detach` reaches; on Workers a fill whose request ended goes with that request. */
   const inProgress = new LiveSet<Run>()
   /** Per key, when a refresh may run again after one failed. */
   const retryAt = new Map<string, { key: string; until: number }>()
@@ -1250,8 +1260,12 @@ export function createCache<T>(
   }
 
   /** Writes of an entry read earlier (`expire`, a back-fill), which a remove waits for so it is never undone by one; per owner, as `runsOf`. */
-  const lateWritesOf = perOwner(() => new Set<Promise<unknown>>())
-  const lateWritesSettled = () => Promise.allSettled(lateWritesOf() ?? [])
+  const lateWritesOf = perOwner(() => new Set<Write>())
+  const lateWrites = (): Iterable<Write> => lateWritesOf() ?? []
+  const settledWrites = (writes: Iterable<Write>) => Promise.allSettled(Array.from(writes, ({ ended }) => ended))
+  /** Waits for `writes` no longer than a cached answer may. */
+  const awaitWrites = (writes: Iterable<Write>, steps: StorageSteps) =>
+    Promise.allSettled(Array.from(writes, ({ base, ended }) => steps.run(base, () => ended)))
 
   type Change =
     { kind: "remove" | "expire" | "fill"; match: (key: string) => boolean } | { kind: "peer"; since: number }
@@ -1304,25 +1318,69 @@ export function createCache<T>(
     if (failed) throw failed.reason
   }
 
-  async function lateWrite(write: Promise<unknown>): Promise<void> {
+  function lateWrite(base: string, ended: Promise<unknown>): Promise<unknown> {
     const writes = lateWritesOf()
+    const write = { base, ended }
     writes?.add(write)
-    try {
-      await write
-    } finally {
-      writes?.delete(write)
-    }
+    const drop = () => void writes?.delete(write)
+    ended.then(drop, drop)
+    return ended
   }
 
   async function removing(match: (key: string) => boolean, work: () => Promise<void>): Promise<void> {
     const change = beginChange({ kind: "remove", match })
     try {
-      await lateWritesSettled()
-      await detach(match)
+      await settledWrites(lateWrites())
+      await settledWrites(detach(match))
       await work()
     } finally {
       runningChanges.delete(change)
     }
+  }
+
+  /**
+   * The removal `shouldInvalidateCache` asks for. It is sent to every tier, and the request waits for each no longer than for any
+   * step: a tier that has not removed the entry by then is skipped for the rest of the request.
+   */
+  async function removeFirst({ parts, steps, waitUntil, fail }: Lookup): Promise<void> {
+    const { key, match } = await named(parts, false)
+    const change = beginChange({ kind: "remove", match })
+    const writes = [...lateWrites(), ...detach(match)]
+    const removals = tiers().map((base): Write => {
+      const remove = async () => {
+        await settledWrites(writes.filter((write) => write.base === base))
+        await useStorage(base).removeItem(key)
+      }
+      return { base, ended: remove() }
+    })
+    void settledWrites(removals).then(() => runningChanges.delete(change))
+    const results = await Promise.allSettled(
+      removals.map(({ base, ended }) =>
+        steps
+          .run(base, () => ended)
+          .catch((error: unknown) => {
+            if (error !== SILENT) throw error
+            steps.leave(base)
+            waitUntil(
+              ended.catch((reason: unknown) =>
+                fail(
+                  new DiagnosticError(
+                    HAMUR_E2499,
+                    {
+                      key,
+                      name: JSON.stringify(base),
+                      reason: reason instanceof Error ? reason.message : String(reason),
+                    },
+                    { cause: reason },
+                  ),
+                ),
+              ),
+            )
+          }),
+      ),
+    )
+    const failed = results.find((result) => result.status === "rejected")
+    if (failed) throw failed.reason
   }
   const getMaxAge: ((entry: Entry<T>) => unknown) | undefined = options.getMaxAge
   const optionTags = options.tags
@@ -1349,7 +1407,7 @@ export function createCache<T>(
   let observed = 0
   let local: WeakSet<object> | undefined
   let recovering: Promise<void> | undefined
-  async function recover(): Promise<void> {
+  async function recover(steps: StorageSteps): Promise<void> {
     const next = memoryGeneration
     const memory = next ? await memoryTiers() : []
     if (memory.length) {
@@ -1357,8 +1415,8 @@ export function createCache<T>(
       const affected = (key: string) => expiredSince(key, previous)
       const change = beginChange({ kind: "peer", since: previous })
       try {
-        await lateWritesSettled()
-        await detach(affected)
+        await awaitWrites(lateWrites(), steps)
+        await awaitWrites(detach(affected), steps)
       } finally {
         runningChanges.delete(change)
       }
@@ -1369,9 +1427,9 @@ export function createCache<T>(
 
   // Apply a peer's expiration with beginChange and detach before deciding
   // whether an earlier read can still be used. Recheck after each await.
-  function recovery(key: string): Promise<void> | undefined {
+  function recovery(key: string, steps: StorageSteps): Promise<void> | undefined {
     if (observed === memoryGeneration || !expiredSince(key, observed)) return
-    return (recovering ??= recover().finally(() => {
+    return (recovering ??= recover(steps).finally(() => {
       recovering = undefined
     }))
   }
@@ -1414,13 +1472,13 @@ export function createCache<T>(
   type Found = { entry: Entry<T>; tier: number; stored: unknown }
 
   /** The entry of the first tier that holds a valid one; a tier that fails to read is a `cache` error and the next is read. */
-  async function read(key: string, fail: Fail): Promise<Found | undefined> {
+  async function read(key: string, fail: Fail, steps: StorageSteps): Promise<Found | undefined> {
     for (const [tier, base] of tiers().entries()) {
       let stored: unknown
       let record
       try {
         record = canUseRecords() ? memoryResponse(base, key) : undefined
-        stored = record ?? (await useStorage(base).getItem(key))
+        stored = record ?? (await steps.run(base, (storage) => storage.getItem(key), "read"))
       } catch (error) {
         fail(error)
         continue
@@ -1448,6 +1506,7 @@ export function createCache<T>(
     found: Found,
     watcher: ReturnType<typeof watch>,
     fail: Fail,
+    steps: StorageSteps,
   ): Promise<void> {
     try {
       let value = found.stored
@@ -1460,19 +1519,18 @@ export function createCache<T>(
       const ttl = lifeTtl(s, found.entry.life)
       const left = ttl === undefined ? undefined : ttl - (Date.now() - found.entry.mtime) / 1000
       let pending
-      while ((pending = recovery(key))) await pending
+      while ((pending = recovery(key, steps))) await pending
       // Within one owner, register the writes before a removal can run after this check.
       if ((left !== undefined && left <= 0) || watcher.moved()) return
-      await lateWrite(
-        Promise.all(
-          tiers()
-            .slice(0, found.tier)
-            .map((base) =>
-              useStorage(base)
-                .setItem(key, forTier(base, key, value), left === undefined ? undefined : { ttl: left })
-                .catch(fail),
-            ),
-        ),
+      const lifetime = left === undefined ? undefined : { ttl: left }
+      await Promise.all(
+        tiers()
+          .slice(0, found.tier)
+          .map((base) =>
+            steps
+              .run(base, (storage) => lateWrite(base, storage.setItem(key, forTier(base, key, value), lifetime)))
+              .catch(fail),
+          ),
       )
     } finally {
       watcher.end()
@@ -1516,11 +1574,18 @@ export function createCache<T>(
   }
 
   /** `expired` when an expire version moved or cannot be read, `stale` when a stale version moved. */
-  async function tagState(tags: StoredTag[] | undefined, fail: Fail): Promise<"fresh" | "stale" | "expired"> {
+  async function tagState(
+    tags: StoredTag[] | undefined,
+    fail: Fail,
+    steps: StorageSteps,
+  ): Promise<"fresh" | "stale" | "expired"> {
     if (!tags?.length) return "fresh"
     let versions: TagVersions[]
     try {
-      versions = await tagVersions(tags.map(([tag]) => tag))
+      versions = await tagVersions(
+        tags.map(([tag]) => tag),
+        steps,
+      )
     } catch (error) {
       fail(error)
       return "expired"
@@ -1540,32 +1605,35 @@ export function createCache<T>(
     known: string[],
     fail: Fail,
     event: HamurEvent | undefined,
+    steps: StorageSteps,
   ): Promise<Entry<T> | undefined> {
     const pending = seeding()
     if (pending?.has(key)) return undefined
     pending?.add(key)
     const watcher = watch(key, "memory")
     try {
-      const storage = useStorage(tiers().at(-1)!)
+      const last = tiers().at(-1)!
       const marker = `seeded:${key}`
-      if (await storage.hasItem(marker)) return undefined
+      if (await steps.run(last, (storage) => storage.hasItem(marker))) return undefined
       const found = await seed()
       if (!found || !valid(found.value) || !Number.isFinite(found.mtime) || skipsCaches(event)) return undefined
-      if ((await storage.increment(marker)) !== 1) return undefined
+      if ((await steps.run(last, (storage) => storage.increment(marker))) !== 1) return undefined
       const names = [...new Set([...known, ...(found.tags ?? []).filter((tag) => typeof tag === "string")])]
-      const fill = createFill(names)
+      const fill = createFill(names, steps)
       await settle(fill)
       await createCounters(fill)
       const tags = storedVersions(fill)
-      if (!tags || (await revalidatedSince(names, found.mtime))) return undefined
-      const existing = await read(key, fail)
+      if (!tags || (await revalidatedSince(names, found.mtime, steps))) return undefined
+      const existing = await read(key, fail, steps)
       if (existing) return existing.entry
       let recoveryWork
-      while ((recoveryWork = recovery(key))) await recoveryWork
+      while ((recoveryWork = recovery(key, steps))) await recoveryWork
       if (watcher.moved() || skipsCaches(event)) return undefined
       const entry: Entry<T> = { value: found.value, mtime: found.mtime, ...(tags.length ? { tags } : {}) }
       const ttl = lifeTtl(s, undefined)
-      await lateWrite(Promise.all(tiers().map((base) => write(base, key, entry, ttl).catch(fail))))
+      await Promise.all(
+        tiers().map((base) => steps.run(base, () => lateWrite(base, write(base, key, entry, ttl))).catch(fail)),
+      )
       return entry
     } catch (error) {
       fail(error)
@@ -1590,19 +1658,20 @@ export function createCache<T>(
     return fill.life && fill.life[0] <= maxAge ? fill.life : [maxAge, null, null]
   }
 
-  /** The matching fills in progress store nothing from here on; waits for a write one of them already began, on Workers one of its own request. */
-  async function detach(match: (key: string) => boolean): Promise<void> {
-    const writes: Promise<unknown>[] = []
+  /** The matching fills in progress store nothing from here on; gives the writes they already began, on Workers those of its own request. */
+  function detach(match: (key: string) => boolean): Write[] {
+    const writes: Write[] = []
     const own = runsOf()
     for (const [flight, pause] of retryAt) if (match(pause.key)) retryAt.delete(flight)
     for (const run of inProgress) {
       if (!match(run.key)) continue
-      inProgress.delete(run)
+      // a run that writes stays until its writes end, so a later invalidation waits for them too
+      if (!run.writes) inProgress.delete(run)
       run.detached = true
       if (run.flight !== undefined && run.runs?.get(run.flight) === run) run.runs.delete(run.flight)
-      if (run.writing && own !== undefined && run.runs === own) writes.push(run.writing)
+      if (run.writes && own !== undefined && run.runs === own) writes.push(...run.writes)
     }
-    await Promise.all(writes)
+    return writes
   }
 
   /** What storage gets for `value`; `undefined` when `serialize` throws, which is a `cache` error and leaves the fill unstored. */
@@ -1628,6 +1697,7 @@ export function createCache<T>(
     seed: Seed<T> | undefined
     event: HamurEvent | undefined
     lifetime: ReturnType<typeof fetchLifetime> | undefined
+    steps: StorageSteps
   }
 
   interface Refresh {
@@ -1641,10 +1711,10 @@ export function createCache<T>(
   }
 
   function refresh(
-    { produce, policy, fail, discard, known, event }: Lookup,
+    { produce, policy, fail, discard, known, event, steps }: Lookup,
     { s, key, flight, runs, evict, waited = false, alone = false }: Refresh,
   ): Promise<Answered<T> | typeof SKIPPED> {
-    const fill = createFill(known)
+    const fill = createFill(known, steps)
     // A different definition can refresh this key while this fill is still running.
     // Keep its generation alive even on a cold miss, before a stored entry owns it.
     const pending = pendingKeys()
@@ -1672,16 +1742,25 @@ export function createCache<T>(
 
     // A back-fill must land first, or it could put the older copy back over this fill.
     async function settleWrites() {
-      await lateWritesSettled()
+      await awaitWrites(lateWrites(), steps)
       if (started !== memoryGeneration && expiredSince(key, started) && (await memoryTiers()).length)
         run.detached = true
     }
 
-    function changeTiers(change: (base: string) => Promise<unknown>) {
+    async function changeTiers(change: (base: string) => Promise<unknown>): Promise<void> {
       const current = beginChange({ kind: "fill", match: (other) => other === key })
-      const writes = tiers().map(async (base) => change(base))
-      run.writing = Promise.all(writes.map((write) => write.catch(fail))).finally(() => runningChanges.delete(current))
-      return run.writing
+      const writes: Write[] = (run.writes = [])
+      const waited = tiers().map((base) =>
+        steps
+          .run(base, () => {
+            const ended = (async () => change(base))()
+            writes.push({ base, ended })
+            return ended
+          })
+          .catch(fail),
+      )
+      void settledWrites(writes).then(() => runningChanges.delete(current))
+      await Promise.all(waited)
     }
 
     const removeEntry = (base: string) => useStorage(base).removeItem(key)
@@ -1816,7 +1895,9 @@ export function createCache<T>(
       .finally(() => {
         pending?.drop(key)
         liveFills.delete(fill)
-        inProgress.delete(run)
+        const ended = () => void inProgress.delete(run)
+        if (run.writes?.length) void settledWrites(run.writes).then(ended)
+        else ended()
         if (runs?.get(flight) === run) runs.delete(flight)
       })
     inProgress.add(run)
@@ -1828,12 +1909,12 @@ export function createCache<T>(
   }
 
   async function lookup(input: Lookup, span?: RecordingSpan): Promise<Answered<T> | typeof SKIPPED> {
-    const { parts, waitUntil, fail, discard, hit, known, seed, event, lifetime } = input
+    const { parts, waitUntil, fail, discard, hit, known, seed, event, lifetime, steps } = input
     const requested = sequence
     const s = settings(lifetime)
     const key = await storageKey(parts)
     let pending
-    while ((pending = recovery(key))) await pending
+    while ((pending = recovery(key, steps))) await pending
     const runs = runsOf()
     const flight = lifetime ? key + ":" + lifetime.id : key
     const running = runs?.get(flight)
@@ -1847,14 +1928,14 @@ export function createCache<T>(
     let found: Found | undefined
     const watcher = watch(key, (fixed?.length ?? 0) > 1 || s.staleIfError !== undefined ? "memory" : "local")
     try {
-      found = await read(key, fail)
+      found = await read(key, fail, steps)
     } finally {
       // with staleIfError the read entry may answer a failed fill, unless a change of its key began since
       if (!found?.tier && !(found && s.staleIfError !== undefined)) watcher.end()
     }
     /** An entry a later tier answers with is written back to the earlier ones; one that misses is left to the fill. */
     const served = () => {
-      if (found?.tier) waitUntil(backfill(s, key, found, watcher, fail))
+      if (found?.tier) waitUntil(backfill(s, key, found, watcher, fail, steps))
       else watcher.end()
     }
     const answer = (entry: Entry<T>) => ({
@@ -1871,8 +1952,8 @@ export function createCache<T>(
     /** The entry past its stale window that `staleIfError` still serves when the fill fails. */
     let rescue: Entry<T> | undefined
     const planting = seed && !found && !skipsCaches(event)
-    const entry = found?.entry ?? (planting ? await planted(s, key, seed, known, fail, event) : undefined)
-    const state = entry && !skipsCaches(event) ? await tagState(entry.tags, fail) : undefined
+    const entry = found?.entry ?? (planting ? await planted(s, key, seed, known, fail, event, steps) : undefined)
+    const state = entry && !skipsCaches(event) ? await tagState(entry.tags, fail, steps) : undefined
     if (skipsCaches(event)) {
       watcher.end()
       return SKIPPED
@@ -1912,7 +1993,7 @@ export function createCache<T>(
     }
     // A previous failure may let this read serve stale without starting a fill.
     if (rescue) {
-      while ((pending = recovery(key))) await pending
+      while ((pending = recovery(key, steps))) await pending
       if (watcher.moved()) rescue = undefined
     }
     if (!rescue) watcher.end()
@@ -1953,8 +2034,8 @@ export function createCache<T>(
       // an invalidate, expire or newer write of the key since the read means the entry may no longer be served, and a request that left the caches gets none
       if (!rescue || watcher.moved() || skipsCaches(event)) throw error
       // a revalidateTag during the fill moves no key, only the tag's version
-      if ((await tagState(rescue.tags, fail)) === "expired") throw error
-      while ((pending = recovery(key))) await pending
+      if ((await tagState(rescue.tags, fail, steps)) === "expired") throw error
+      while ((pending = recovery(key, steps))) await pending
       if (watcher.moved() || skipsCaches(event)) throw error
       reportOnce(call, fail)(error)
       return { ...stale(rescue), rescued: true }
@@ -1966,6 +2047,7 @@ export function createCache<T>(
   /**
    * A `cache <name>` span while the request running now is sampled; the answer's tags join the fill it was read in. `SKIPPED` when
    * `event`, the request that asks (default the one running now), left the caches before its answer or its fill began.
+   * `invalidated` removes the entry first.
    */
   async function get(
     parts: string[],
@@ -1987,10 +2069,16 @@ export function createCache<T>(
     seed?: Seed<T>,
     event?: HamurEvent,
     lifetime?: ReturnType<typeof fetchLifetime>,
+    invalidated?: boolean,
   ): Promise<T | typeof SKIPPED> {
     const outer = outerFill()
     const trace = activeTrace()
-    const input = { parts, produce, waitUntil, fail, policy, discard, hit, known, seed, event, lifetime }
+    const report: Fail = (error) => {
+      if (error !== SILENT) fail(error)
+    }
+    const steps = storageSteps(event, waitUntil, fail)
+    const input = { parts, produce, waitUntil, fail: report, policy, discard, hit, known, seed, event, lifetime, steps }
+    if (invalidated) await removeFirst(input)
     const answered = !trace?.span
       ? await lookup(input)
       : await inSpan(trace, `cache ${name}`, { "hamur.cache.name": name }, (span) => lookup(input, span))
@@ -2026,8 +2114,8 @@ export function createCache<T>(
     const { key, match } = await named(parts, prefix)
     const change = beginChange({ kind: "expire", match })
     try {
-      await lateWritesSettled()
-      await detach(match)
+      await settledWrites(lateWrites())
+      await settledWrites(detach(match))
       await everyTier(async (storage, base) => {
         const keys = prefix ? await storage.getKeys(key) : [key]
         await Promise.all(keys.map((item) => expireItem(storage, base, item)))
@@ -2049,7 +2137,7 @@ export function createCache<T>(
         if (watcher.moved()) return
         const lifetime = ttl === undefined ? undefined : { ttl }
         const writing = record && writeMemoryResponse(base, item, { ...record, expired: true }, lifetime)
-        await lateWrite(writing ?? storage.setItem(item, { ...entry, expired: true }, lifetime))
+        await lateWrite(base, writing ?? storage.setItem(item, { ...entry, expired: true }, lifetime))
       } finally {
         watcher.end()
       }
@@ -2136,7 +2224,6 @@ export function defineCachedFunction<Args extends unknown[], R>(
     const invalidated = await hooks.invalidate(args)
     const tags = await cache.tags(args)
     if (skipsCaches(event)) return fn(...args)
-    if (invalidated) await cache.remove([key])
     const answer: { entry?: CacheEntry<R>; status?: "hit" | "stale" | "miss" } = {}
     const value = await cache.get(
       [key],
@@ -2157,6 +2244,8 @@ export function defineCachedFunction<Args extends unknown[], R>(
       },
       undefined,
       event,
+      undefined,
+      invalidated,
     )
     if (value === SKIPPED) return fn(...args)
     return transform && answer.entry && answer.status ? transform(answer.entry, { status: answer.status }) : value
@@ -2640,7 +2729,6 @@ export function cachedHandler<T>(
     const parts = [methodKey(await keyOf(fork), event.method), variant]
     const tags = [...(await cache.tags([fork])), ...implicit(fork)]
     if (skipsCaches(event)) return undefined
-    if (invalidated) await cache.remove(parts)
     let handOver: HandOver | undefined
     let handed = false
     const streamed =
@@ -2683,6 +2771,8 @@ export function cachedHandler<T>(
           )
         }),
       event,
+      undefined,
+      invalidated,
     )
     let value: Produced | typeof SKIPPED
     if (streamed) {
