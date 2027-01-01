@@ -936,6 +936,52 @@ describe.skipIf(!ported)('<CameraCapture />', () => {
       expect(said()).toBe('Code found')
     })
 
+    it('runs a replacement detector while the old one is pending and ignores its failure', async () => {
+      const camera = installCamera()
+      const pending = Promise.withResolvers<never>()
+      const detector = { detect: vi.fn(() => pending.promise) }
+      const replacement = scripted([['new']])
+      const onDetect = vi.fn()
+      const onError = vi.fn()
+      const rootProps = { detector, onDetect, onError, detectInterval: 10000 }
+      const { setProps } = await render(<Camera rootProps={rootProps} />)
+      await goLive(camera)
+      expect(detector.detect).toHaveBeenCalledTimes(1)
+
+      await setProps({ rootProps: { ...rootProps, detector: replacement } })
+      await waitFor(() => expect(values(onDetect)).toEqual([[code('new')]]))
+      await act(async () => pending.reject(new Error('old detector')))
+      await flush()
+      await setProps({ rootProps: { ...rootProps, detector: replacement } })
+      expect(onError).not.toHaveBeenCalled()
+      expect(replacement.detect).toHaveBeenCalledTimes(1)
+      expect(status()).toBe('live')
+    })
+
+    it('waits for a reselected detector but discards its earlier result', async () => {
+      const camera = installCamera()
+      const pending = Promise.withResolvers<ReturnType<typeof code>[]>()
+      const detector = scripted([['current']])
+      detector.detect.mockReturnValueOnce(pending.promise)
+      const other = Promise.withResolvers<ReturnType<typeof code>[]>()
+      const onDetect = vi.fn()
+      const rootProps = { detector, onDetect, detectInterval: 5 }
+      const { setProps } = await render(<Camera rootProps={rootProps} />)
+      await goLive(camera)
+      expect(detector.detect).toHaveBeenCalledTimes(1)
+
+      const replacement = { detect: vi.fn(() => other.promise) }
+      await setProps({ rootProps: { ...rootProps, detector: replacement } })
+      expect(replacement.detect).toHaveBeenCalledTimes(1)
+      await setProps({ rootProps })
+      expect(detector.detect).toHaveBeenCalledTimes(1)
+      await act(async () => pending.resolve([code('old')]))
+      await waitFor(() => expect(values(onDetect)).toEqual([[code('current')]]))
+      await act(async () => other.resolve([code('other')]))
+      await flush()
+      expect(values(onDetect)).toEqual([[code('current')]])
+    })
+
     it('runs on the Video only while the camera is live and the page is visible', async () => {
       const camera = installCamera()
       const detector = scripted([[]])

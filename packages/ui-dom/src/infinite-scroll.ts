@@ -399,13 +399,12 @@ export class InfiniteScrollController {
       if (side === 'start') this.#clearStartRecord()
       throw error
     }
-    if (abort.signal.aborted) {
+    if (abort.signal.aborted || details.isCanceled) {
+      if (runtime.calling === abort) {
+        runtime.calling = false
+        if (side === 'start') this.#clearStartRecord()
+      }
       if (isThenable(result)) result.then(undefined, () => {})
-      return false
-    }
-    if (details.isCanceled) {
-      runtime.calling = false
-      if (side === 'start') this.#clearStartRecord()
       return false
     }
     runtime.abort?.abort()

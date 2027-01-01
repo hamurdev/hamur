@@ -744,6 +744,36 @@ describe.skipIf(!ported)('<InfiniteScroll />', () => {
       expect(trigger().getAttribute('aria-disabled')).not.toBe('true')
     })
 
+    it('handles a canceled load rejecting without affecting a retry', async () => {
+      const source = createSource({ mode: 'promise' })
+      const canceled = Promise.withResolvers<void>()
+      // Keep a regression from leaking an unhandled rejection into the test runner.
+      void canceled.promise.catch(() => {})
+      const then = vi.spyOn(canceled.promise, 'then')
+      let first = true
+      const onLoadMore: typeof source.load = (details) => {
+        if (!first) return source.load(details)
+        first = false
+        details.cancel()
+        return canceled.promise
+      }
+      const { user } = await render(<Posts source={source} rootProps={{ onLoadMore }} />)
+
+      await clickTrigger(user)
+      expect(then.mock.calls[0]?.[1]).toBeTypeOf('function')
+      expect(sentinel()).toHaveAttribute('data-status', 'idle')
+      await clickTrigger(user)
+      expect(sentinel()).toHaveAttribute('data-status', 'loading')
+
+      expect(feed()).toHaveAttribute('aria-busy', 'true')
+      await perform(() => canceled.reject(new Error('Canceled load')))
+      await settle()
+      expect(sentinel()).toHaveAttribute('data-status', 'loading')
+      await finish(source)
+      expect(sentinel()).toHaveAttribute('data-status', 'idle')
+      expect(feed()).not.toHaveAttribute('aria-busy')
+    })
+
     it('lets the same call start a load when the app does not cancel it', async () => {
       const source = createSource({ mode: 'promise' })
       const { user } = await render(<Posts source={source} />)

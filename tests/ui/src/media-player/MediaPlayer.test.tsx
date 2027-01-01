@@ -1849,6 +1849,57 @@ describe.skipIf(!ported)('<MediaPlayer />', () => {
       ])
     })
 
+    it('announces a keyboard play that joins a pending button press', async () => {
+      const onPlayingChange = vi.fn()
+      await renderLoaded(<Basic rootProps={{ onPlayingChange }} />)
+      const messages = watchRegion(region())
+      fake().holdPlay = true
+      await press(button('play'))
+      await focus(root())
+      await pressKey(root(), 'k')
+      expect(fake().callsOf('play')).toHaveLength(2)
+      expect(onPlayingChange).not.toHaveBeenCalled()
+      await fake().releasePlay()
+      expect(reasons(onPlayingChange)).toEqual(['trigger-press'])
+      expect(messages()).toEqual(['Playing'])
+    })
+
+    it('keeps a pending keyboard play when a later button press rejects', async () => {
+      const onPlayError = vi.fn()
+      const onPlayingChange = vi.fn()
+      await renderLoaded(<Basic rootProps={{ onPlayError, onPlayingChange }} />)
+      const messages = watchRegion(region())
+      await focus(root())
+      fake().holdPlay = true
+      await pressKey(root(), 'k')
+      expect(fake().callsOf('play')).toHaveLength(1)
+      fake().playError = 'NotAllowedError'
+      await press(button('play'))
+      expect(reasons(onPlayError)).toEqual(['trigger-press'])
+      expect(onPlayingChange).not.toHaveBeenCalled()
+      await fake().releasePlay()
+      expect(reasons(onPlayingChange)).toEqual(['keyboard'])
+      expect(messages()).toEqual(['Playing'])
+    })
+
+    it('keeps a Play button press silent after a rejected keyboard shortcut', async () => {
+      const onPlayError = vi.fn()
+      const onPlayingChange = vi.fn()
+      await renderLoaded(<Basic rootProps={{ onPlayError, onPlayingChange }} />)
+      const messages = watchRegion(region())
+      await focus(root())
+      fake().playError = 'NotAllowedError'
+
+      await pressKey(root(), 'k')
+      expect(reasons(onPlayError)).toEqual(['keyboard'])
+      expect(root()).toHaveAttribute('data-paused')
+
+      await press(button('play'))
+      expect(values(onPlayingChange)).toEqual([true])
+      expect(reasons(onPlayingChange)).toEqual(['trigger-press'])
+      expect(messages()).toEqual([])
+    })
+
     it('announces nothing for a button press or a slider key', async () => {
       await renderLoaded(<Basic />)
       const messages = watchRegion(region())

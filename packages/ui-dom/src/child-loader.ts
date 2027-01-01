@@ -43,6 +43,7 @@ export class ValueList {
 interface Selection {
   model: TreeModel
   value: unknown[]
+  enabled?: boolean
   cascadeValue: TreeCascadeValue
 }
 
@@ -94,12 +95,14 @@ export interface ChildLoaderParams {
   getRenderedCount(value: unknown): number
 }
 
+interface ChildLoad {
+  value: unknown
+  controller: AbortController
+  result?: Promise<number | null>
+}
+
 export class ChildLoader {
-  private loads: Array<{
-    value: unknown
-    controller: AbortController
-    result?: Promise<number | null>
-  }> = []
+  readonly #loads = new Set<ChildLoad>()
   readonly errors: ValueList
   readonly emptied: ValueList
   readonly loaded: ValueList
@@ -109,14 +112,6 @@ export class ChildLoader {
     this.errors = new ValueList(comparer)
     this.emptied = new ValueList(comparer)
     this.loaded = new ValueList(comparer)
-  }
-
-  #matches(a: unknown, b: unknown) {
-    return (
-      a !== undefined &&
-      b !== undefined &&
-      compareItemEquality(a, b, this.getParams().isItemEqualToValue)
-    )
   }
 
   /** Whether opening the parent loads its children first: they are not known and never loaded. */
@@ -129,6 +124,53 @@ export class ChildLoader {
   }
 
   #lifetime = 0
+
+  /** Recheck the live parent after loading, before committing an expansion. */
+  expand<Reason extends string>(
+    node: TreeNode,
+    reason: Reason,
+    event: Event | undefined,
+    read: () => {
+      disabled: boolean
+      getExpanded(): readonly unknown[]
+      commitExpanded(
+        next: unknown[],
+        reason: Reason,
+        event: Event | undefined,
+        extra: { item: unknown; open: true },
+      ): boolean
+    },
+    needsLoad: boolean,
+  ) {
+    const lifetime = this.#lifetime
+    const open = (parent: TreeNode, count?: number) => {
+      const latest = read()
+      const current = latest.getExpanded()
+      const item = parent.value
+      if (count !== undefined) {
+        if (
+          parent.children === undefined ||
+          (reason !== 'none' && (latest.disabled || parent.disabled))
+        )
+          return
+        if (createTreeValueMatcher(current, this.getParams().isItemEqualToValue)(item)) return
+      }
+      if (!latest.commitExpanded([...current, item], reason, event, { item, open: true })) return
+      if (lifetime !== this.#lifetime) return
+      if (count !== undefined) this.announceLoaded(parent, count)
+      else {
+        const params = this.getParams()
+        params.announce({ type: 'expanded', name: params.getName(parent) })
+      }
+    }
+    if (!needsLoad) return open(node)
+    if (this.isLoading(node.value)) return
+    void this.load(node).then((count) => {
+      if (!count || lifetime !== this.#lifetime) return
+      const parent = this.getParams().getSelection().model.find(node.value)
+      if (parent) open(parent, count)
+    })
+  }
 
   /** Tree and Treegrid expand known siblings immediately, then only those still closed. */
   expandSiblings(
@@ -188,7 +230,7 @@ export class ChildLoader {
     const lifetime = this.#lifetime
     const apply = (loaded: boolean): boolean => {
       const current = this.getParams().getSelection()
-      if ('enabled' in current && current.enabled === false) return false
+      if (current.enabled === false) return false
       const next = compute(current, loaded)
       if (!next) return false
       if (current.cascadeValue === 'leaves' && this.getParams().loadChildren) {
@@ -198,10 +240,7 @@ export class ChildLoader {
           (node) => !previous.has(node) && needsLoad(node),
         )
         if (pending.length) {
-          const loads = pending.map((node) => {
-            const active = this.loads.find((load) => this.#matches(load.value, node.value))
-            return active?.result ?? this.load(node)
-          })
+          const loads = pending.map((node) => this.#active(node.value)?.result ?? this.load(node))
           void Promise.all(loads).then((counts) => {
             if (counts.includes(null)) return
             // Wait for the application to render the loaded children.
@@ -229,37 +268,52 @@ export class ChildLoader {
     return apply(false)
   }
 
+  #active(value: unknown) {
+    if (value === undefined) return
+    for (const load of this.#loads) {
+      if (
+        load.value !== undefined &&
+        compareItemEquality(load.value, value, this.getParams().isItemEqualToValue)
+      )
+        return load
+    }
+  }
+
   isLoading(value: unknown) {
-    return this.loads.some((load) => this.#matches(load.value, value))
+    return Boolean(this.#active(value))
   }
 
   hasError(value: unknown) {
     return this.errors.has(value)
   }
 
+  /** Detach before notifying abort listeners, which can request the parent again. */
   abort(value: unknown) {
-    const kept = []
-    for (const load of this.loads) {
-      if (this.#matches(load.value, value)) {
-        load.controller.abort()
-      } else {
-        kept.push(load)
-      }
-    }
-    if (kept.length !== this.loads.length) {
-      this.loads = kept
-      this.getParams().onChange()
-    }
+    let load = this.#active(value)
+    if (!load) return false
+    // A changed comparer may now identify several pending requests as the same parent.
+    const canceled = []
+    do {
+      this.#loads.delete(load)
+      canceled.push(load.controller)
+      load = this.#active(value)
+    } while (load)
+    for (const controller of canceled) controller.abort()
+    this.getParams().onChange()
+    return true
   }
 
   /** Loads the children of a parent; resolves with their number, `-1` when unknown, or `null`. */
   load(node: TreeNode): Promise<number | null> {
     const params = this.getParams()
     const value = node.value
-    this.abort(value)
+    if (this.abort(value)) {
+      const retry = this.#active(value)?.result
+      if (retry) return retry
+    }
     const controller = new AbortController()
-    const load: (typeof this.loads)[number] = { value, controller }
-    this.loads = [...this.loads, load]
+    const load: ChildLoad = { value, controller }
+    this.#loads.add(load)
     this.errors.delete(value)
     params.onChange()
     const name = params.getName(node)
@@ -272,7 +326,7 @@ export class ChildLoader {
     }
     const finish = () => {
       if (controller.signal.aborted) return null
-      this.loads = this.loads.filter((load) => load.controller !== controller)
+      this.#loads.delete(load)
       const latest = this.getParams()
       if (latest.getSelection().model.find(value)) return latest
       latest.onChange()
@@ -314,7 +368,9 @@ export class ChildLoader {
       params.announce({ type: 'loaded', name, count })
       return
     }
+    const lifetime = this.#lifetime
     setTimeout(() => {
+      if (lifetime !== this.#lifetime) return
       const latest = this.getParams()
       latest.announce({ type: 'loaded', name, count: latest.getRenderedCount(node.value) })
     }, 0)
@@ -323,9 +379,9 @@ export class ChildLoader {
   /** Aborts every load. */
   dispose() {
     this.#lifetime += 1
-    for (const load of this.loads) {
+    for (const load of this.#loads) {
       load.controller.abort()
     }
-    this.loads = []
+    this.#loads.clear()
   }
 }

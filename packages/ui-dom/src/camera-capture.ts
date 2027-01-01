@@ -251,8 +251,8 @@ function createCameraCaptureRuntime(context: {
   let isEncoding = false
   let confirming: { reason: CameraCaptureCaptureReason; event: Event | undefined } | null = null
   let seen: CameraCaptureSeenCodes = new Map()
-  let isDetecting = false
-  let isWaiting = false
+  const pendingDetectors = new WeakSet<CameraCaptureDetector>()
+  let activeDetector: CameraCaptureDetector | undefined
   let brokenDetector: CameraCaptureDetector | null = null
   /** A start that waits until the Root is displayed. */
   let waiting: Source | null = null
@@ -346,7 +346,7 @@ function createCameraCaptureRuntime(context: {
 
   const stopDetection = () => {
     detection.clear()
-    isWaiting = false
+    activeDetector = undefined
   }
 
   /** Lets the camera go, and whatever was asked of it. */
@@ -686,15 +686,16 @@ function createCameraCaptureRuntime(context: {
 
   const detect = () => {
     const { detector } = options
-    if (!detector || detector === brokenDetector || isDetecting || isWaiting) return
+    // A replacement may run immediately. Returning to a busy detector waits for it, but
+    // does not revive its old result.
+    if (activeDetector !== detector) activeDetector = undefined
+    if (!detector || detector === brokenDetector || detection.isStarted()) return
     if (!video || !root || !state.ready || ownerDocument(root).hidden) return
-    if (state.status !== 'live') return
-    isDetecting = true
-    const known = seen
+    if (state.status !== 'live' || pendingDetectors.has(detector)) return
+    activeDetector = detector
+    pendingDetectors.add(detector)
     const source = video
-    // A new session, also a retake on the same track, begins with a `seen` of its own.
-    const isCurrent = () =>
-      seen === known && state.status === 'live' && options.detector === detector
+    const isCurrent = () => activeDetector === detector && options.detector === detector
     const run = async () => detector.detect(source)
     run()
       .then(
@@ -713,13 +714,10 @@ function createCameraCaptureRuntime(context: {
         },
       )
       .finally(() => {
-        isDetecting = false
-        if (!root) return
-        isWaiting = true
-        detection.start(options.detectInterval, () => {
-          isWaiting = false
-          detect()
-        })
+        pendingDetectors.delete(detector)
+        if (root && state.status === 'live' && options.detector === detector) {
+          detection.start(options.detectInterval, detect)
+        }
       })
   }
 

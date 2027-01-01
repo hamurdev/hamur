@@ -295,6 +295,8 @@ export class InlineCompletionController {
     const Mutations = win.MutationObserver
     if (Mutations) {
       const observer = new Mutations(() => {
+        // Preventing edits can interrupt the IME without compositionend or blur.
+        if (element.readOnly || element.disabled) this.composing = false
         this.refresh()
         this.place()
       })
