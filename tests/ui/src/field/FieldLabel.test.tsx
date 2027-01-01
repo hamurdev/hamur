@@ -26,6 +26,67 @@ describe('Field control', () => {
   const { render } = createRenderer()
 
   it.each([
+    { name: 'drops', canceled: false },
+    { name: 'keeps', canceled: true },
+  ])('$name debounced validation on form reset', async ({ canceled }) => {
+    const validate = vi.fn((_value: unknown) => 'Invalid x')
+    await render(
+      <form data-testid="form">
+        <Field.Root validate={validate} validationMode="onChange" validationDebounceTime={100}>
+          <Field.Control />
+        </Field.Root>
+      </form>,
+    )
+    const input = screen.getByRole('textbox') as HTMLInputElement
+    const form = screen.getByTestId('form') as HTMLFormElement
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await fireEvent.input(input, { target: { value: 'x' } })
+      expect(validate).not.toHaveBeenCalled()
+      if (canceled)
+        form.addEventListener('reset', (event) => event.preventDefault(), { once: true })
+      await act(async () => form.reset())
+      expect(input).toHaveValue(canceled ? 'x' : '')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(validate.mock.calls.map(([value]) => value)).toEqual(canceled ? ['x'] : [])
+      expect(input.validity.customError).toBe(canceled)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    { name: 'drops', canceled: false },
+    { name: 'keeps', canceled: true },
+  ])('$name pending validation on form reset (canceled: $canceled)', async ({ canceled }) => {
+    const result = Promise.withResolvers<string>()
+    const validate = vi.fn((_value: unknown) => result.promise)
+    const { user } = await render(
+      <form data-testid="form">
+        <Field.Root validate={validate} validationMode="onChange">
+          <Field.Control />
+          <Field.Error data-testid="error" />
+        </Field.Root>
+      </form>,
+    )
+    const input = screen.getByRole('textbox') as HTMLInputElement
+    const form = screen.getByTestId('form') as HTMLFormElement
+    await user.type(input, 'x')
+    expect(validate.mock.calls.map(([value]) => value)).toEqual(['x'])
+    expect(input.validity.customError).toBe(false)
+
+    if (canceled) form.addEventListener('reset', (event) => event.preventDefault(), { once: true })
+    await act(async () => form.reset())
+    expect(input).toHaveValue(canceled ? 'x' : '')
+    await act(async () => result.resolve('Invalid x'))
+
+    expect(input.validity.customError).toBe(canceled)
+    expect(screen.queryByTestId('error')?.textContent ?? '').toBe(canceled ? 'Invalid x' : '')
+  })
+
+  it.each([
     { name: 'during composition', isComposing: true, keyCode: 13 },
     { name: 'after compositionend', isComposing: false, keyCode: 229 },
   ])('leaves IME Enter $name to the input', async ({ isComposing, keyCode }) => {

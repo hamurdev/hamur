@@ -18,8 +18,7 @@ import {
   DataTableSortTrigger,
   DataTableViewOptions,
 } from '../../solid/data-table.tsx'
-import { registry } from '../../registry.ts'
-import { buildRegistry } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { checkboxClassName } from '../../styles/checkbox.ts'
 import * as styles from '../../styles/data-table.ts'
 import {
@@ -283,7 +282,9 @@ describe('DataTable', () => {
   })
 
   it('uses the pagination labels for the page size and hidden button text', async () => {
-    await render(() => <DataTablePagination itemCount={5} pageSizeOptions={[2, 10]} labels={pageLabels} />)
+    await render(() => (
+      <DataTablePagination itemCount={5} pageSizeOptions={[2, 10]} labels={pageLabels} />
+    ))
     expect(paginationText(pagination())).toEqual(Object.values(pageLabels))
   })
 
@@ -353,7 +354,7 @@ describe('DataTable', () => {
 })
 
 describe('the emitted data-table item', () => {
-  const item = buildRegistry({ entries: registry }).items.solid!['data-table']
+  const item = registryItems('solid')['data-table']
 
   it('pins no package but the headless one and depends on the Table, Dropdown Menu, Checkbox and Button items', () => {
     expect(item.dependencies).toEqual(['@hamur/ui-solid'])

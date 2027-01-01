@@ -2,8 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { registry } from '../../registry.ts'
-import { buildRegistry, ROOT } from '../../scripts/build-registry.ts'
+import { ROOT } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 
 // The emitted `data-table` item and its registry dependencies, placed as `npx shadcn add` places
 // them, with shadcn's payments example as the app's own file, type-checked under the strict
@@ -138,7 +138,7 @@ function placed(target: string) {
 
 /** Writes `data-table` and every item it depends on; returns the written paths, app-relative. */
 function writeDataTableApp() {
-  const items = buildRegistry({ entries: registry }).items.react!
+  const items = registryItems('react')
   rmSync(DIR, { recursive: true, force: true })
   const written: string[] = []
   const seen = new Set<string>()
@@ -207,7 +207,7 @@ describe('the emitted data-table item in a blank app', () => {
   })
 
   it("pins no package but the headless one and imports only it, React and the item's files", () => {
-    const item = buildRegistry({ entries: registry }).items.react!['data-table']
+    const item = registryItems('react')['data-table']
     expect(item.dependencies).toEqual(['@hamur/ui-react'])
     const content = item.files![0].content
     const packages = [...content.matchAll(/from '([^.@][^']*|@[^/']+\/[^/']+)[^']*'/g)].map(

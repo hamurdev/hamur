@@ -2181,6 +2181,33 @@ describe.skipIf(!ported)('<CurrencyInput />', () => {
       expect(hidden().value).toBe('1234.5')
     })
 
+    it.each([
+      { name: 'an accepted', canceled: false, value: '12', reason: 'form-reset' },
+      { name: 'a canceled', canceled: true, value: '5', reason: 'input-change' },
+    ])('ends composition with $value after $name reset', async ({ canceled, value, reason }) => {
+      const onValueChange = vi.fn()
+      await render(<InForm rootProps={{ defaultValue: '12', onValueChange }} />)
+      await focus(input())
+      await selectAll(input())
+      await typeKeys(input(), '9')
+      await selectAll(input())
+      const session = composition(input())
+      await session.start()
+      await session.update('５')
+      expect(input().value).toBe('５')
+      expect(entries(form())).toEqual([['price', '9']])
+
+      if (canceled) form().addEventListener('reset', (event) => event.preventDefault())
+      await resetForm(form())
+      expect(entries(form())).toEqual([['price', canceled ? '9' : '12']])
+      expect(input().value).toBe(canceled ? '５' : money(P, '12'))
+      await session.end('５')
+
+      expect(input().value).toBe(money(P, value, canceled ? 0 : undefined))
+      expect(entries(form())).toEqual([['price', value]])
+      expect(reasons(onValueChange)).toEqual(['input-change', reason])
+    })
+
     it('keeps the value when a reset listener calls preventDefault(), and calls nothing for a reset at defaultValue', async () => {
       const onValueChange = vi.fn()
       const onUntouchedChange = vi.fn()

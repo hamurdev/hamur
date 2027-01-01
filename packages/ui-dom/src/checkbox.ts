@@ -22,9 +22,11 @@ import type {
   Linked,
   PartContext,
   ResolvedOptions,
+  Tracker,
 } from '@hamur/ui-core/primitive/index'
 import { createAnimationsFinished, getAnimationsBatched } from './popups/animations'
 import { Frame } from './popups/timeout'
+import { syncDefaultChecked } from './root-input'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 
 /**
@@ -279,40 +281,31 @@ function bindGroupChild(instance: AnyInstance, element: Element, part: PartConte
     last?.[1]()
     return [key, key[0] ? run() : () => {}] as typeof id
   }
-  let current: { group: Group | undefined; value: string | undefined; parent: boolean } = {
-    group: undefined,
-    value: undefined,
-    parent: false,
-  }
-  const register = (off: boolean) => {
-    const { group, value, parent } = current
-    const api = group?.instance.api as CheckboxGroupApi | undefined
-    const own = !off && withParent(group) && value !== undefined
-    id = sync([own && !parent && element.id ? api : undefined, value, element.id], id, () =>
-      api!.registerChild(value!, element.id),
-    )
-    const flag =
-      isDisabled(instance.state as never, instance.options as never) ||
-      Boolean((instance.options as CheckboxFlags).readOnly)
-    disabled = sync([own ? api : undefined, value, flag], disabled, () =>
-      api!.setChildDisabled(value!, flag),
-    )
-  }
-  const stop = instance.watch((tracker) => {
+  const register = (tracker?: Tracker) => {
     const { state, options } = instance.view(tracker) as unknown as {
       state: CheckboxView
       options: CheckboxFlags
     }
-    current = { group: state.group, value: itemValue(state, options), parent: options.parent }
-    isDisabled(state, options)
-    void options.readOnly
-    register(false)
-  })
-  const stopProps = part.watchProps?.(() => register(false))
+    const { group } = state
+    const value = itemValue(state, options)
+    const { parent } = options
+    const api = group?.instance.api as CheckboxGroupApi | undefined
+    const own = withParent(group) && value !== undefined
+    id = sync([own && !parent && element.id ? api : undefined, value, element.id], id, () =>
+      api!.registerChild(value!, element.id),
+    )
+    const flag = isDisabled(state, options) || Boolean(options.readOnly)
+    disabled = sync([own ? api : undefined, value, flag], disabled, () =>
+      api!.setChildDisabled(value!, flag),
+    )
+  }
+  const stop = instance.watch(register)
+  const stopProps = part.watchProps?.(register)
   return () => {
     stop()
     stopProps?.()
-    register(true)
+    id?.[1]()
+    disabled?.[1]()
   }
 }
 
@@ -478,12 +471,14 @@ export const checkboxPrimitive = /* @__PURE__ */ definePrimitive({
       },
       attachInput(element) {
         return instance.watch((tracker) => {
-          const view = instance.view(tracker) as unknown as {
+          const { state, options } = instance.view(tracker) as unknown as {
             state: CheckboxView
             options: CheckboxFlags
           }
-          isChecked(view.state, view.options)
-          element.indeterminate = isIndeterminate(view.state, view.options)
+          const checked = isChecked(state, options)
+          const { group } = state
+          syncDefaultChecked(element, group ? group.options.value : options.checked, checked)
+          element.indeterminate = isIndeterminate(state, options)
         })
       },
     }

@@ -11,8 +11,8 @@ import {
   tableRowClassName,
 } from '../../styles/table.ts'
 import { cn } from '../../styles/utils.ts'
-import { registry } from '../../registry.ts'
-import { buildRegistry, stripHeader } from '../../scripts/build-registry.ts'
+import { stripHeader } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { pageLabels, paginationText, payments } from '../data-table-fixture.ts'
 import MergedFixture from './fixtures/DataTableMergedFixture.svelte'
 import PaymentsFixture from './fixtures/DataTablePaymentsFixture.svelte'
@@ -237,7 +237,7 @@ describe('DataTable', () => {
 })
 
 describe('the emitted Svelte data-table item', () => {
-  const item = buildRegistry({ entries: registry }).items.svelte!['data-table']
+  const item = registryItems('svelte')['data-table']
   const file = (name: string) =>
     stripHeader(item.files!.find((entry) => entry.target === `@ui/data-table/${name}`)!.content)
 

@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { registry } from '../../registry.ts'
-import { buildRegistry, ROOT } from '../../scripts/build-registry.ts'
+import { ROOT } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 
 // The emitted group 3 Angular items and their registry dependencies, placed as `npx shadcn add`
 // places them, with an app file per item that uses it as the docs do, type-checked with `ngc`
@@ -211,12 +211,9 @@ function placed(target: string) {
   return join('src', target.replace(/^@ui\//, 'components/ui/').replace(/^@lib\//, 'lib/'))
 }
 
-let built: ReturnType<typeof buildRegistry> | undefined
-const build = () => (built ??= buildRegistry({ entries: registry }))
-
 /** Writes `names` and every item they depend on, and each one's example; returns the item paths. */
 function writeGroup3App(names: string[]) {
-  const items = build().items.angular!
+  const items = registryItems('angular')
   rmSync(DIR, { recursive: true, force: true })
   const written: string[] = []
   const seen = new Set<string>()
@@ -330,7 +327,7 @@ describe('the emitted group 3 Angular items in a blank app', () => {
   it.each(names.map((name) => ({ name })))(
     '$name lists the packages its file imports, the libraries pinned',
     ({ name }) => {
-      const item = build().items.angular![name]
+      const item = registryItems('angular')[name]
       expect(item.dependencies).toEqual(angularGroup3[name])
       const pinned = angularGroup3[name].map((dependency) =>
         dependency.replace(/(?<=.)@[^/]*$/, ''),

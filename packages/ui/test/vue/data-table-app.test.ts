@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { registry } from '../../registry.ts'
-import { buildRegistry } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { importedPackages, itemAppTypeErrors, writeItemApp } from './group3-app.ts'
 
 // The emitted Vue `data-table` item with a payments example as the app's own component, type-checked with vue-tsc under the strict tsconfig of Vite's vue-ts template.
@@ -100,7 +99,7 @@ const rows = computed(() =>
 describe('the emitted Vue data-table item in a blank app', () => {
   let written: string[] = []
   beforeAll(() => {
-    written = writeItemApp(registry, 'data-table', { 'src/Payments.vue': example })
+    written = writeItemApp('data-table', { 'src/Payments.vue': example })
   })
 
   it('places the item folder and its registry dependencies at shadcn-vue paths', () => {
@@ -136,7 +135,7 @@ describe('the emitted Vue data-table item in a blank app', () => {
   })
 
   it('pins no package but the headless one and imports only it and Vue', () => {
-    const item = buildRegistry({ entries: registry }).items.vue!['data-table']
+    const item = registryItems('vue')['data-table']
     expect(item.dependencies).toEqual(['@hamur/ui-vue'])
     expect(importedPackages(item.files!.map((file) => file.content))).toEqual(
       new Set(['vue', '@hamur/ui-vue']),

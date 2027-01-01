@@ -30,6 +30,7 @@ import { isRadioGroupDisabled } from './radio-group'
 import type { RadioGroupApi, radioGroupPrimitive } from './radio-group'
 import { ACTIVE_COMPOSITE_ITEM } from './popups/compositeRoot'
 import { Frame, flushStyles } from './popups/timeout'
+import { syncDefaultChecked } from './root-input'
 
 export interface RadioRootOptions {
   checked: boolean
@@ -375,6 +376,7 @@ function createRadioRuntime(context: Context<any, any>): RadioRuntime {
           const nextDisabled = isDisabled(state, options)
           // The group picks the checked input: a renderer that writes `checked` later is told first.
           input.checked = nextChecked
+          syncDefaultChecked(input, state.group?.options.value, nextChecked)
           if (parent.registerInputRef !== group) {
             unregister()
             group = parent.registerInputRef

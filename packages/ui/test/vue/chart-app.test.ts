@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { registry } from '../../registry.ts'
-import { buildRegistry } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { importedPackages, itemAppTypeErrors, writeItemApp } from './group3-app.ts'
 
 // The emitted Vue `chart` item (BN-327) with a bar and a line chart as the app's own component,
@@ -55,7 +54,7 @@ const month = (i: number | Date) => data[Number(i)].month
 describe('the emitted Vue chart item in a blank app', () => {
   let written: string[] = []
   beforeAll(() => {
-    written = writeItemApp(registry, 'chart', { 'src/Charts.vue': example })
+    written = writeItemApp('chart', { 'src/Charts.vue': example })
   })
 
   it('places the item folder at shadcn-vue paths, with no other item', () => {
@@ -73,7 +72,7 @@ describe('the emitted Vue chart item in a blank app', () => {
   })
 
   it('pins Unovis and imports no other package than it, hamur and Vue', () => {
-    const item = buildRegistry({ entries: registry }).items.vue!.chart
+    const item = registryItems('vue').chart
     expect(item.dependencies).toEqual([
       '@hamur/ui-core',
       '@hamur/ui-vue',

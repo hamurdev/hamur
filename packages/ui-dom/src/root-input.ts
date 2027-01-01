@@ -1,5 +1,11 @@
 import type { AnyInstance, PartContext } from '@hamur/ui-core/primitive/index'
 
+/** A native reset restores defaultChecked without firing change. Some renderers only write
+ * checked, so keep the reset value of a controlled input in sync with what the control shows. */
+export function syncDefaultChecked(input: HTMLInputElement, source: unknown, checked: boolean) {
+  if (source !== undefined && input.defaultChecked !== checked) input.defaultChecked = checked
+}
+
 /**
  * The id of a nested control (a PasswordInput or SearchField Input, its own Field control
  * instance) registered as its root's `slot` part, so a root part's `ref(slot)` names it
