@@ -13,7 +13,6 @@
   <a href="https://hamur.dev"><b>UI</b></a> &nbsp;·&nbsp;
   <a href="https://server.hamur.dev"><b>Server</b></a> &nbsp;·&nbsp;
   <a href="https://showcase.hamur.dev"><b>Showcase</b></a> &nbsp;·&nbsp;
-  <a href="https://discord.hamur.dev"><b>Discord</b></a> &nbsp;·&nbsp;
   <a href="https://x.com/hamurdev"><b>X</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/sponsors/productdevbook"><b>Sponsor</b></a>
 </p>
@@ -48,7 +47,6 @@ Replace `ui-react` with the package of your framework. All packages are on [npmx
   <a href="https://npmx.dev/package/hamur"><img alt="hamur on npmx" src="https://img.shields.io/badge/npmx-view-e8590c?style=flat&labelColor=161616" /></a>
   <a href="https://github.com/productdevbook/hamur/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/productdevbook/hamur?label=stars&style=flat&labelColor=161616&color=e8590c" /></a>
   <a href="https://github.com/productdevbook/hamur/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/npm/l/hamur?label=license&style=flat&labelColor=161616&color=e8590c" /></a>
-  <a href="https://discord.hamur.dev"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-e8590c?style=flat&labelColor=161616" /></a>
 </p>
 
 A full-stack web framework for Bun, for React, Vue, Preact, Svelte, Solid, Angular and plain HTML: file routing, data loading, server handlers, head and SEO, with zero runtime dependencies. It deploys to Bun, Node, Cloudflare Workers or a static host. See what people build with it on the [Showcase](https://showcase.hamur.dev).
