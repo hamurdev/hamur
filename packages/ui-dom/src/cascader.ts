@@ -641,9 +641,7 @@ export class CascaderController {
     const { highlighted, model } = snapshot
     const node = highlighted == null || snapshot.results ? undefined : model.find(highlighted)
 
-    this.abortLoads(
-      (value) => !this.matches(value, highlighted) && !this.matches(value, this.pendingEnter),
-    )
+    this.abortLoads((value) => !this.matches(value, highlighted))
     if (this.pendingEnter !== undefined && !this.matches(this.pendingEnter, highlighted)) {
       this.pendingEnter = undefined
     }
@@ -652,7 +650,12 @@ export class CascaderController {
         void this.load(node)
       }
     }
-    if (node && this.matches(this.pendingEnter, node.value) && node.children !== null) {
+    if (
+      node &&
+      this.matches(this.pendingEnter, node.value) &&
+      node.children !== null &&
+      !this.isLoading(node.value)
+    ) {
       this.pendingEnter = undefined
       const child = getCascaderFirstChild(node)
       if (child && !node.disabled) {
@@ -1095,12 +1098,17 @@ export class CascaderController {
       this.loads = this.loads.filter((load) => load.controller !== controller)
     }
     return Promise.resolve(result).then(
-      (children) => {
+      async (children) => {
+        const returned = Array.isArray(children) ? children.length : undefined
+        // A void loader updates the application's items. Keep the load abortable until they render.
+        if (returned === undefined && !controller.signal.aborted) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        }
         if (controller.signal.aborted) {
           return
         }
         settle()
-        const count = Array.isArray(children) ? children.length : 0
+        const count = returned ?? this.getModel().find(value)?.children?.length ?? 0
         if (count === 0) {
           this.emptied.add(value)
           this.announce({ type: 'empty', name })

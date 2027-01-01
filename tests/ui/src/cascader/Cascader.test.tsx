@@ -1306,6 +1306,69 @@ describe('<Cascader />', () => {
       })
     })
 
+    // The default web columns render the same tree items without the fixture's test ids.
+    async function openLazy(user: any) {
+      await openPopup(user)
+      await waitFor(() => expect(screen.getByRole('treeitem', { name: /^Asia/ })).toHaveFocus())
+    }
+
+    it('counts the rendered children when loadChildren resolves without a value', async () => {
+      const load = vi.fn(async () => ['japan', 'korea'])
+      const { user } = await render(<LazyLocation load={load} returnChildren={false} />)
+
+      await openLazy(user)
+      await waitFor(() => expect(announced()).toBe('Asia loaded, 2 items'))
+      expect(screen.getByRole('treeitem', { name: /^Japan/ })).toBeVisible()
+      expect(screen.getByRole('treeitem', { name: /^Korea/ })).toBeVisible()
+      expect(tree()).not.toHaveAttribute('aria-busy', 'true')
+      expect(load).toHaveBeenCalledTimes(1)
+    })
+
+    it('announces a void load before Right moves to the rendered leaf', async () => {
+      const gate = deferred<string[]>()
+      const { user } = await render(
+        <LazyLocation load={() => gate.promise} returnChildren={false} />,
+      )
+      await openLazy(user)
+      await user.keyboard('{ArrowRight}')
+      expect(screen.getByRole('treeitem', { name: /^Asia/ })).toHaveFocus()
+      expect(announced()).toBe('Loading Asia')
+      await act(async () => gate.resolve(['tokyo']))
+      await waitFor(() => expect(screen.getByRole('treeitem', { name: /^Tokyo/ })).toHaveFocus())
+      expect(announced()).toBe('Asia loaded, 1 item')
+    })
+
+    it('makes a parent a leaf when a void loader renders no children', async () => {
+      const loadChildren = vi.fn(async () => undefined)
+      const rootProps = { getItemChildren: () => null, loadChildren }
+      const { user } = await render(<Location rootProps={rootProps} />)
+
+      await openLazy(user)
+      await waitFor(() => expect(announced()).toBe('Asia is empty'))
+      expect(screen.getByRole('treeitem', { name: /^Asia/ })).toHaveAttribute('data-leaf')
+      await user.keyboard('{ArrowRight}')
+      await settle()
+      expect(loadChildren).toHaveBeenCalledTimes(1)
+    })
+
+    it('ignores a void load that settles after a new parent starts loading', async () => {
+      const asia = deferred<void>()
+      const europe = deferred<void>()
+      const loadChildren = (value: string) => (value === 'asia' ? asia : europe).promise
+      const rootProps = { getItemChildren: () => null, loadChildren }
+      const { user } = await render(<Location rootProps={rootProps} />)
+
+      await openLazy(user)
+      expect(announced()).toBe('Loading Asia')
+      await user.keyboard('{ArrowRight}{ArrowDown}')
+      await waitFor(() => expect(announced()).toBe('Loading Europe'))
+      await act(async () => asia.resolve())
+      await settle()
+      expect(announced()).toBe('Loading Europe')
+      expect(screen.getByRole('treeitem', { name: /^Asia/ })).not.toHaveAttribute('data-leaf')
+      expect(screen.getByRole('treeitem', { name: /^Europe/ })).toHaveAttribute('data-loading')
+    })
+
     it('moving the highlight away aborts the load and starts the next one', async () => {
       const load = vi.fn(
         (_value: string, _options: { signal: AbortSignal }) => new Promise<string[]>(() => {}),

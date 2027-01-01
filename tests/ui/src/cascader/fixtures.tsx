@@ -197,10 +197,11 @@ export function Inline(props: {
 
 /**
  * Every place but Antarctica is a parent whose children are not loaded (`null`) until
- * `loadChildren` returns them; `load` decides when and what, and the app keeps what it returned.
+ * the app renders them. It can also return them from `loadChildren`.
  */
 export function LazyLocation(props: {
   load: (value: string, options: { signal: AbortSignal }) => Promise<string[]>
+  returnChildren?: boolean
   rootProps?: Record<string, any>
   options?: LocationOptions
 }) {
@@ -209,7 +210,7 @@ export function LazyLocation(props: {
   const loadChildren = async (value: string, loadOptions: { signal: AbortSignal }) => {
     const children = await load(value, loadOptions)
     setLoaded((previous: Record<string, string[]>) => ({ ...previous, [value]: children }))
-    return children
+    return props.returnChildren === false ? undefined : children
   }
   return (
     <Location
