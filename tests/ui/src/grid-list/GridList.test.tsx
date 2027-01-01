@@ -561,6 +561,22 @@ describe('<GridList />', () => {
       expect(more('slides')).not.toHaveFocus()
     })
 
+    it('Shift+Tab from an adjacent grid lands on the selected row', async () => {
+      const { user } = await render(
+        <div>
+          <GridList.Root aria-label="Files" selectable defaultValue="photo">
+            {renderRows(['photo', 'slides'], { controls: true })}
+          </GridList.Root>
+          <GridList.Root aria-label="Other files">{renderRows(['notes'])}</GridList.Root>
+        </div>,
+      )
+
+      await focus(row('notes'))
+      expect(row('notes')).toHaveFocus()
+      await user.tab({ shift: true })
+      expect(row('photo')).toHaveFocus()
+    })
+
     it('Tab from a disabled row or its control leaves the list', async () => {
       const { user } = await render(<Files options={{ controls: true, disabled: ['report'] }} />)
 

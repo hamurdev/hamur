@@ -47,7 +47,7 @@ import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { Timeout } from './popups/timeout'
 import { Typeahead } from './popups/typeahead'
-import { TabEntry, getTabbableOutside } from './item-controls'
+import { TabEntry, focusTabTarget, getTabbableOutside } from './item-controls'
 import {
   getCellControls,
   getCellTarget,
@@ -1619,11 +1619,7 @@ export class TreegridController {
             null)
       }
     }
-    const element = next ?? getTabbableOutside(this.root!, backward ? -1 : 1)
-    if (element) {
-      event.preventDefault()
-      element.focus()
-    }
+    focusTabTarget(event, this.root!, next)
   }
 
   private handleRowKey(event: TreegridKeyboardEvent, entry: RowRegistration) {

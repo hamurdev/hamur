@@ -130,11 +130,19 @@ export function handleItemTab(
 ) {
   const backward = event.shiftKey
   const next = getItemTabTarget({ ...options, backward })
-  const element = next === 'out' ? getTabbableOutside(options.root, backward ? -1 : 1) : next
-  if (element) {
-    event.preventDefault()
-    element.focus()
-  }
+  focusTabTarget(event, options.root, next === 'out' ? null : next)
+}
+
+/** Let an adjacent grid redirect entry to its tab stop before canceling native Tab. */
+export function focusTabTarget(
+  event: { shiftKey: boolean; preventDefault(): void },
+  root: HTMLElement,
+  next: HTMLElement | null,
+) {
+  const element = next ?? getTabbableOutside(root, event.shiftKey ? -1 : 1)
+  if (!element) return
+  element.focus()
+  event.preventDefault()
 }
 
 /**
