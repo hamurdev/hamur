@@ -4,7 +4,6 @@ import { link, menu, pageList, sectionId, sideNav, trail } from "../../../lib/na
 import { SECTIONS } from "../../../lib/nav-groups.ts"
 import { block, frame, wall } from "../../../lib/page.ts"
 import { found, seek } from "../../../lib/parts.ts"
-import { DISCORD_URL } from "../../../lib/shell.ts"
 import { useSocial } from "../../../lib/social.ts"
 import seekScript from "../../components/seek.ts?script"
 import "../../styles/docs.css"
@@ -43,7 +42,7 @@ export default function EveryPage(): string {
       }),
     })}${found}
 ${block(shelves.join(""), 'data-first data-tree aria-label="Every page"')}
-<template data-seek-none><p>Try a shorter word, or ask on <a href="${DISCORD_URL}">Discord</a>. ${link("/docs", "Back to the docs")}</p></template>`,
+<template data-seek-none><p>Try a shorter word. ${link("/docs", "Back to the docs")}</p></template>`,
     sideNav(PATH),
   )
 }

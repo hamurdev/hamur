@@ -5,7 +5,7 @@ import { Bar, Foot, PhoneSheet, type FootColumn, type HomeLink } from "../../../
 import { SearchButton } from "../../../ui/app/components/SearchButton.tsx"
 import { later } from "../../../ui/app/lib/later.ts"
 import { BLUESKY_URL, PACKAGES_URL, X_URL } from "../../../ui/app/lib/urls.ts"
-import { DISCORD_URL, GITHUB_URL } from "../../../ui-showcase/src/layout.ts"
+import { GITHUB_URL } from "../../../ui-showcase/src/layout.ts"
 import { FRAMEWORKS, SERVER_URL, UI_URL, pagePath } from "../../data/frameworks.ts"
 
 const HOME: HomeLink = { href: "/", label: "Hamur Migrate home", brand: `${UI_URL}/brand` }
@@ -21,7 +21,6 @@ const HAMUR = [
   [UI_URL, "Hamur UI"],
   [SERVER_URL, "Hamur Server"],
   [GITHUB_URL, "GitHub"],
-  [DISCORD_URL, "Discord"],
   [X_URL, "X"],
 ] as const
 
@@ -49,7 +48,6 @@ const COLUMNS: FootColumn[] = [
     "Community",
     [
       [GITHUB_URL, "GitHub"],
-      [DISCORD_URL, "Discord"],
       [X_URL, "X"],
       [BLUESKY_URL, "Bluesky"],
       [PACKAGES_URL, "Packages on npmx"],

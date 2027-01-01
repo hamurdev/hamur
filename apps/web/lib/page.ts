@@ -1,7 +1,7 @@
 import { SPONSOR } from "./brand.ts"
 import { attribute, escapeHtml } from "./html.ts"
 import { href } from "./nav.ts"
-import { DISCORD_URL, GITHUB_URL, X_URL } from "./shell.ts"
+import { GITHUB_URL, X_URL } from "./shell.ts"
 import { SPONSORS } from "./sponsors-data.ts"
 
 export interface TocItem {
@@ -69,7 +69,7 @@ export const rail = ({ toc, source, more = "" }: Rail): string =>
     toc.length
       ? `<nav class="ds-toc" aria-labelledby="toc-t"><h2 id="toc-t">On this page</h2><ul>${toc.map(({ id, label, inner }) => `<li><a href="#${id}"${inner ? " data-inner" : ""}>${label}</a></li>`).join("")}</ul></nav>`
       : ""
-  }<ul class="ds-rail-links">${source ? `<li><a href="${escapeHtml(source)}">Source on GitHub</a></li>` : ""}<li><a href="${DISCORD_URL}">Chat on Discord</a></li><li><a href="${X_URL}">Follow on X</a></li></ul>${more}<section aria-labelledby="sp-t"><h2 id="sp-t">Sponsors</h2><ul class="ds-sponsors">${faces()}</ul><a class="ds-become" href="${SPONSOR.url}">Become a sponsor</a></section></div></aside>`
+  }<ul class="ds-rail-links">${source ? `<li><a href="${escapeHtml(source)}">Source on GitHub</a></li>` : ""}<li><a href="${X_URL}">Follow on X</a></li></ul>${more}<section aria-labelledby="sp-t"><h2 id="sp-t">Sponsors</h2><ul class="ds-sponsors">${faces()}</ul><a class="ds-become" href="${SPONSOR.url}">Become a sponsor</a></section></div></aside>`
 
 /** A text and the column beside it; `wide` gives the text more room. */
 export const article = (html: string, column: Rail, wide = false): string =>

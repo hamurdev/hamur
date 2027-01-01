@@ -1,6 +1,6 @@
 /** The site's footer, with the switch for the snow. */
 import { useEffect, useRef, useState } from 'react'
-import { DISCORD_URL, GITHUB_URL } from '../../../ui-showcase/src/layout'
+import { GITHUB_URL } from '../../../ui-showcase/src/layout'
 import type { Chrome } from '../home/chrome'
 import { inLang } from '../home/lang'
 import { UI_ON } from '../lib/nav'
@@ -33,7 +33,6 @@ export function Footer({ t }: { t: Chrome }) {
       t.foot.community,
       [
         [GITHUB_URL, 'GitHub'],
-        [DISCORD_URL, 'Discord'],
         [X_URL, 'X'],
         [BLUESKY_URL, 'Bluesky'],
         [PACKAGES_URL, t.foot.npmx],

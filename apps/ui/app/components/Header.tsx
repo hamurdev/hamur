@@ -2,7 +2,7 @@
 import { Menu } from '@hamur/ui-react/menu'
 import { Link } from '@hamur/adapter-react'
 import type { ReactNode } from 'react'
-import { DISCORD_URL, GITHUB_URL } from '../../../ui-showcase/src/layout'
+import { GITHUB_URL } from '../../../ui-showcase/src/layout'
 import { frameworks } from '../../../ui-showcase/src/shared'
 import type { Chrome } from '../home/chrome'
 import { inLang, langOf, LANGS } from '../home/lang'
@@ -191,9 +191,6 @@ function PhoneMenu({ t, area, path, side, links }: HeaderProps & { links: MainLi
           </li>
           <li>
             <a href={GITHUB_URL}>GitHub</a>
-          </li>
-          <li>
-            <a href={DISCORD_URL}>Discord</a>
           </li>
           <li>
             <a href={X_URL}>X</a>

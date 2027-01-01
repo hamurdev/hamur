@@ -84,7 +84,7 @@ a part's own handler goes in the mark, `{...play('Root', { onCheckedChange: setA
 ## Layout
 
 Every page but `/ui/create` renders inside `app/components/Shell.tsx`: the header (the logo, UI or
-Server, the navigation, the search, the framework, the language, the theme, GitHub and Discord), the
+Server, the navigation, the search, the framework, the language, the theme, GitHub and X), the
 area's sidebar, the page and the footer. A page's head is a `Wall` in its area's color; `Article` is
 its column of prose with the rail (On this page, the page's links, the sponsors). Under 1121px the
 sidebar opens from the header as a Dialog. A right click on the logo opens a ContextMenu: copy the
