@@ -320,12 +320,11 @@ export class MediaPlayerController {
   private expected: Partial<Record<Setting, number | boolean>> = {}
   private expectedTrack: { value: string | null } | null = null
   private pendingDefaultTrack: { value: string | null } | null = null
-  private playReason: MediaPlayerChangeReason | null = null
+  readonly #playRequests = new Set<{ reason: MediaPlayerChangeReason }>()
   private pauseReason: MediaPlayerChangeReason | null = null
   private seekReason: MediaPlayerChangeReason | null = null
   private fullscreenReason: MediaPlayerChangeReason | null = null
   private pictureInPictureReason: MediaPlayerChangeReason | null = null
-  private announcePlayback = false
   private lastAudibleVolume: number | null = null
   private lastShownTrack: string | null = null
   private reportedTime: number
@@ -657,6 +656,8 @@ export class MediaPlayerController {
   }
 
   private detach() {
+    this.#playRequests.clear()
+    this.pauseReason = null
     this.mediaAbort?.abort()
     this.mediaAbort = null
   }
@@ -833,10 +834,13 @@ export class MediaPlayerController {
     if (!media) {
       return Promise.resolve()
     }
-    this.playReason = reason
     const promise = media.play() ?? Promise.resolve()
-    promise.catch((error: unknown) => {
-      this.playReason = null
+    // Several play calls can share a single play event. A rejection only retires its own request.
+    const request = { reason }
+    this.#playRequests.add(request)
+    const settle = () => this.#playRequests.delete(request)
+    promise.then(settle, (error: unknown) => {
+      settle()
       if ((error as { name?: string } | null)?.name !== 'AbortError') {
         this.params.onPlayError?.(error, createMediaPlayerReportDetails(reason, event))
       }
@@ -854,9 +858,6 @@ export class MediaPlayerController {
   }
 
   togglePlaying(reason: MediaPlayerChangeReason, event?: Event): Promise<void> {
-    if (reason === REASONS.keyboard) {
-      this.announcePlayback = true
-    }
     if (this.media?.paused ?? true) {
       return this.play(reason, event)
     }
@@ -866,11 +867,10 @@ export class MediaPlayerController {
 
   private handlePlay = (event: Event) => {
     this.refresh()
-    const reason = this.playReason ?? REASONS.media
-    this.playReason = null
+    const reason = this.#playRequests.values().next().value?.reason ?? REASONS.media
+    this.#playRequests.clear()
     this.params.onPlayingChange?.(true, createMediaPlayerReportDetails(reason, event))
-    if (this.announcePlayback) {
-      this.announcePlayback = false
+    if (reason === REASONS.keyboard) {
       this.announce(this.params.labels.playing)
     }
     this.scheduleIdle()
@@ -881,8 +881,7 @@ export class MediaPlayerController {
     const reason = this.pauseReason ?? REASONS.media
     this.pauseReason = null
     this.params.onPlayingChange?.(false, createMediaPlayerReportDetails(reason, event))
-    if (this.announcePlayback) {
-      this.announcePlayback = false
+    if (reason === REASONS.keyboard) {
       this.announce(this.params.labels.paused)
     }
     this.scheduleIdle()

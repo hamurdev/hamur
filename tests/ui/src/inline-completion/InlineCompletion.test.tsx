@@ -552,6 +552,41 @@ describe('<InlineCompletion />', () => {
       expect(ghost().textContent).toBe('')
     })
 
+    it('resumes suggestions after readOnly interrupts composition without a blur', async () => {
+      const { calls, suggestionAction } = requests()
+      const { setProps } = await render(<Completion rootProps={{ suggestionAction }} />)
+      await edit('a')
+      await compose('compositionstart')
+      await edit('aに', 'insertCompositionText')
+      await tick(300)
+      expect(calls).toHaveLength(0)
+
+      await setProps({ rootProps: { suggestionAction }, inputProps: { readOnly: true } })
+      expect(input()).toHaveFocus()
+      expect(input().readOnly).toBe(true)
+      await setProps({ rootProps: { suggestionAction }, inputProps: { readOnly: false } })
+      await type('!')
+      await tick(300)
+      expect(calls.map((call) => call.value)).toEqual(['aに!'])
+      await act(async () => calls[0]!.resolve(SUGGESTION))
+      expect(ghost().textContent).toBe(SUGGESTION)
+    })
+
+    it('keeps composing when only suggestions are switched off and back on', async () => {
+      const { calls, suggestionAction } = requests()
+      const { setProps } = await render(<Completion rootProps={{ suggestionAction }} />)
+      await edit('a')
+      await compose('compositionstart')
+      await setProps({ rootProps: { suggestionAction, disabled: true } })
+      await setProps({ rootProps: { suggestionAction, disabled: false } })
+      await edit('aに', 'insertCompositionText')
+      await tick(300)
+      expect(calls).toHaveLength(0)
+      await compose('compositionend')
+      await tick(300)
+      expect(calls.map((call) => call.value)).toEqual(['aに'])
+    })
+
     it.each(['Tab', 'Escape'])('keeps a composing %s, also after Safari ended it', async (name) => {
       await shown()
       expect(await key(name, { isComposing: true })).toBe(true)
