@@ -2,6 +2,7 @@ import { diagnostic, DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2496, HAMUR_W2497, HAMUR_W2498 } from "../shared/diagnostics/texts/server.ts"
 import { requestStore } from "./context.ts"
 import { useLogger, type HamurEvent } from "./event.ts"
+import { perOwner } from "./in-flight.ts"
 import { memoryMount, useStorage, type Storage } from "./storage/index.ts"
 import { callerChain } from "./telemetry/request-id.ts"
 
@@ -29,25 +30,38 @@ interface Pause {
 /** The timeouts in a row of each storage that has one, for the whole process; it holds no promise, so requests on Workers can share it. */
 const rows = new WeakMap<Storage, { timeouts: number; pause?: Pause }>()
 
-/** What one request knows of its storages: those it no longer waits for, and the steps it waits for now. */
-interface Waits {
-  silent: Set<Storage>
-  open: Set<{ storage: Storage; giveUp(): void }>
+/** The storages each request no longer waits for, by its outermost event; a lookup outside a request is its own. */
+let silent: WeakMap<object, Set<Storage>> | undefined
+
+/** A call that is waited for. */
+interface Step {
+  base: string
+  storage: Storage
+  asker: { event: HamurEvent | undefined; fail(error: unknown): void }
+  /** Set for the read that tries a paused storage. */
+  trial?: Pause
+  /** When its time is over, by `performance.now()`. */
+  due: number
+  reject(reason: unknown): void
+  ended: boolean
+  previous?: Step
+  next?: Step
 }
 
-const requests = new WeakMap<HamurEvent, Waits>()
-
-/** One `Waits` for a request with its cache forks and in-process calls; outside a request each lookup has its own. */
-function waitsOf(event: HamurEvent | undefined): Waits {
-  const current = requestStore()?.event ?? event
-  const request = current && callerChain(current).at(-1)
-  let waits = request && requests.get(request)
-  if (!waits) {
-    waits = { silent: new Set(), open: new Set() }
-    if (request) requests.set(request, waits)
-  }
-  return waits
+/**
+ * The steps waited for now, oldest first. All have the same time, so one timer does for any number of them. They are a linked list
+ * because each hit adds and removes some, which costs a `Set` several times as much.
+ */
+interface Waiting {
+  first?: Step
+  last?: Step
+  timer?: ReturnType<typeof setTimeout>
 }
+
+const waitingOf = perOwner((): Waiting => ({}))
+
+/** One for a request with its cache forks and in-process calls. */
+const requestOf = (asker: Step["asker"]): object => (asker.event && callerChain(asker.event).at(-1)) ?? asker
 
 const log = () => useLogger().child({ name: "hamur" })
 
@@ -78,47 +92,85 @@ function noteSkip(base: string, pause: Pause): void {
   pause.skipped = 0
 }
 
-/** `work`, or `SILENT` as its rejection once `late` ran or `giveUp` was called; what `work` gives after that is dropped. */
-function withDeadline<T>(work: Promise<T>, late: () => void, ended: (answered: boolean) => void) {
-  const { promise, resolve, reject } = Promise.withResolvers<T>()
-  let open = true
-  const end = (answered: boolean): boolean => {
-    if (!open) return false
-    open = false
-    clearTimeout(timer)
-    ended(answered)
-    return true
+function arm(waiting: Waiting, ms: number): void {
+  waiting.timer = setTimeout(() => {
+    const now = performance.now()
+    const due: Step[] = []
+    let next = waiting.first
+    for (; next && next.due <= now; next = next.next) due.push(next)
+    // an answer that came while the process was busy is read in the turn after the timer's own
+    if (due.length) setTimeout(() => endLate(waiting, due), 0)
+    if (next) arm(waiting, Math.ceil(next.due - now))
+    else waiting.timer = undefined
+  }, ms)
+}
+
+/** False for a step that had ended before. */
+function end(waiting: Waiting, step: Step): boolean {
+  if (step.ended) return false
+  step.ended = true
+  if (step.previous) step.previous.next = step.next
+  else waiting.first = step.next
+  if (step.next) step.next.previous = step.previous
+  else waiting.last = step.previous
+  // a call the storage never answers keeps its own step, not those that came after it
+  step.previous = step.next = undefined
+  if (!waiting.first) {
+    clearTimeout(waiting.timer)
+    waiting.timer = undefined
   }
-  const giveUp = () => {
-    if (end(false)) reject(SILENT)
+  return true
+}
+
+/** Ends the steps of `due` that still wait and, with them, all others of the same request on the same storage. */
+function endLate(waiting: Waiting, due: Step[]): void {
+  silent ??= new WeakMap()
+  for (const step of due) {
+    if (step.ended) continue
+    const request = requestOf(step.asker)
+    let storages = silent.get(request)
+    if (!storages) silent.set(request, (storages = new Set()))
+    if (storages.has(step.storage)) continue
+    storages.add(step.storage)
+    if (step.trial) step.trial.next = Date.now() + PAUSE
+    else noteTimeout(step.base, step.storage, step.asker.fail)
   }
-  // an answer that came while the process was busy is read in the turn after the timer's own
-  let timer = setTimeout(() => {
-    timer = setTimeout(() => {
-      late()
-      giveUp()
-    }, 0)
-  }, STEP_TIMEOUT)
-  work.then(
-    (value) => {
-      if (end(true)) resolve(value)
-    },
-    (error: unknown) => {
-      if (end(false)) reject(error)
-    },
-  )
-  return { promise, giveUp }
+  let next: Step | undefined
+  for (let step = waiting.first; step; step = next) {
+    next = step.next
+    if (silent.get(requestOf(step.asker))?.has(step.storage) && end(waiting, step)) step.reject(SILENT)
+  }
+}
+
+/** `work`, or `SILENT` as its rejection once its time is over; what `work` gives after that is dropped. */
+function inTime<T>(base: string, storage: Storage, asker: Step["asker"], work: Promise<T>, trial?: Pause): Promise<T> {
+  const waiting = waitingOf() ?? {}
+  return new Promise<T>((resolve, reject) => {
+    const previous = waiting.last
+    const due = performance.now() + STEP_TIMEOUT
+    const step: Step = { base, storage, asker, trial, due, reject, ended: false, previous, next: undefined }
+    if (previous) previous.next = step
+    else waiting.first = step
+    waiting.last = step
+    if (!waiting.timer) arm(waiting, STEP_TIMEOUT)
+    work.then(
+      (value) => {
+        if (!end(waiting, step)) return
+        if (!trial) noteAnswer(storage)
+        resolve(value)
+      },
+      (error: unknown) => {
+        if (end(waiting, step)) reject(error)
+      },
+    )
+  })
 }
 
 /** Reads a paused storage once, for no one who waits. The next try is set first, so a request that ends on Workers cannot leave the pause without one. */
 async function tryAgain(base: string, storage: Storage, pause: Pause, read: () => Promise<unknown>): Promise<void> {
   pause.next = Date.now() + STEP_TIMEOUT + PAUSE
   try {
-    await withDeadline(
-      read(),
-      () => void (pause.next = Date.now() + PAUSE),
-      () => {},
-    ).promise
+    await inTime(base, storage, { event: undefined, fail: () => {} }, read(), pause)
   } catch (error) {
     if (error === SILENT) return
   }
@@ -141,7 +193,7 @@ export function storageSteps(
   waitUntil: (promise: Promise<unknown>) => void,
   fail: (error: unknown) => void,
 ): StorageSteps {
-  let waits: Waits | undefined
+  const asker = { event: requestStore()?.event ?? event, fail }
   let skipped: Set<Storage> | undefined
 
   function skip(base: string, storage: Storage, pause: Pause): void {
@@ -166,24 +218,15 @@ export function storageSteps(
         skip(base, storage, pause)
         return Promise.reject(SILENT)
       }
-      const { silent, open } = (waits ??= waitsOf(event))
-      if (silent.has(storage)) return Promise.reject(SILENT)
-      const late = () => {
-        if (silent.has(storage)) return
-        silent.add(storage)
-        noteTimeout(base, storage, fail)
-        for (const other of open) if (other.storage === storage && other !== wait) other.giveUp()
-      }
-      const { promise, giveUp } = withDeadline(step(storage), late, (answered) => {
-        open.delete(wait)
-        if (answered) noteAnswer(storage)
-      })
-      const wait = { storage, giveUp }
-      open.add(wait)
-      return promise
+      if (silent?.get(requestOf(asker))?.has(storage)) return Promise.reject(SILENT)
+      return inTime(base, storage, asker, step(storage))
     },
     leave(base) {
-      ;(waits ??= waitsOf(event)).silent.add(useStorage(base))
+      const request = requestOf(asker)
+      silent ??= new WeakMap()
+      const storages = silent.get(request)
+      if (storages) storages.add(useStorage(base))
+      else silent.set(request, new Set([useStorage(base)]))
     },
   }
 }

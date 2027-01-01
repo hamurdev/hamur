@@ -5880,6 +5880,8 @@ describe("a storage that does not answer", () => {
   const context = sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!
   const lines: string[] = []
   let digest: { mockRestore(): void } | undefined
+  let uptime: { mockRestore(): void } | undefined
+  let clock = 0
   beforeEach(() => {
     lines.length = 0
     // hashes end at once here, not when another thread is done, so that `flush` is enough on a busy machine too
@@ -5888,6 +5890,8 @@ describe("a storage that does not answer", () => {
     )
     jest.useFakeTimers()
     at(0)
+    clock = 0
+    uptime = spyOn(performance, "now").mockImplementation(() => clock)
     setServerLogger(
       createLogger({
         sink: {
@@ -5902,7 +5906,11 @@ describe("a storage that does not answer", () => {
     )
   })
   afterEach(async () => {
+    // the calls a test left open run out of time, so that no timer of this test is waited for in the next one
+    await pass(3000)
+    await pass(3000)
     jest.useRealTimers()
+    uptime?.mockRestore()
     digest?.mockRestore()
     setServerLogger(createLogger({ sink: createConsoleSink("json") }))
     await unmountStorage("cache:tags")
@@ -5911,12 +5919,10 @@ describe("a storage that does not answer", () => {
   const flush = async () => {
     for (let i = 0; i < 1000; i++) await undefined
   }
-  let clock = 0
-  beforeEach(() => void (clock = 0))
   /** `ms` go by, then the turn of the event loop a deadline gives an answer that is already there. */
   async function pass(ms: number) {
-    jest.advanceTimersByTime(ms)
     clock += ms
+    jest.advanceTimersByTime(ms)
     at(clock / 1000)
     await flush()
     jest.advanceTimersByTime(1)
