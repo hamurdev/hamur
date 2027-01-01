@@ -12,10 +12,10 @@ The report is **public** and the project is **private**. This takes a few minute
 Read the docs page of the feature in `node_modules/hamur/docs/`, and `https://server.hamur.dev/errors/<code>` for a `HAMUR_…` code. If the app is wrong, fix the app. Then search, with names of Hamur only and no word of the project:
 
 ```sh
-gh issue list -R github.com/productdevbook/hamur --state all --search "useData"
+gh issue list -R github.com/hamurdev/hamur --state all --search "useData"
 ```
 
-Without `gh`, open `https://github.com/productdevbook/hamur/issues?q=useData`. If the bug is known, give the user the link, take its workaround and stop here.
+Without `gh`, open `https://github.com/hamurdev/hamur/issues?q=useData`. If the bug is known, give the user the link, take its workaround and stop here.
 
 ## 2. Show it in a new app
 
@@ -66,10 +66,10 @@ grep -inE "/home/|/Users/|://|@|$(whoami)|$(hostname)|<project>|<company>" repor
 See which account would post: `gh api user --hostname github.com --jq .login`. Show the user the title, the **exact text** and that account ("This becomes a public issue by `<login>`"), and send only after a yes. A change after the yes needs a new yes. If nobody can answer now, go on with your task and give the path of `report.md` at the end.
 
 ```sh
-gh issue create -R github.com/productdevbook/hamur --title "<title>" --body-file report.md
+gh issue create -R github.com/hamurdev/hamur --title "<title>" --body-file report.md
 ```
 
-If there is no login, or the user does not want that account: after the yes, call `format_bug_report` of the MCP server `hamur-docs`. Give the user its link, which opens the form filled in, and the text of each field it lists in `paste`. If it does not answer, give `https://github.com/productdevbook/hamur/issues/new?template=bug.yml` and the text to copy.
+If there is no login, or the user does not want that account: after the yes, call `format_bug_report` of the MCP server `hamur-docs`. Give the user its link, which opens the form filled in, and the text of each field it lists in `paste`. If it does not answer, give `https://github.com/hamurdev/hamur/issues/new?template=bug.yml` and the text to copy.
 
 **Sending without the question** is allowed only by this line, with the same login, committed in the project's own `AGENTS.md` or `CLAUDE.md`:
 

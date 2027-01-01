@@ -2,7 +2,7 @@
 
 A Hamur app on React with three client data libraries beside Hamur's own data: TanStack Query, SWR and zustand. The guides are [TanStack Query](../../apps/web/content/18-recipes/17-tanstack-query.md), [SWR](../../apps/web/content/18-recipes/18-swr.md) and [zustand](../../apps/web/content/18-recipes/20-zustand.md).
 
-[Open it in the playground](https://play.hamur.dev/github/productdevbook/hamur/tree/main/examples/data-react).
+[Open it in the playground](https://play.hamur.dev/github/hamurdev/hamur/tree/main/examples/data-react).
 
 | URL               | What                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------- |

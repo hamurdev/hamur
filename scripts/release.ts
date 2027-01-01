@@ -111,7 +111,7 @@ function writeJsonIfChanged(file: string, value: unknown): boolean {
   return true
 }
 
-const REPOSITORY_URL = "git+https://github.com/productdevbook/hamur.git"
+const REPOSITORY_URL = "git+https://github.com/hamurdev/hamur.git"
 
 /** What npm checks a provenance statement against: the repository and the folder the package is built from. */
 const repositoryOf = (root: string, dir: string) => ({
@@ -158,7 +158,7 @@ const releasedManifests = (root: string, dirs: string[]): string[] => [
   ...(existsSync(join(root, LOCKFILE)) ? [join(root, LOCKFILE)] : []),
 ]
 
-const PREVIEW_URL = "https://pkg.pr.new/productdevbook/hamur"
+const PREVIEW_URL = "https://pkg.pr.new/hamurdev/hamur"
 
 /** `create-hamur` runs `hamur init` of its own version, and `hamur init` downloads `@hamur/starters` at the core's: both from npm by version, where a preview is not. */
 const NOT_PREVIEWED = new Set(["create-hamur", "@hamur/starters"])

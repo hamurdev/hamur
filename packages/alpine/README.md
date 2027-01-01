@@ -1,6 +1,6 @@
 # @hamur/alpine
 
-[Alpine.js](https://alpinejs.dev/) for [Hamur](https://github.com/productdevbook/hamur) apps on the html adapter: it starts Alpine once after the page hydrates and leaves client navigations to Alpine's own observer. It has no dependency; `alpinejs` is a peer.
+[Alpine.js](https://alpinejs.dev/) for [Hamur](https://github.com/hamurdev/hamur) apps on the html adapter: it starts Alpine once after the page hydrates and leaves client navigations to Alpine's own observer. It has no dependency; `alpinejs` is a peer.
 
 ## Install
 

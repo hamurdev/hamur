@@ -2,7 +2,7 @@ import { join } from "node:path"
 import type { CiJob, CiRun } from "../lib/ci.ts"
 
 const OUT = join(import.meta.dir, "../data/ci-run.json")
-const REPO = process.env.GITHUB_REPOSITORY ?? "productdevbook/hamur"
+const REPO = process.env.GITHUB_REPOSITORY ?? "hamurdev/hamur"
 const RUNS = 40
 
 /** What each job of the `check` workflow is called on its key. */

@@ -1,6 +1,6 @@
 # @hamur/adapter-solid
 
-The Solid 2 adapter for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. It renders pages and layouts with Solid (server rendering streams) and gives you `useData`, `useHead`, `useState` and the other hooks; values are read through accessors. Routing, page data, head, state and the server come from `hamur`.
+The Solid 2 adapter for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. It renders pages and layouts with Solid (server rendering streams) and gives you `useData`, `useHead`, `useState` and the other hooks; values are read through accessors. Routing, page data, head, state and the server come from `hamur`.
 
 One app uses one library. Set `framework: "solid"` in `hamur.config.ts`, or install only this adapter and Hamur detects it.
 

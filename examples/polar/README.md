@@ -1,6 +1,6 @@
 # polar
 
-A shop on React (`@hamur/adapter-react`) that sells one plan and one thing with `@hamur/polar`: a monthly plan that opens the reports, and a handbook that is paid once. It runs on the fake Polar of the module, so it needs no account and no variable. The guide is [Payments with Polar](https://github.com/productdevbook/hamur/blob/main/apps/web/content/10.9-polar.md).
+A shop on React (`@hamur/adapter-react`) that sells one plan and one thing with `@hamur/polar`: a monthly plan that opens the reports, and a handbook that is paid once. It runs on the fake Polar of the module, so it needs no account and no variable. The guide is [Payments with Polar](https://github.com/hamurdev/hamur/blob/main/apps/web/content/10.9-polar.md).
 
 | URL         | What                                                                                                                     |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -22,7 +22,7 @@ bun run dev   # http://localhost:3000; log in, buy, and press Pay on the page of
 bun test      # builds the app, buys both and ends the plan
 ```
 
-The [devtools](https://github.com/productdevbook/hamur/blob/main/apps/web/content/12.75-devtools.md) have a **Polar** tab that renews the plan, fails its payment and refunds.
+The [devtools](https://github.com/hamurdev/hamur/blob/main/apps/web/content/12.75-devtools.md) have a **Polar** tab that renews the plan, fails its payment and refunds.
 
 - **With Polar's sandbox:** put `POLAR_ACCESS_TOKEN` and `POLAR_WEBHOOK_SECRET` in `.env.sandbox` (git-ignored), give the demo account in `server/users.ts` an address that takes mail, and run `bunx hamur dev --mode sandbox`. The guide says how to make the products and the secret.
 - **A build** talks to the real Polar: `bun run build` and `bun run preview` need both variables, `HAMUR_KEY` and an address of your own in `site.url`.

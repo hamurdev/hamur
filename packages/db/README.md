@@ -1,6 +1,6 @@
 # @hamur/db
 
-The first-party database module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. SQL through one small API, `useDatabase()` with a tagged `sql` whose every value is a bound parameter, on `Bun.SQL` (Postgres, MySQL, SQLite), `bun:sqlite`, `node:sqlite` and Cloudflare D1. No query builder. It has no dependency.
+The first-party database module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. SQL through one small API, `useDatabase()` with a tagged `sql` whose every value is a bound parameter, on `Bun.SQL` (Postgres, MySQL, SQLite), `bun:sqlite`, `node:sqlite` and Cloudflare D1. No query builder. It has no dependency.
 
 ## Install
 

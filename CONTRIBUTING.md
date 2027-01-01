@@ -19,7 +19,7 @@ the same command in CI.
 Try your changes in an app outside the repository.
 
 ```sh
-git clone https://github.com/productdevbook/hamur.git
+git clone https://github.com/hamurdev/hamur.git
 cd hamur && bun install && bun run link
 cd .. && bun hamur/packages/hamur/bin/hamur.ts init my-app --framework react
 cd my-app && bun add hamur@link:hamur @hamur/adapter-react@link:@hamur/adapter-react
@@ -34,7 +34,7 @@ so does such a push to `main`, so you can try a change before it is merged or re
 examples alone publishes nothing. Install `hamur` and your adapter in one `bun add`, from the same commit:
 
 ```sh
-bun add https://pkg.pr.new/productdevbook/hamur/hamur@<sha> https://pkg.pr.new/productdevbook/hamur/@hamur/adapter-react@<sha>
+bun add https://pkg.pr.new/hamurdev/hamur/hamur@<sha> https://pkg.pr.new/hamurdev/hamur/@hamur/adapter-react@<sha>
 ```
 
 `<sha>` is the full SHA of the commit, or `main` for the newest one that `main` published. The comment on the pull request has the line of

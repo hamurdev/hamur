@@ -45,7 +45,7 @@ jobs:
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
         run: |
-          if [ "$EVENT" != pull_request ] && [ "$REPO" = productdevbook/hamur ] && [ "$REF" = refs/heads/main ]; then
+          if [ "$EVENT" != pull_request ] && [ "$REPO" = hamurdev/hamur ] && [ "$REF" = refs/heads/main ]; then
             echo "::error::VERCEL_TOKEN is empty; the vercel deploy of main cannot be skipped"
             exit 1
           fi

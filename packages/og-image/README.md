@@ -1,6 +1,6 @@
 # @hamur/og-image
 
-The first-party Open Graph image module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. A page calls `defineOgImage`, and the module writes its `og:image` and `twitter:image` tags for an image drawn from an HTML template in `app/og/`. It has no dependency.
+The first-party Open Graph image module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. A page calls `defineOgImage`, and the module writes its `og:image` and `twitter:image` tags for an image drawn from an HTML template in `app/og/`. It has no dependency.
 
 ## Install
 

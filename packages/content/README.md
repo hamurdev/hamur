@@ -1,6 +1,6 @@
 # @hamur/content
 
-The first-party content module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. It has no dependency.
+The first-party content module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. It has no dependency.
 
 ## Install
 

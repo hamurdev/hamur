@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**
-(<https://github.com/productdevbook/hamur/security/advisories/new>). Do not open a public issue or pull request for a
+(<https://github.com/hamurdev/hamur/security/advisories/new>). Do not open a public issue or pull request for a
 vulnerability.
 
 You get a first answer within 72 hours. We then agree on a fix and a disclosure date with you in the advisory, and credit you
@@ -12,7 +12,7 @@ in the release notes if you want.
 ## Supported versions
 
 Until 1.0 only the latest `0.x` release gets fixes. Every package is released with `hamur`'s version, and a version number promises what the
-[Releases](https://github.com/productdevbook/hamur/blob/main/apps/web/content/16.5-releases.md) page says.
+[Releases](https://github.com/hamurdev/hamur/blob/main/apps/web/content/16.5-releases.md) page says.
 
 | Version                                                      | Gets                     | Until                                  |
 | ------------------------------------------------------------ | ------------------------ | -------------------------------------- |
@@ -51,4 +51,4 @@ for.
 
 Preview packages are out of scope. A pull request publishes one, also a pull request from a fork, and it is code nobody has
 reviewed until it is merged
-([Preview packages](https://github.com/productdevbook/hamur/blob/main/apps/web/content/16.5-releases.md#preview-packages)).
+([Preview packages](https://github.com/hamurdev/hamur/blob/main/apps/web/content/16.5-releases.md#preview-packages)).

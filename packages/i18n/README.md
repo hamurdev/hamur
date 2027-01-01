@@ -1,6 +1,6 @@
 # @hamur/i18n
 
-The first-party internationalization module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. It copies your pages per locale, translates messages with an ICU MessageFormat subset compiled at build time, and gives every UI library the same `useI18n()` and `useLocale()`. A page's locale comes from its URL only. It has no dependency.
+The first-party internationalization module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. It copies your pages per locale, translates messages with an ICU MessageFormat subset compiled at build time, and gives every UI library the same `useI18n()` and `useLocale()`. A page's locale comes from its URL only. It has no dependency.
 
 ## Install
 

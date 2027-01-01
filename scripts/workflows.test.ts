@@ -272,7 +272,7 @@ describe("the preview packages", () => {
   test("are built in the public repository only, when the selection does not leave them out", () => {
     expect(workflow.on).toEqual({ push: { branches: ["main"] }, pull_request: null })
     expect(Object.keys(workflow.jobs)).toEqual(["select", "preview"])
-    expect(workflow.jobs.select!.if).toBe("github.repository == 'productdevbook/hamur'")
+    expect(workflow.jobs.select!.if).toBe("github.repository == 'hamurdev/hamur'")
     expect(preview!.needs).toBe("select")
     expect(preview!.if).toBe("${{ !contains(fromJSON(needs.select.outputs.skip || '[]'), 'preview') }}")
   })

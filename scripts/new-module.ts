@@ -66,7 +66,7 @@ function readme(name: string): string {
   return [
     `# @hamur/${name}`,
     "",
-    `The first-party ${name} module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. It has no dependency.`,
+    `The first-party ${name} module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. It has no dependency.`,
     "",
     "## Install",
     "",

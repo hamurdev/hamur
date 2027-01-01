@@ -1,6 +1,6 @@
 # @hamur/adapter-angular
 
-The Angular 22 adapter for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. Pages, layouts and the error page are standalone `@Component` classes in `.ts` files, compiled ahead of time with Angular's own compiler; Angular's partial-compiled packages are linked in the same build. It gives you `injectData`, `injectHead`, `injectState` and the other inject functions, which return signals, and directives such as `a[hamurLink]`. Server rendering sends the string as one chunk. Routing, data, head, state and the server come from `hamur`, not from `@angular/router`.
+The Angular 22 adapter for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. Pages, layouts and the error page are standalone `@Component` classes in `.ts` files, compiled ahead of time with Angular's own compiler; Angular's partial-compiled packages are linked in the same build. It gives you `injectData`, `injectHead`, `injectState` and the other inject functions, which return signals, and directives such as `a[hamurLink]`. Server rendering sends the string as one chunk. Routing, data, head, state and the server come from `hamur`, not from `@angular/router`.
 
 One app uses one library. Set `framework: "angular"` in `hamur.config.ts`, or install only this adapter and Hamur detects it.
 

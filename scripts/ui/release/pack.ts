@@ -63,7 +63,7 @@ export function manifestProblems(manifest: Json, source: Json, version: string, 
   if (manifest.private) problems.push('private')
   if (manifest.license !== source.license || !String(source.license).startsWith('MIT'))
     problems.push(`license is ${manifest.license}`)
-  if (manifest.repository?.url !== 'git+https://github.com/productdevbook/hamur.git')
+  if (manifest.repository?.url !== 'git+https://github.com/hamurdev/hamur.git')
     problems.push('repository.url')
   if (manifest.repository?.directory !== `packages/${dir}`)
     problems.push('repository.directory')

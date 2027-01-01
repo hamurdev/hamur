@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   select:
-    if: github.repository == 'productdevbook/hamur'
+    if: github.repository == 'hamurdev/hamur'
     runs-on:
       - nscloud-ubuntu-24.04-amd64-2x4;job.priority=${{ github.event.pull_request.number || 1 }}
     timeout-minutes: 3

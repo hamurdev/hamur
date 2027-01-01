@@ -1,2 +1,2 @@
-claude plugin marketplace add productdevbook/hamur
+claude plugin marketplace add hamurdev/hamur
 claude plugin install hamur@hamur

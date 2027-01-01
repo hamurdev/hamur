@@ -398,13 +398,13 @@ test("a published package keeps the sideEffects of its source, so an html island
   expect(manifest("adapter-html").sideEffects).toEqual(source.sideEffects)
 })
 
-test("every published package names productdevbook/hamur and its own folder, the one npm checks a provenance against", () => {
+test("every published package names hamurdev/hamur and its own folder, the one npm checks a provenance against", () => {
   expect(publishDirs.length).toBeGreaterThan(0)
   for (const dir of publishDirs) {
     const name = basename(dir)
     expect(manifest(name).repository, name).toEqual({
       type: "git",
-      url: "git+https://github.com/productdevbook/hamur.git",
+      url: "git+https://github.com/hamurdev/hamur.git",
       directory: `packages/${name}`,
     })
   }
@@ -718,7 +718,7 @@ test("a preview builds one commit's packages, whose templates install the same c
   const templates = core.hamur.templateVersions as Record<string, string>
   for (const [name, range] of Object.entries(templates)) {
     const own = name === "hamur" || name.startsWith("@hamur/")
-    if (own) expect(range).toBe(`https://pkg.pr.new/productdevbook/hamur/${name}@${sha}`)
+    if (own) expect(range).toBe(`https://pkg.pr.new/hamurdev/hamur/${name}@${sha}`)
     else expect(range, name).not.toContain("pkg.pr.new")
   }
 
@@ -726,8 +726,8 @@ test("a preview builds one commit's packages, whose templates install the same c
   await run(["bun", join(copy, "dist-publish/hamur/bin/hamur.ts"), "init", app, "--framework", "html"], copy, true)
   const { dependencies } = JSON.parse(readFileSync(join(app, "package.json"), "utf8"))
   expect(dependencies).toEqual({
-    "@hamur/adapter-html": `https://pkg.pr.new/productdevbook/hamur/@hamur/adapter-html@${sha}`,
-    hamur: `https://pkg.pr.new/productdevbook/hamur/hamur@${sha}`,
+    "@hamur/adapter-html": `https://pkg.pr.new/hamurdev/hamur/@hamur/adapter-html@${sha}`,
+    hamur: `https://pkg.pr.new/hamurdev/hamur/hamur@${sha}`,
   })
 }, 120_000)
 

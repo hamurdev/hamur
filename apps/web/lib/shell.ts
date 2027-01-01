@@ -6,7 +6,7 @@ import { escapeHtml } from "./html.ts"
 import { icon } from "./icons.ts"
 import { areaLinks, docsConfig, hasPage, href, link } from "./nav.ts"
 
-export const GITHUB_URL = "https://github.com/productdevbook/hamur"
+export const GITHUB_URL = "https://github.com/hamurdev/hamur"
 export const X_URL = SOCIAL.x.url
 export const UI_URL = "https://hamur.dev"
 const SHOWCASE_URL = "https://showcase.hamur.dev"

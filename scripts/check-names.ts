@@ -18,7 +18,7 @@ const ISSUES_OF = /Issue numbers in this file are [\w.-]+\/[\w.-]+'s\b/
 const OLD_DOCS = /docs-site\//g
 const OLD_PLAYGROUND = /(?<!apps\/)playground\//g
 const OLD_TEST = /(?<![\w./-])test\/(?:fixtures|conformance|utils|browser)\//g
-const OLD_REPOSITORY = /github\.com[/:]productdevbook\/(?!hamur(?:-vscode)?(?![\w-]))[\w.-]+/g
+const OLD_REPOSITORY = /github\.com[/:]productdevbook\/(?!hamur-vscode(?![\w-]))[\w.-]+/g
 const HOME = /\/(?:home|Users)\//g
 const PATH_DATA = /^\s*[Mm][MmLlHhVvCcSsQqTtAaZzD\d\s,.+eE-]+$/
 
@@ -28,7 +28,7 @@ const MESSAGES = {
   decision: (m: string) => `"${m}" names a decision readers cannot open; say the rule`,
   issue: (m: string) => `"${m}" names no repository; write owner/repo${m} or say what it is about`,
   oldPath: (m: string) => `"${m}" is an old path; it is "${newPath(m)}"`,
-  oldName: (m: string) => `"${m}" is an old name; it is "github.com/productdevbook/hamur"`,
+  oldName: (m: string) => `"${m}" is an old name; it is "github.com/hamurdev/hamur"`,
   home: (m: string) => `"${m}…" is a path of one machine; run typegen in place`,
 }
 

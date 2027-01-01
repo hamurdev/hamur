@@ -38,8 +38,8 @@ function secretViolations(root: string, file: string): string[] {
     errors.push(
       `${file}: the ${flag} step must print "::error::<SECRET> is empty; the <platform> deploy of main cannot be skipped" on main`,
     )
-  if (!/exit 1/.test(step) || !step.includes("productdevbook/hamur") || !step.includes("refs/heads/main"))
-    errors.push(`${file}: the ${flag} step skips on main of productdevbook/hamur; it must fail there`)
+  if (!/exit 1/.test(step) || !step.includes("hamurdev/hamur") || !step.includes("refs/heads/main"))
+    errors.push(`${file}: the ${flag} step skips on main of hamurdev/hamur; it must fail there`)
   return errors
 }
 

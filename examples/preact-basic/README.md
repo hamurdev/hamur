@@ -2,7 +2,7 @@
 
 A small Hamur app on Preact (`@hamur/adapter-preact`): pages in `app/pages/` (`.tsx` files), a default layout with links, a page that gets its data from a handler with `useAsyncData`, and a handler with a route.
 
-[Open it in the playground](https://play.hamur.dev/github/productdevbook/hamur/tree/main/examples/preact-basic).
+[Open it in the playground](https://play.hamur.dev/github/hamurdev/hamur/tree/main/examples/preact-basic).
 
 | URL           | What                                                                                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Question or idea
-    url: https://github.com/productdevbook/hamur/discussions
+    url: https://github.com/hamurdev/hamur/discussions
     about: Ask in Discussions. Issues are for bugs and accepted feature requests.

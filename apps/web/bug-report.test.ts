@@ -25,7 +25,7 @@ test("the fields are those of the issue form", () => {
 test("the link fills the title and every field of the form", () => {
   const { link, paste } = formatBugReport(REPORT)
   const url = new URL(link)
-  expect(url.origin + url.pathname).toBe("https://github.com/productdevbook/hamur/issues/new")
+  expect(url.origin + url.pathname).toBe("https://github.com/hamurdev/hamur/issues/new")
   expect(Object.fromEntries(url.searchParams)).toEqual({ template: "bug.yml", ...REPORT })
   expect(paste).toEqual([])
 })

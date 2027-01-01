@@ -1,6 +1,6 @@
 # @hamur/blob
 
-The first-party blob module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. Files of any size with their type and metadata, `useBlob()` with `put`, `get`, `head`, `list`, `delete`, `serve` and `presign`, on the disk, on S3 (or any S3 API: R2, MinIO) or on R2 through its binding, on every preset. It has no dependency.
+The first-party blob module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. Files of any size with their type and metadata, `useBlob()` with `put`, `get`, `head`, `list`, `delete`, `serve` and `presign`, on the disk, on S3 (or any S3 API: R2, MinIO) or on R2 through its binding, on every preset. It has no dependency.
 
 ## Install
 

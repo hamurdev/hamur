@@ -3,8 +3,8 @@
 export const SITE_URL = "https://migrate.hamur.dev"
 export const SERVER_URL = "https://server.hamur.dev"
 export const UI_URL = "https://hamur.dev"
-export const REPOSITORY_URL = "https://github.com/productdevbook/hamur"
-export const RAW_URL = "https://raw.githubusercontent.com/productdevbook/hamur/main/"
+export const REPOSITORY_URL = "https://github.com/hamurdev/hamur"
+export const RAW_URL = "https://raw.githubusercontent.com/hamurdev/hamur/main/"
 export const SKILL = "plugins/hamur/skills/migrate/SKILL.md"
 /** The oldest Bun that Hamur builds with. */
 export const BUN = "1.5.0"
@@ -374,14 +374,10 @@ export const TARGETS = LIBRARIES.filter((entry) => UI_TARGETS.includes(entry.id)
 export const PLUGINS = [
   {
     agent: "Claude Code",
-    commands: [
-      "claude plugin marketplace add productdevbook/hamur",
-      "claude plugin install hamur@hamur",
-      "/hamur:migrate",
-    ],
+    commands: ["claude plugin marketplace add hamurdev/hamur", "claude plugin install hamur@hamur", "/hamur:migrate"],
   },
   {
     agent: "Codex",
-    commands: ["codex plugin marketplace add productdevbook/hamur", "codex plugin add hamur@hamur", "$hamur:migrate"],
+    commands: ["codex plugin marketplace add hamurdev/hamur", "codex plugin add hamur@hamur", "$hamur:migrate"],
   },
 ] as const

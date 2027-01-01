@@ -24,7 +24,7 @@ test("feature.yml parses with a problem and a proposal", async () => {
 test("config.yml turns blank issues off and sends questions to Discussions", async () => {
   const config = await parse("ISSUE_TEMPLATE/config.yml")
   expect(config.blank_issues_enabled).toBe(false)
-  expect(config.contact_links[0].url).toBe("https://github.com/productdevbook/hamur/discussions")
+  expect(config.contact_links[0].url).toBe("https://github.com/hamurdev/hamur/discussions")
 })
 
 test("the issue forms use labels of the public repository", async () => {

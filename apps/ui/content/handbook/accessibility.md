@@ -110,4 +110,4 @@ Text that appears on its own, such as "Saved", is silent for a screen reader unt
 3. Run an automated checker. It finds missing names and low contrast, not a confusing order.
 4. Listen to the main flow with a screen reader: VoiceOver on a Mac or an iPhone, NVDA on Windows, TalkBack on Android.
 
-Something wrong in a component itself? [Open an issue](https://github.com/productdevbook/hamur/issues/new) with the browser and the screen reader you used.
+Something wrong in a component itself? [Open an issue](https://github.com/hamurdev/hamur/issues/new) with the browser and the screen reader you used.

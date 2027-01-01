@@ -1,6 +1,6 @@
 # @hamur/seo
 
-The first-party SEO module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. It serves `/robots.txt` from the `seo.robots` config and the route rules marked `noindex`, `/sitemap.xml` from the route table and the prerender list, and answers `Disallow: /` on any deploy whose `site.indexable` is false. It has no dependency.
+The first-party SEO module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. It serves `/robots.txt` from the `seo.robots` config and the route rules marked `noindex`, `/sitemap.xml` from the route table and the prerender list, and answers `Disallow: /` on any deploy whose `site.indexable` is false. It has no dependency.
 
 ## Install
 

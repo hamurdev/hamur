@@ -1,6 +1,6 @@
 # create-hamur
 
-Creates a [Hamur](https://github.com/productdevbook/hamur) app. It runs `hamur init` of its own version with `bunx`, so Bun must be installed.
+Creates a [Hamur](https://github.com/hamurdev/hamur) app. It runs `hamur init` of its own version with `bunx`, so Bun must be installed.
 
 ## Install
 

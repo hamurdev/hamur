@@ -148,7 +148,7 @@ export async function watch(options: WatchOptions): Promise<Issue[]> {
 }
 
 if (import.meta.main) {
-  const repo = process.env.GITHUB_REPOSITORY ?? "productdevbook/hamur"
+  const repo = process.env.GITHUB_REPOSITORY ?? "hamurdev/hamur"
   try {
     await watch({
       root: join(import.meta.dir, ".."),

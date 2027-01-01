@@ -1,6 +1,6 @@
 # @hamur/image
 
-The first-party image module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. It builds image URLs the same way on the server and in the browser: `getImage(src, modifiers)` and `getSizes(src, { sizes })` read the `image` config and give one URL, or a `srcset` and `sizes`, per width. It has no dependency.
+The first-party image module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. It builds image URLs the same way on the server and in the browser: `getImage(src, modifiers)` and `getSizes(src, { sizes })` read the `image` config and give one URL, or a `srcset` and `sizes`, per width. It has no dependency.
 
 ## Install
 

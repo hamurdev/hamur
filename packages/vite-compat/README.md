@@ -1,6 +1,6 @@
 # @hamur/vite-compat
 
-Runs the Rollup-hook part of Vite plugins (`resolveId`, `load`, `transform`, `config`, `configResolved`, `buildStart`, `buildEnd`, `closeBundle`) inside [Hamur](https://github.com/productdevbook/hamur)'s build and `hamur dev`. It has no dependency and does not import `vite`.
+Runs the Rollup-hook part of Vite plugins (`resolveId`, `load`, `transform`, `config`, `configResolved`, `buildStart`, `buildEnd`, `closeBundle`) inside [Hamur](https://github.com/hamurdev/hamur)'s build and `hamur dev`. It has no dependency and does not import `vite`.
 
 ## Install
 

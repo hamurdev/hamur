@@ -6,7 +6,7 @@
   "author": "productdevbook",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/productdevbook/hamur.git",
+    "url": "git+https://github.com/hamurdev/hamur.git",
     "directory": "tests/ui"
   },
   "type": "module",

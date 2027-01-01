@@ -16,7 +16,7 @@ export const MAX_LINK = 4000
 export const MAX_TITLE = 256
 export const MAX_TEXT = 65_536
 
-const FORM = "https://github.com/productdevbook/hamur/issues/new"
+const FORM = "https://github.com/hamurdev/hamur/issues/new"
 
 function textBlock(text: string): string {
   const runs = [...text.matchAll(/`{3,}/g)].map((match) => match[0].length)

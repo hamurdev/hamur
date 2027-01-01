@@ -1,6 +1,6 @@
 # @hamur/adapter-vue
 
-The Vue 3.5 adapter for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. It renders pages and layouts from `.vue` files (server rendering returns a string) and gives you `useData`, `useHead`, `useState` and the other composables. Routing, page data, head, state and the server come from `hamur`.
+The Vue 3.5 adapter for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. It renders pages and layouts from `.vue` files (server rendering returns a string) and gives you `useData`, `useHead`, `useState` and the other composables. Routing, page data, head, state and the server come from `hamur`.
 
 One app uses one library. Set `framework: "vue"` in `hamur.config.ts`, or install only this adapter and Hamur detects it.
 

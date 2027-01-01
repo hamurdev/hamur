@@ -226,7 +226,7 @@ test("a link to another repository of productdevbook is reported with the name t
     {
       line: 1,
       match: "github.com/productdevbook/example",
-      message: '"github.com/productdevbook/example" is an old name; it is "github.com/productdevbook/hamur"',
+      message: '"github.com/productdevbook/example" is an old name; it is "github.com/hamurdev/hamur"',
     },
   ])
   expect(matches("git clone git@github.com:productdevbook/example.git")).toEqual([
@@ -238,7 +238,7 @@ test("a link to another repository of productdevbook is reported with the name t
 test("the public repository and the editor extension are not old names", () => {
   expect(
     matches(
-      "github.com/productdevbook/hamur, https://github.com/productdevbook/hamur.git, github.com/productdevbook/hamur/issues/1 and github.com/productdevbook/hamur-vscode",
+      "github.com/hamurdev/hamur, https://github.com/hamurdev/hamur.git, github.com/hamurdev/hamur/issues/1 and github.com/productdevbook/hamur-vscode",
     ),
   ).toEqual([])
 })

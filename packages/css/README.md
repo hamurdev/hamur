@@ -1,6 +1,6 @@
 # @hamur/css
 
-The first-party CSS module for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. It compiles `.scss`, `.sass`, `.less` and `.styl` files, and the matching style blocks of Vue and Svelte components, with the app's own `sass` or `sass-embedded`, `less` or `stylus`, then hands the CSS to Bun's CSS bundler. It has no dependency.
+The first-party CSS module for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. It compiles `.scss`, `.sass`, `.less` and `.styl` files, and the matching style blocks of Vue and Svelte components, with the app's own `sass` or `sass-embedded`, `less` or `stylus`, then hands the CSS to Bun's CSS bundler. It has no dependency.
 
 ## Install
 

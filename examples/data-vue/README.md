@@ -2,7 +2,7 @@
 
 A Hamur app on Vue with two client data libraries: TanStack Query and pinia. The guides are [TanStack Query](../../apps/web/content/18-recipes/17-tanstack-query.md) and [pinia](../../apps/web/content/18-recipes/19-pinia.md).
 
-[Open it in the playground](https://play.hamur.dev/github/productdevbook/hamur/tree/main/examples/data-vue).
+[Open it in the playground](https://play.hamur.dev/github/hamurdev/hamur/tree/main/examples/data-vue).
 
 | URL               | What                                                                                                                                  |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

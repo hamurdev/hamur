@@ -1,6 +1,6 @@
 # @hamur/fumadocs
 
-The [Fumadocs](https://fumadocs.dev) framework provider for [Hamur](https://github.com/productdevbook/hamur), a full-stack web framework for Bun. `HamurProvider` gives Fumadocs the path, params, router and `Link` of a Hamur React app. It has no dependency.
+The [Fumadocs](https://fumadocs.dev) framework provider for [Hamur](https://github.com/hamurdev/hamur), a full-stack web framework for Bun. `HamurProvider` gives Fumadocs the path, params, router and `Link` of a Hamur React app. It has no dependency.
 
 ## Install
 

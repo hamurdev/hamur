@@ -56,8 +56,8 @@ afterAll(() => {
 })
 
 const short = (n: number) => hashes[n]!.slice(0, 7)
-const link = (n: number) => `([${short(n)}](https://github.com/productdevbook/hamur/commit/${hashes[n]}))`
-const issue = (n: number) => `[#${n}](https://github.com/productdevbook/hamur/issues/${n})`
+const link = (n: number) => `([${short(n)}](https://github.com/hamurdev/hamur/commit/${hashes[n]}))`
+const issue = (n: number) => `[#${n}](https://github.com/hamurdev/hamur/issues/${n})`
 
 test("groups commits, links issues and puts breaking changes first, byte for byte", async () => {
   const { section, notes } = await changelog({
@@ -108,7 +108,7 @@ test("a range without notable commits says so", async () => {
     token: "",
   })
   expect(notes).toBe(
-    "No notable changes.\n\n##### [View changes on GitHub](https://github.com/productdevbook/hamur/compare/HEAD~3...HEAD~2)\n",
+    "No notable changes.\n\n##### [View changes on GitHub](https://github.com/hamurdev/hamur/compare/HEAD~3...HEAD~2)\n",
   )
 })
 
@@ -144,7 +144,7 @@ test("a breaking change footer runs over its lines up to a blank line or the nex
   expect(breaking("BREAKING CHANGE: one\nBREAKING CHANGE: two")).toEqual(["one", "two"])
 })
 
-const REPO = "https://github.com/productdevbook/hamur"
+const REPO = "https://github.com/hamurdev/hamur"
 const packages = { hamur: "hamur", mail: "@hamur/mail", db: "@hamur/db" }
 const make = (hash: string, subject: string, changed: Record<string, number> = {}, body = ""): Commit => {
   const commit = parseCommit(hash, subject, body, changed)

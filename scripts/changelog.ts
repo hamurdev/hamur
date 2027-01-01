@@ -49,7 +49,7 @@ export interface RenderOptions {
   declarations?: ReadonlyMap<string, readonly string[]>
 }
 
-const REPO = "productdevbook/hamur"
+const REPO = "hamurdev/hamur"
 const HEADER = /^([a-z]+)(?:\(([^)]*)\))?(!)?: (.+)$/
 const BREAKING = /^BREAKING[ -]CHANGE: (.+)$/
 const TRAILER = /^(?:Refs|Closes|Fixes|Resolves) (#\d+(?:, #\d+)*)\s*$/

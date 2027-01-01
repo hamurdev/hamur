@@ -13,12 +13,12 @@
   "author": "productdevbook",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/productdevbook/hamur.git",
+    "url": "git+https://github.com/hamurdev/hamur.git",
     "directory": "packages/ui-emoji-data"
   },
   "homepage": "https://hamur.dev",
   "bugs": {
-    "url": "https://github.com/productdevbook/hamur/issues"
+    "url": "https://github.com/hamurdev/hamur/issues"
   },
   "type": "module",
   "sideEffects": false,

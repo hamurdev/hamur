@@ -1,8 +1,8 @@
 # observability
 
-A small Hamur app on html (`@hamur/adapter-html`) that sends its traces and logs to an OpenTelemetry collector over OTLP/HTTP (JSON). The guide is [Observability](https://github.com/productdevbook/hamur/blob/main/apps/web/content/10.7-observability.md).
+A small Hamur app on html (`@hamur/adapter-html`) that sends its traces and logs to an OpenTelemetry collector over OTLP/HTTP (JSON). The guide is [Observability](https://github.com/hamurdev/hamur/blob/main/apps/web/content/10.7-observability.md).
 
-[Open it in the playground](https://play.hamur.dev/github/productdevbook/hamur/tree/main/examples/observability).
+[Open it in the playground](https://play.hamur.dev/github/hamurdev/hamur/tree/main/examples/observability).
 
 | URL          | What                                                                                                      |
 | ------------ | --------------------------------------------------------------------------------------------------------- |

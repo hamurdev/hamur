@@ -23,7 +23,7 @@ const smoke = (message: string, guard = true) => `jobs:
       - name: Skip without a token
         if: env.HAS_X != 'true'
         run: |
-${guard ? '          if [ "$REPO" = productdevbook/hamur ] && [ "$REF" = refs/heads/main ]; then\n            echo "' + message + '"\n            exit 1\n          fi\n' : ""}          echo "::notice::X_TOKEN is empty"
+${guard ? '          if [ "$REPO" = hamurdev/hamur ] && [ "$REF" = refs/heads/main ]; then\n            echo "' + message + '"\n            exit 1\n          fi\n' : ""}          echo "::notice::X_TOKEN is empty"
       - uses: actions/checkout
 `
 

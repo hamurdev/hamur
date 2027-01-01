@@ -42,7 +42,7 @@ jobs:
           REPO: ${{ github.repository }}
           REF: ${{ github.ref }}
         run: |
-          if [ "$EVENT" != pull_request ] && [ "$REPO" = productdevbook/hamur ] && [ "$REF" = refs/heads/main ]; then
+          if [ "$EVENT" != pull_request ] && [ "$REPO" = hamurdev/hamur ] && [ "$REF" = refs/heads/main ]; then
             echo "::error::NETLIFY_AUTH_TOKEN or NETLIFY_SITE_ID is empty; the netlify deploy of main cannot be skipped"
             exit 1
           fi

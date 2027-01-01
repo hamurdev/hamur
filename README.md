@@ -45,8 +45,8 @@ Replace `ui-react` with the package of your framework. All packages are on [npmx
   <a href="https://www.npmjs.com/package/hamur"><img alt="npm version" src="https://img.shields.io/npm/v/hamur?label=npm&style=flat&labelColor=161616&color=e8590c" /></a>
   <a href="https://www.npmjs.com/package/hamur"><img alt="npm downloads" src="https://img.shields.io/npm/dm/hamur?label=downloads&style=flat&labelColor=161616&color=e8590c" /></a>
   <a href="https://npmx.dev/package/hamur"><img alt="hamur on npmx" src="https://img.shields.io/badge/npmx-view-e8590c?style=flat&labelColor=161616" /></a>
-  <a href="https://github.com/productdevbook/hamur/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/productdevbook/hamur?label=stars&style=flat&labelColor=161616&color=e8590c" /></a>
-  <a href="https://github.com/productdevbook/hamur/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/npm/l/hamur?label=license&style=flat&labelColor=161616&color=e8590c" /></a>
+  <a href="https://github.com/hamurdev/hamur/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/hamurdev/hamur?label=stars&style=flat&labelColor=161616&color=e8590c" /></a>
+  <a href="https://github.com/hamurdev/hamur/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/npm/l/hamur?label=license&style=flat&labelColor=161616&color=e8590c" /></a>
 </p>
 
 A full-stack web framework for Bun, for React, Vue, Preact, Svelte, Solid, Angular and plain HTML: file routing, data loading, server handlers, head and SEO, with zero runtime dependencies. It deploys to Bun, Node, Cloudflare Workers or a static host. See what people build with it on the [Showcase](https://showcase.hamur.dev).
@@ -55,11 +55,11 @@ Claude Code and Codex can move your app to Hamur, answer questions about it, cle
 
 ```sh
 # Claude Code, then /hamur:migrate
-claude plugin marketplace add productdevbook/hamur
+claude plugin marketplace add hamurdev/hamur
 claude plugin install hamur@hamur
 
 # Codex, then $hamur:migrate
-codex plugin marketplace add productdevbook/hamur
+codex plugin marketplace add hamurdev/hamur
 codex plugin add hamur@hamur
 ```
 

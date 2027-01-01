@@ -1,1 +1,1 @@
-export const GITHUB_URL = 'https://github.com/productdevbook/hamur'
+export const GITHUB_URL = 'https://github.com/hamurdev/hamur'
