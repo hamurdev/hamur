@@ -19029,7 +19029,7 @@ declare module "hamur/kit" {
       readonly title: "links of defineEntities read the resource of a single check"
       readonly message: 'links of defineEntities read "resource", which is now "resources", the list of the resources this call checks'
       readonly cause: "`links` of `defineEntities` read, destructured or spread `resource` of its request. One call of `links` now serves every resource a check asks about."
-      readonly fix: "Filter by the ids of `resources`, or return every link of the principal when `resources` is absent. Return a link without a `resource` only when it holds for all of them."
+      readonly fix: "Filter the links of a template with `resource == ?resource` by the ids of `resources`, and return all of them when `resources` is absent. Never filter those of a template with `resource in ?resource`: they name a folder, for example, not the checked resource. Return a link without a `resource` only when it holds for all of them."
     }
   }
   const DIR_CONFIG: {
@@ -32123,7 +32123,7 @@ declare module "hamur/adapter" {
       readonly title: "links of defineEntities read the resource of a single check"
       readonly message: 'links of defineEntities read "resource", which is now "resources", the list of the resources this call checks'
       readonly cause: "`links` of `defineEntities` read, destructured or spread `resource` of its request. One call of `links` now serves every resource a check asks about."
-      readonly fix: "Filter by the ids of `resources`, or return every link of the principal when `resources` is absent. Return a link without a `resource` only when it holds for all of them."
+      readonly fix: "Filter the links of a template with `resource == ?resource` by the ids of `resources`, and return all of them when `resources` is absent. Never filter those of a template with `resource in ?resource`: they name a folder, for example, not the checked resource. Return a link without a `resource` only when it holds for all of them."
     }
   }
   const DIR_CONFIG: {

@@ -15,6 +15,7 @@ import { authorizedWhere } from "./authorized-where.ts"
 import { can, canEach, explain } from "./authorize.ts"
 import { defineEntities, linkSource, setAuthz, type LinkSource, type TemplateLink } from "./define.ts"
 import { exposeDecisions } from "./expose.ts"
+import { linksByResource, linkTemplates } from "./links.ts"
 import { createTableSource } from "./table.ts"
 
 const { schema } = resolveSchema([
@@ -261,6 +262,31 @@ test("a link reaches the resource it names and no other one of the call", async 
   expect(await canEach(request(), "view", [d1, d2, open, d2])).toEqual([false, true, false, true])
   expect(calls[0]!.resources).toEqual([d1, d2, open])
   expect(await canEach(request(), "view", [d1])).toEqual([false])
+})
+
+test("a link that fails one call does not fail a later check without its resource", async () => {
+  links = async ({ principal, resources }) =>
+    resources!.map((resource) => ({ template: resource.id === "d2" ? "gone" : "share", principal, resource }))
+  const event = request()
+  expect(await failure(canEach(event, "view", [doc("d1"), doc("d2")]))).toBe(
+    'template link names "gone", which is not a template',
+  )
+  expect(await can(event, "view", doc("d1"))).toBe(true)
+  expect(await failure(can(event, "view", doc("d2")))).toBe('template link names "gone", which is not a template')
+})
+
+test("a link of an in template to a checked resource is a candidate for that resource alone, one to a folder for each", () => {
+  const entries = linkTemplates(
+    { policies: POLICIES, entityTypes: schema.entityTypes },
+    [doc("d1"), folder("f"), doc("d2")].map((resource) => ({ template: "folder-share", principal: ada, resource })),
+    "links",
+  )
+  const of = linksByResource(entries, schema.entityTypes.get("Document")!.ancestors)
+  expect(["d1", "d2", "d3"].map((id) => of(doc(id)))).toEqual([
+    [entries[1]!, entries[0]!],
+    [entries[1]!, entries[2]!],
+    [entries[1]!],
+  ])
 })
 
 test("a source that changes its request changes no decision", async () => {

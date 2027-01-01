@@ -115,8 +115,14 @@ export async function decideEach(event: HamurEvent, asked: readonly PrincipalChe
   for (const pair of pairs.values()) {
     const { principal, resource } = pair[0]!
     const resources = new Map(pair.map((check) => [uidKey(check.resource), check.resource]))
-    const links = linkedPolicies(event, set, principal, resource.type, [...resources.values()]).then(linksByResource)
+    const links = linkedPolicies(event, set, principal, resource.type, [...resources.values()]).then((linked) =>
+      linksByResource(linked, set.entityTypes.get(resource.type)!.ancestors),
+    )
     for (const check of pair) made.set(check.key, evaluated(event, entities, check, links))
+    // The links of one resource can fail the call; a later check without that resource asks again.
+    links.catch(() => {
+      for (const { key } of pair) made.delete(key)
+    })
   }
   return Promise.all(checks.map(({ key }) => made.get(key)!))
 }

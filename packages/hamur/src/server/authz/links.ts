@@ -103,17 +103,24 @@ export async function linkedPolicies(
   return linked
 }
 
-/** The linked policies that can hold on one resource: `resource == E` holds on `E` alone, any other scope may hold on each. */
-export function linksByResource(links: AuthzSet["policies"]): (resource: EntityRef) => AuthzSet["policies"] {
+/**
+ * The linked policies that can hold on one resource of a type with `ancestors`: `resource == E` holds on `E` alone, and so does
+ * `resource in E` when `E` is of no ancestor type; any other scope may hold on each.
+ */
+export function linksByResource(
+  links: AuthzSet["policies"],
+  ancestors: ReadonlySet<string>,
+): (resource: EntityRef) => AuthzSet["policies"] {
   const anywhere: AuthzSet["policies"][number][] = []
   const byResource = new Map<string, AuthzSet["policies"][number][]>()
   for (const entry of links) {
     const { resource } = entry.policy
-    if (resource.kind !== "eq" || resource.entity.kind !== "entity") {
+    const target = targetOf(resource)
+    if (target?.kind !== "entity" || (resource.kind !== "eq" && ancestors.has(target.type))) {
       anywhere.push(entry)
       continue
     }
-    const key = uidKey(resource.entity)
+    const key = uidKey(target)
     const held = byResource.get(key)
     if (held) held.push(entry)
     else byResource.set(key, [entry])

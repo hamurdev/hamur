@@ -2137,7 +2137,7 @@ async links({ principal, resources, resourceType }) {
 
 It runs once per call for each principal and resource type: `resources` holds the distinct resources of `resourceType` the call still has to decide, one for `can` and `authorize`, all of them for `canEach` and for `exposeDecisions` with all its actions. Two calls never share an answer, and a call whose decisions the request has already made does not ask. [`authorizedWhere`](#authorizedwhere) calls it once for the whole list, without `resources`, so it must then return the links of every resource of `resourceType`; only then does the list hold the rows `canEach` allows.
 
-A link holds for every resource of the call that its slots fit, so a link of a template without `?resource` holds for all of them. A link of a template with `resource == ?resource` to a resource that was not asked about changes nothing; with `resource in ?resource`, a link to a folder holds for the documents in it, whether or not the folder was asked about.
+A link holds for every resource of the call that its slots fit, so a link of a template without `?resource` holds for every one its policy covers. A link of a template with `resource == ?resource` to a resource that was not asked about changes nothing; with `resource in ?resource`, a link to a folder holds for the documents in it, whether or not the folder was asked about.
 
 Reading `resource`, the single resource of Hamur 0.8, fails the check with [HAMUR_E2495](/errors/HAMUR_E2495): `links of defineEntities read "resource", which is now "resources", the list of the resources this call checks`. Destructuring it or spreading the request reads it too.
 
