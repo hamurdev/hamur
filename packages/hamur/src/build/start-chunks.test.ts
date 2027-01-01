@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { addBuildLogSink, setBuildLogLevel } from "../log/index.ts"
 import type { HamurContext } from "./context.ts"
-import { APP_MODULES_INPUT, CLIENT_ENTRY_INPUT } from "./manifest.ts"
+import { APP_MODULES_INPUT, CLIENT_ENTRY_INPUT, ISLANDS_INPUT } from "./manifest.ts"
 import { joinStart, runOrder, startRuns } from "./start-chunks.ts"
 
 type Outputs = Bun.BuildMetafile["outputs"]
@@ -69,7 +69,7 @@ describe("startRuns", () => {
   })
 
   test("joins what an island loads only where the island runs the chunks side by side and in the same order", () => {
-    const point = "hamur-virtual:#hamur/islands"
+    const point = ISLANDS_INPUT
     const modules = chunk("m1 m2 m3", { point: APP_MODULES_INPUT })
     const withIsland = (imports: string) =>
       runs({ modules, m3: chunk(), x: chunk(), islands: chunk(imports, { point }) })
@@ -115,9 +115,28 @@ describe("startRuns", () => {
     expect(runs({ m2: chunk("", { point: "/app/pages/two.tsx" }) })).toEqual(["e1 e2"])
   })
 
-  test("is empty without the page's client", () => {
+  test("is empty with neither the page's client nor the islands runtime", () => {
     const { entry: _, ...rest } = start
     expect(startRuns({ inputs: {}, outputs: outputs(rest) }, { ownDirs: ["/app"], entrypoints: START })).toEqual([])
+  })
+
+  test("joins what the islands runtime imports where it is the start of every document", () => {
+    const box = "/app/islands/Box.tsx"
+    const register = "/app/register.ts"
+    const chunks = {
+      runtime: chunk("i1 i2 i3 ~box", { point: ISLANDS_INPUT }),
+      box: chunk("i2 b1", { point: box }),
+      ...Object.fromEntries(["i1", "i2", "i3", "b1"].map((name) => [name, chunk()])),
+    }
+    const joined = (more: Record<string, Outputs[string]> = {}, entrypoints = [ISLANDS_INPUT, box]) =>
+      startRuns(
+        { inputs: {}, outputs: outputs({ ...chunks, ...more }) },
+        { ownDirs: ["/app"], entrypoints, afterStart: [box] },
+      )
+    expect(joined()).toEqual([["./i1.js", "./i2.js", "./i3.js"]])
+    expect(joined({ register: chunk("i3", { point: register }) }, [ISLANDS_INPUT, box, register])).toEqual([
+      ["./i1.js", "./i2.js"],
+    ])
   })
 })
 
