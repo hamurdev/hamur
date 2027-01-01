@@ -78,6 +78,7 @@ import type {
   PickerTimeUnit,
   PresetProps,
 } from './picker-primitive'
+import { composingKey } from './popups/event'
 import { Frame, Timeout } from './popups/timeout'
 import { getSegmentFieldController } from './segment-field'
 
@@ -941,9 +942,8 @@ export function defineTimePicker(name: string, range: boolean) {
           }
         },
         listboxKeyDown(type, el, event, props) {
-          if (event.defaultPrevented || event.ctrlKey || event.metaKey) return
-          if (event.altKey && event.key !== 'ArrowUp') return
-          if (event.altKey) return
+          if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+          if (composingKey(event)) return
           const listbox = listboxViewOf(type, props)
           const { options } = listbox
           const target = closest(event.target as Element, '[role="option"]')

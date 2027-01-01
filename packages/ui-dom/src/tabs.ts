@@ -29,11 +29,12 @@ import type {
   ResolvedOptions,
 } from '@hamur/ui-core/primitive/index'
 import { ownerDocument } from '@hamur/ui-utils/owner'
-import { activeElement, closest, contains } from '@hamur/ui-utils/shadowDom'
+import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { getElementTransform, getIndicatorGeometry } from './indicator-geometry'
 import { createAnimationsFinished } from './popups/animations'
 import { CompositeListController } from './popups/compositeList'
 import { ACTIVE_COMPOSITE_ITEM } from './popups/compositeRoot'
+import { getParentElement } from './popups/tabbable'
 import { Frame, flushStyles } from './popups/timeout'
 import { rovingFocusRoot, rovingFocusSlots } from './roving-focus'
 import type { RovingFocus, RovingFocusRootApi, RovingFocusSlotsApi } from './roving-focus'
@@ -327,11 +328,13 @@ function followActiveTab(roving: RovingFocus, list: HTMLElement, state: TabsView
   const metadata = element ? state.tabMap.get(element) : undefined
   if (!element || !metadata || metadata.disabled || metadata.index === roving.highlightedIndex)
     return
+  for (let node: Element | null = element; node && node !== list; node = getParentElement(node)) {
+    if (node.matches('[hidden],[inert]') || (node as HTMLElement).style?.display === 'none') {
+      return node
+    }
+  }
   const focused = activeElement(ownerDocument(list))
   if (focused && contains(list, focused)) return
-  // A tab hidden inside the list does not take the tab stop back from the rendered tab.
-  const hidden = closest(element, '[hidden]')
-  if (element.style.display === 'none' || (hidden && contains(list, hidden))) return
   roving.highlight(metadata.index)
 }
 
@@ -463,7 +466,16 @@ function createApi(context: Context<typeof tabsOptions, object>): OwnApi {
       writeProps()
       set('listElement', element)
       const disconnect = runtime.observer.connect(element)
-      const follow = () => followActiveTab(roving, element, view())
+      // Roving focus watches the new stop. Watch only what keeps the active tab unreachable.
+      let observer: MutationObserver | undefined
+      const follow = () => {
+        observer?.disconnect()
+        const blocked = followActiveTab(roving, element, view())
+        if (blocked && typeof MutationObserver !== 'undefined') {
+          observer ??= new MutationObserver(follow)
+          observer.observe(blocked, { attributeFilter: ['hidden', 'inert', 'style'] })
+        }
+      }
       const stopMap = roving.subscribe(() => {
         if (roving.map !== view().tabMap) set('tabMap', roving.map)
         follow()
@@ -476,6 +488,7 @@ function createApi(context: Context<typeof tabsOptions, object>): OwnApi {
       })
       const stopProps = part.watchProps?.(writeProps)
       return () => {
+        observer?.disconnect()
         stopMap()
         stopValue()
         stopProps?.()

@@ -57,7 +57,7 @@ import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
 import { heatLegendText } from './heat-legend'
-import { createCalendarChangeDetails } from './calendar'
+import { createCalendarChangeDetails, getCalendarKeyEvent } from './calendar'
 import { calendarToday, watchCalendarToday } from './calendar-today'
 import type { CalendarClock } from './calendar-today'
 import type { CalendarKeyboardEvent } from './calendar'
@@ -172,6 +172,8 @@ export class CalendarHeatmapController {
 
   onKeyDown = (event: CalendarKeyboardEvent) => {
     if (event.altKey || event.metaKey) return
+    const native = getCalendarKeyEvent(event)
+    if (!native) return
     const { key } = event
     const { calendar, orientation, rtl } = this.model()
     if (key === 'Escape') {
@@ -190,7 +192,7 @@ export class CalendarHeatmapController {
     if (!from || (event.ctrlKey && key !== 'Home' && key !== 'End')) return
     if (key === 'Enter' || key === ' ') {
       event.preventDefault()
-      this.press(from, event.nativeEvent ?? (event as unknown as Event), REASONS.keyboard)
+      this.press(from, native, REASONS.keyboard)
       return
     }
     if (!isCalendarNavigationKey(key)) return

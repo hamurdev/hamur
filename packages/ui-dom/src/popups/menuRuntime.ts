@@ -2339,9 +2339,12 @@ function createMenuFiltering({
       },
     )
     effects.add(
-      () => [store.select('open')],
+      () => [store.select('open'), store.state.mounted],
       () => {
-        if (!store.select('open') && store.state.keyboardOpen) store.set('keyboardOpen', false)
+        const open = store.select('open')
+        // Keep the text during exit, then discard an unfinished composition even on a quick reopen.
+        if (open || !store.state.mounted) inputController.clearComposition()
+        if (!open && store.state.keyboardOpen) store.set('keyboardOpen', false)
       },
     )
     if (submenuFilter) {

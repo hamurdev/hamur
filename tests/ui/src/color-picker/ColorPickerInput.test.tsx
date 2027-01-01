@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createRenderer } from '#test-utils'
-import { screen } from '@mui/internal-test-utils'
+import { fireEvent, screen } from '@mui/internal-test-utils'
+import { composingKey } from '../neutral/composingKey'
 import {
   BLUE,
   Controlled,
@@ -67,6 +68,34 @@ describe('<ColorPicker.Input />', () => {
   })
 
   describe('editing', () => {
+    it.each([
+      { key: 'Enter', result: '#ff0000' },
+      { key: 'Escape', result: BLUE },
+    ])('keeps the draft on composing or canceled $key', async ({ key, result }) => {
+      const onValueChange = vi.fn()
+      const { user } = await render(
+        <Inline parts={['input']} rootProps={{ defaultValue: BLUE, onValueChange }} />,
+      )
+      const input = textInput()
+      await user.clear(input)
+      await user.type(input, 'red')
+      expect(input.value).toBe('red')
+
+      expect(await fireEvent.keyDown(input, { key, isComposing: true })).toBe(true)
+      expect(composingKey(input, key)).toBe(true)
+      expect(input.value).toBe('red')
+      input.addEventListener('keydown', (event) => event.preventDefault(), {
+        capture: true,
+        once: true,
+      })
+      expect(await fireEvent.keyDown(input, { key })).toBe(false)
+      expect(input.value).toBe('red')
+      expect(onValueChange).not.toHaveBeenCalled()
+
+      await user.keyboard(`{${key}}`)
+      expect(input.value).toBe(result)
+    })
+
     it('keeps typed #334 in a controlled picker until it is committed', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(
@@ -116,13 +145,19 @@ describe('<ColorPicker.Input />', () => {
       expect(textInput().value).toBe('#ff0000')
     })
 
-    it('commits a pasted color', async () => {
+    it('keeps the draft on a canceled paste and commits the next paste', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(
         <Inline parts={['input']} rootProps={{ defaultValue: BLUE, onValueChange }} />,
       )
       await user.click(textInput())
       await user.clear(textInput())
+      textInput().addEventListener('paste', (event) => event.preventDefault(), {
+        capture: true,
+        once: true,
+      })
+      await user.paste('#ff0000')
+      expect(textInput().value).toBe('')
       expect(onValueChange).not.toHaveBeenCalled()
       await user.paste('#00ff00')
       expect(values(onValueChange)).toEqual(['#00ff00'])

@@ -1,3 +1,4 @@
+import { composingKey } from '../neutral/composingKey'
 import * as React from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { createRenderer } from '#test-utils'
@@ -198,6 +199,34 @@ describe('CalendarHeatmap', () => {
   })
 
   describe('selection', () => {
+    it('respects a canceled Enter on a heatmap cell', async () => {
+      const onValueChange = vi.fn()
+      await render(<Heatmap rootProps={{ selectionMode: 'single', onValueChange }} />)
+      const day = cell('2026-03-05')
+      day.addEventListener('keydown', (event) => event.preventDefault(), { once: true })
+      await key(day, 'Enter')
+      expect(onValueChange).not.toHaveBeenCalled()
+      await key(day, 'Enter')
+      expect(onValueChange.mock.calls[0][0]).toBe('2026-03-05')
+    })
+
+    it('keeps the range start when the input method handles Escape and Enter', async () => {
+      const onValueChange = vi.fn()
+      const { user } = await render(
+        <Heatmap rootProps={{ selectionMode: 'range', onValueChange }} />,
+      )
+      const start = cell('2026-03-03')
+      await user.click(start)
+      const status = screen.getByRole('status')
+      expect(status.textContent).toContain('March 3, 2026')
+      expect(composingKey(start, 'Escape')).toBe(true)
+      expect(composingKey(start, 'Enter')).toBe(true)
+      expect(status.textContent).toContain('March 3, 2026')
+      expect(onValueChange).not.toHaveBeenCalled()
+      await key(start, 'Escape')
+      expect(status.textContent).not.toContain('March 3, 2026')
+    })
+
     it('selects a day on click and Enter, with explicit aria-selected', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(

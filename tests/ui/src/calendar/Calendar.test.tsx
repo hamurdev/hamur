@@ -1,3 +1,4 @@
+import { composingKey } from '../neutral/composingKey'
 import * as React from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { Calendar } from '@base-ui/react/calendar'
@@ -530,6 +531,32 @@ describe('<Calendar />', () => {
   })
 
   describe('keyboard navigation', () => {
+    it('respects a canceled Enter on a day', async () => {
+      const onValueChange = vi.fn()
+      const { user } = await render(<Dates rootProps={{ onValueChange }} />)
+      await focusCell('2026-11-11')
+      cell('2026-11-11').addEventListener('keydown', (event) => event.preventDefault(), {
+        once: true,
+      })
+      await user.keyboard('{Enter}')
+      expect(onValueChange).not.toHaveBeenCalled()
+      await user.keyboard('{Enter}')
+      expect(onValueChange.mock.calls[0][0]).toBe('2026-11-11')
+    })
+
+    it('leaves navigation and selection to the input method while composing', async () => {
+      const onValueChange = vi.fn()
+      const { user } = await render(<Dates rootProps={{ onValueChange }} />)
+      await focusCell('2026-11-11')
+      const day = cell('2026-11-11')
+      expect(composingKey(day, 'ArrowRight')).toBe(true)
+      expect(day).toHaveFocus()
+      expect(composingKey(day, 'Enter')).toBe(true)
+      expect(onValueChange).not.toHaveBeenCalled()
+      await user.keyboard('{Enter}')
+      expect(onValueChange.mock.calls[0][0]).toBe('2026-11-11')
+    })
+
     it.each([
       { name: 'ArrowRight', key: '{ArrowRight}', to: '2026-11-12', firstDayOfWeek: undefined },
       { name: 'ArrowLeft', key: '{ArrowLeft}', to: '2026-11-10', firstDayOfWeek: undefined },

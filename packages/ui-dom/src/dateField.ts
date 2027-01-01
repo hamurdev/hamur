@@ -221,6 +221,7 @@ export class DateFieldController {
   #formReset = new FormReset((event) => this.#handleReset(event))
   #pendingFocus: FieldEditableType | null = null
   #composing: FieldEditableType | null = null
+  #interrupted: FieldEditableType | null = null
 
   /** Called after the state changed. */
   onUpdate: (() => void) | undefined
@@ -382,6 +383,7 @@ export class DateFieldController {
       return
     }
     if (this.#composing === type) this.#composing = null
+    if (this.#interrupted === type) this.#interrupted = null
     current?.off()
     this.#elements.delete(type)
     if (!element) {
@@ -473,6 +475,7 @@ export class DateFieldController {
     }
     this.#elements.clear()
     this.#composing = null
+    this.#interrupted = null
     this.#hidden = null
     this.#formReset.dispose()
     this.#pendingFocus = null
@@ -508,6 +511,7 @@ export class DateFieldController {
       this.#typing = { type, buffer: '' }
     }
     this.#focused = type
+    if (this.#interrupted === type) this.#interrupted = null
     try {
       element.select()
     } catch {
@@ -517,6 +521,10 @@ export class DateFieldController {
   }
 
   #onBlur(type: FieldEditableType, event: FocusEvent) {
+    if (this.#composing === type) {
+      this.#composing = null
+      this.#interrupted = type
+    }
     const pending = this.#typing.buffer !== ''
     this.#typing = { type: null, buffer: '' }
     if (this.#focused === type) {
@@ -831,7 +839,7 @@ export class DateFieldController {
   }
 
   /** The fallback for a browser that edited the input without a cancelable `beforeinput`. */
-  #onInput(type: FieldEditableType, event: Event) {
+  #onInput(type: FieldEditableType, event: InputEvent) {
     if (this.#composing === type) {
       return
     }
@@ -848,10 +856,18 @@ export class DateFieldController {
       return
     }
     element.value = expected
+    const { inputType } = event
+    // A late edit must not move focus back from another segment. Some browsers omit
+    // inputType on the final input after compositionend.
+    if (
+      this.#interrupted === type &&
+      (!inputType || event.isComposing || inputType.includes('Composition'))
+    ) {
+      return
+    }
     if (!this.#canEdit()) {
       return
     }
-    const inputType = (event as InputEvent).inputType
     if (inputType?.startsWith('delete') || (!inputType && text.length < expected.length)) {
       if (text === '') {
         this.#clearOne(type)

@@ -688,6 +688,24 @@ describe('<EmojiPicker />', () => {
       expect(onEmojiSelect.mock.calls[0][0].name).toBe('grinning face with big eyes')
     })
 
+    it('skips selection when Enter is canceled in the search', async () => {
+      const onEmojiSelect = vi.fn()
+      const { user } = await render(<Picker rootProps={{ keepSearchFocus: true, onEmojiSelect }} />)
+      await focus(search())
+      await user.keyboard('{ArrowDown}')
+      await settle()
+      expect(search()).toHaveAttribute('aria-activedescendant', cells()[0].id)
+
+      search().addEventListener('keydown', (event) => event.preventDefault(), {
+        capture: true,
+        once: true,
+      })
+      await user.keyboard('{Enter}')
+      expect(onEmojiSelect).not.toHaveBeenCalled()
+      await user.keyboard('{Enter}')
+      expect(onEmojiSelect).toHaveBeenCalledTimes(1)
+    })
+
     it('leaves Left and Right to the caret while no emoji is highlighted', async () => {
       await render(<Picker rootProps={{ keepSearchFocus: true }} />)
 

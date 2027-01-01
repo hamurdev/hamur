@@ -398,6 +398,30 @@ describe('Menu through bindPart', () => {
       expect(input.getAttribute('aria-activedescendant')).toBe(entries[2].id)
     })
 
+    it('retains the composition during exit but clears it on a quick reopen', () => {
+      const onValueChange = vi.fn()
+      const { instance, trigger, input } = filterable({ onValueChange }, undefined, {
+        onOpenChange(open: boolean, details: { preventUnmountOnClose(): void }) {
+          if (!open) details.preventUnmountOnClose()
+        },
+      })
+      trigger.click()
+      input.focus()
+      input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      type(input, 'に')
+      expect(input.value).toBe('に')
+      trigger.click()
+      expect(instance.state.open).toBe(false)
+      expect(instance.state.mounted).toBe(true)
+      expect(input.value).toBe('に')
+      trigger.click()
+      expect(instance.state.open).toBe(true)
+      expect(input.value).toBe('')
+      expect(onValueChange).not.toHaveBeenCalled()
+      type(input, 'app')
+      expect(onValueChange.mock.calls[0][0]).toBe('app')
+    })
+
     it('activates the highlighted item on Enter', () => {
       const { instance, trigger, input } = filterable()
       trigger.click()

@@ -374,10 +374,13 @@ export class FilterDropdownInputController {
 
   /** Another input took the place of the one a composition ran in. */
   attach(input: Element) {
-    if (this.composingInput && this.composingInput !== input) {
-      this.composingInput = null
-      this.setComposingValue(null)
-    }
+    if (this.composingInput !== input) this.clearComposition()
+  }
+
+  clearComposition() {
+    if (!this.composingInput) return
+    this.composingInput = null
+    this.setComposingValue(null)
   }
 
   private commitValue(nextValue: string, nativeEvent: Event) {
@@ -410,8 +413,7 @@ export class FilterDropdownInputController {
       }
       // Read first: clearing the composition renders the input's value again.
       const value = (event.currentTarget as HTMLInputElement).value
-      this.composingInput = null
-      this.setComposingValue(null)
+      this.clearComposition()
       this.commitValue(value, event.nativeEvent ?? event)
     },
     onChange: (event: any) => {

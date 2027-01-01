@@ -861,7 +861,7 @@ export class EmojiPickerController {
   }
 
   onSearchKeyDown(event: KeyboardEvent) {
-    if (this.inert) {
+    if (this.inert || event.defaultPrevented) {
       return
     }
     const input = this.box.search

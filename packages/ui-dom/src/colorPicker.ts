@@ -6,6 +6,7 @@ import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
 import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
   createColorPickerChangeDetails,
   getColorAreaKeyDownValue,
@@ -659,6 +660,7 @@ export class ColorPickerInputController {
       },
       onKeyDown: (event: any) => {
         const native = toNativeEvent(event) as KeyboardEvent
+        if (native.defaultPrevented || isComposingKeyEvent(native)) return
         if (native.key === 'Enter') {
           if (this.isEdited()) {
             this.flush(REASONS.keyboard, native)
@@ -674,7 +676,7 @@ export class ColorPickerInputController {
       onPaste: (event: any) => {
         const native = toNativeEvent(event) as ClipboardEvent
         const params = this.getParams()
-        if (!canEdit(params.model)) {
+        if (native.defaultPrevented || !canEdit(params.model)) {
           return
         }
         const input = native.target as HTMLInputElement

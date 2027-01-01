@@ -1,3 +1,4 @@
+import { composingKey } from '../neutral/composingKey'
 import * as React from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { TimePicker } from '@base-ui/react/time-picker'
@@ -279,6 +280,23 @@ describe('<TimePicker />', () => {
       await waitFor(() => expect(trigger()).toHaveFocus())
     })
 
+    it('leaves navigation, typeahead and selection to the IME while composing', async () => {
+      const onValueChange = vi.fn()
+      const { user } = await render(<Picker rootProps={{ onValueChange }} />)
+      await user.click(trigger())
+      await screen.findByRole('dialog')
+      await waitFor(() => expect(option('10:30')).toHaveFocus())
+      const current = option('10:30')
+      expect(composingKey(current, 'ArrowDown')).toBe(true)
+      expect(composingKey(current, '3')).toBe(true)
+      expect(composingKey(current, 'Enter')).toBe(true)
+      expect(current).toHaveFocus()
+      expect(onValueChange).not.toHaveBeenCalled()
+
+      await user.keyboard('{Enter}')
+      expect(onValueChange.mock.calls[0][0]).toBe('10:30')
+    })
+
     it('moves with the arrow keys, Home and End, and picks with Enter', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(<Picker rootProps={{ onValueChange }} />)
@@ -485,6 +503,8 @@ describe('<TimePicker />', () => {
       await user.click(trigger())
       await screen.findByRole('dialog')
       await act(() => option('9', 'hour').focus())
+      expect(composingKey(option('9', 'hour'), 'ArrowRight')).toBe(true)
+      expect(option('9', 'hour')).toHaveFocus()
       await user.keyboard('{ArrowRight}')
       expect(option('15', 'minute')).toHaveFocus()
       await user.keyboard('{ArrowLeft}')
