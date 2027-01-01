@@ -31,6 +31,8 @@ type PressTypes = PressType | { mouse: PressType; touch: PressType }
 // with any newer ones that do.
 let openCount = 0
 const escapeLayers = new WeakMap<Event, number>()
+// An explicit allowPropagation() passes Escape to one containing popup, never a document sibling.
+const forwardedEscapes = new WeakSet<Event>()
 
 /**
  * The keydowns whose part handlers a renderer runs from one later listener on the document (web):
@@ -137,35 +139,33 @@ export const DISMISS_CAPTURE_EVENT_TYPES: Record<(typeof DISMISS_CAPTURE_KEYS)[n
 }
 
 export class Dismiss {
-  private pressStartedInsideRef = { current: false }
-  private pressStartPreventedRef = { current: false }
+  #pressStartedInside = false
+  #pressStartPrevented = false
   // Ignore only the very next outside click after dragging from inside to outside.
-  private suppressNextOutsideClickRef = { current: false }
+  #suppressNextOutsideClick = false
   // A click whose press began before the floating element opened is the tail of that
   // gesture (e.g. the drag-release that opened it), not a new outside press.
-  private sawPressWhileOpenRef = { current: false }
-  private compositionEndPendingRef = { current: false }
-  private currentPointerTypeRef = { current: '' as PointerEvent['pointerType'] }
+  #sawPressWhileOpen = false
+  #compositionEndPending = false
+  #currentPointerType: PointerEvent['pointerType'] = ''
 
   // An adapter that delegates element events to the document (Svelte) delivers the same key press to
   // both the element handler and the document listener, because `stopPropagation` does not stop
   // other listeners on the same node. React and Vue stop it before it reaches the document.
-  private layer = 0
-  private handledEscapeEvents = new WeakSet<Event>()
+  #layer = 0
+  #handledEscapeEvents = new WeakSet<Event>()
 
-  private touchStateRef = {
-    current: null as {
-      startTime: number
-      startX: number
-      startY: number
-      dismissOnTouchEnd: boolean
-      dismissOnMouseDown: boolean
-    } | null,
-  }
+  #touchState: {
+    startTime: number
+    startX: number
+    startY: number
+    dismissOnTouchEnd: boolean
+    dismissOnMouseDown: boolean
+  } | null = null
 
   private cancelDismissOnEndTimeout = new Timeout()
   private clearInsideReactTreeTimeout = new Timeout()
-  // Outlives effect re-runs so a pending reset can't leave `compositionEndPendingRef` stuck.
+  // Outlives effect re-runs so a pending reset can't leave `compositionEndPending` stuck.
   private compositionTimeout = new Timeout()
 
   constructor(private getParams: () => DismissParams) {}
@@ -182,7 +182,7 @@ export class Dismiss {
     this.getParams().store.context.insideReactTree = false
   }
 
-  private hasBlockingChild(bubbleKey: 'escapeKeyBubbles' | 'outsidePressBubbles') {
+  #hasBlockingChild(bubbleKey: 'escapeKeyBubbles' | 'outsidePressBubbles') {
     const { store, tree } = this.getParams()
     const nodeId = store.context.positioning?.nodeId
     const children = tree ? getNodeChildren(tree.nodesRef.current, nodeId) : []
@@ -192,7 +192,7 @@ export class Dismiss {
     )
   }
 
-  private isEventWithinOwnElements(event: Event) {
+  #isEventWithinOwnElements(event: Event) {
     const { store } = this.getParams()
     return (
       isEventTargetWithin(event, store.select('positionerElement')) ||
@@ -211,7 +211,7 @@ export class Dismiss {
     store.setOpen(false, createChangeEventDetails(REASONS.triggerPress, native(event)))
   }
 
-  closeOnEscapeKeyDown = (event: any) => {
+  closeOnEscapeKeyDown = (event: any, fromDocument = false) => {
     const { store, open, enabled, escapeKey, bubbles } = this.getParams()
     if (!open || !enabled || !escapeKey || event.key !== 'Escape') {
       return
@@ -219,21 +219,25 @@ export class Dismiss {
 
     const { escapeKey: escapeKeyBubbles } = normalizeProp(bubbles)
     const nativeEvent = native(event) as KeyboardEvent
-    if (this.layer < (escapeLayers.get(nativeEvent) ?? 0)) {
+    if (
+      this.#layer < (escapeLayers.get(nativeEvent) ?? 0) &&
+      (!forwardedEscapes.has(nativeEvent) ||
+        !isEventTargetWithin(nativeEvent, store.select('positionerElement')))
+    ) {
       return
     }
-    if (composingKey(nativeEvent, this.compositionEndPendingRef.current)) {
+    if (composingKey(nativeEvent, this.#compositionEndPending)) {
       return
     }
 
-    if (!escapeKeyBubbles && this.hasBlockingChild('escapeKeyBubbles')) {
+    if (!escapeKeyBubbles && this.#hasBlockingChild('escapeKeyBubbles')) {
       return
     }
 
-    if (this.handledEscapeEvents.has(nativeEvent)) {
+    if (this.#handledEscapeEvents.has(nativeEvent)) {
       return
     }
-    this.handledEscapeEvents.add(nativeEvent)
+    this.#handledEscapeEvents.add(nativeEvent)
 
     const eventDetails = createChangeEventDetails(REASONS.escapeKey, nativeEvent)
 
@@ -243,8 +247,14 @@ export class Dismiss {
       event.preventDefault()
     }
 
-    if (!escapeKeyBubbles && !eventDetails.isPropagationAllowed) {
-      event.stopPropagation()
+    if (!escapeKeyBubbles) {
+      if (eventDetails.isPropagationAllowed) {
+        // A document listener may have dismissed a sibling outside the event path.
+        if (!fromDocument) forwardedEscapes.add(nativeEvent)
+      } else {
+        forwardedEscapes.delete(nativeEvent)
+        event.stopPropagation()
+      }
     }
   }
 
@@ -267,9 +277,9 @@ export class Dismiss {
       return
     }
 
-    if (!this.pressStartedInsideRef.current) {
-      this.pressStartedInsideRef.current = true
-      this.pressStartPreventedRef.current = false
+    if (!this.#pressStartedInside) {
+      this.#pressStartedInside = true
+      this.#pressStartPrevented = false
     }
   }
 
@@ -283,8 +293,8 @@ export class Dismiss {
       return
     }
 
-    if (this.pressStartedInsideRef.current) {
-      this.pressStartPreventedRef.current = true
+    if (this.#pressStartedInside) {
+      this.#pressStartPrevented = true
     }
   }
 
@@ -293,7 +303,7 @@ export class Dismiss {
     // Only the closing half ends the session: `setOpen(true)` on an already-open
     // element (hovering an inactive trigger) must not drop a press mid-gesture.
     if (!details.open) {
-      this.sawPressWhileOpenRef.current = false
+      this.#sawPressWhileOpen = false
     }
   }
 
@@ -308,15 +318,15 @@ export class Dismiss {
     if (!open || !enabled) {
       // Reset in the body, not the cleanup, which also runs when a dependency changes mid-gesture.
       if (!open) {
-        this.sawPressWhileOpenRef.current = false
-        this.compositionEndPendingRef.current = false
-        this.currentPointerTypeRef.current = ''
-        this.touchStateRef.current = null
+        this.#sawPressWhileOpen = false
+        this.#compositionEndPending = false
+        this.#currentPointerType = ''
+        this.#touchState = null
       }
       return this.clearInsideReactTree
     }
 
-    this.layer = layer
+    this.#layer = layer
     storeContext.escapeKeyBubbles = escapeKeyBubbles
     storeContext.outsidePressBubbles = outsidePressBubbles
 
@@ -328,33 +338,33 @@ export class Dismiss {
       // until the next tick before dismissing. Open this bounded window on compositionend
       // even when the composition began while the popup was closed.
       // https://bugs.webkit.org/show_bug.cgi?id=165004
-      this.compositionEndPendingRef.current = true
+      this.#compositionEndPending = true
       this.compositionTimeout.start(
         // 0ms or 1ms don't work in Safari. 5ms appears to consistently work.
         // Only apply to WebKit for the test to remain 0ms.
         platform.engine.webkit ? 5 : 0,
         () => {
-          this.compositionEndPendingRef.current = false
+          this.#compositionEndPending = false
         },
       )
     }
 
     const suppressImmediateOutsideClickAfterPreventedStart = () => {
-      this.suppressNextOutsideClickRef.current = true
+      this.#suppressNextOutsideClick = true
       // Firefox can emit the synthetic outside click in a later task after
       // pointer lock exit, so microtask clearing is too early here.
       preventedPressSuppressionTimeout.start(0, () => {
-        this.suppressNextOutsideClickRef.current = false
+        this.#suppressNextOutsideClick = false
       })
     }
 
     const resetPressStartState = () => {
-      this.pressStartedInsideRef.current = false
-      this.pressStartPreventedRef.current = false
+      this.#pressStartedInside = false
+      this.#pressStartPrevented = false
     }
 
     const getOutsidePressEvent = (): PressType => {
-      const type = this.currentPointerTypeRef.current as 'pen' | 'mouse' | 'touch' | ''
+      const type = this.#currentPointerType as 'pen' | 'mouse' | 'touch' | ''
       const computedType = type === 'pen' || !type ? 'mouse' : type
 
       const outsidePressEventValue = this.getParams().outsidePressEvent
@@ -386,16 +396,16 @@ export class Dismiss {
           isEventTargetWithin(event, node.context?.elements.floating),
         )
 
-      return this.isEventWithinOwnElements(event) || targetIsInsideChildren
+      return this.#isEventWithinOwnElements(event) || targetIsInsideChildren
     }
 
     const closeOnPressOutside = (event: MouseEvent | PointerEvent | TouchEvent) => {
       if (shouldIgnoreEvent(event)) {
         // A new press began outside the floating element and its trigger. Clear any
         // leftover drag-out suppression so this press's eventual click can dismiss.
-        if (event.type !== 'click' && !this.isEventWithinOwnElements(event)) {
+        if (event.type !== 'click' && !this.#isEventWithinOwnElements(event)) {
           preventedPressSuppressionTimeout.clear()
-          this.suppressNextOutsideClickRef.current = false
+          this.#suppressNextOutsideClick = false
         }
         this.clearInsideReactTree()
         return
@@ -497,7 +507,7 @@ export class Dismiss {
         if (
           (event as MouseEvent).detail !== 0 &&
           !(this.getParams().isVirtualClick ?? isVirtualClick)(event as MouseEvent) &&
-          !this.sawPressWhileOpenRef.current
+          !this.#sawPressWhileOpen
         ) {
           return
         }
@@ -505,9 +515,9 @@ export class Dismiss {
         // A press that starts inside and ends outside gets one suppressed
         // outside click. Run this after inside-target checks so inside clicks
         // don't consume the one-shot suppression.
-        if (this.suppressNextOutsideClickRef.current) {
+        if (this.#suppressNextOutsideClick) {
           preventedPressSuppressionTimeout.clear()
-          this.suppressNextOutsideClickRef.current = false
+          this.#suppressNextOutsideClick = false
           return
         }
       }
@@ -516,7 +526,7 @@ export class Dismiss {
         return
       }
 
-      if (this.hasBlockingChild('outsidePressBubbles')) {
+      if (this.#hasBlockingChild('outsidePressBubbles')) {
         return
       }
 
@@ -530,7 +540,7 @@ export class Dismiss {
         event.pointerType === 'touch' ||
         !store.select('open') ||
         !enabled ||
-        this.isEventWithinOwnElements(event)
+        this.#isEventWithinOwnElements(event)
       ) {
         return
       }
@@ -543,14 +553,14 @@ export class Dismiss {
         getOutsidePressEvent() !== 'sloppy' ||
         !store.select('open') ||
         !enabled ||
-        this.isEventWithinOwnElements(event)
+        this.#isEventWithinOwnElements(event)
       ) {
         return
       }
 
       const touch = event.touches[0]
       if (touch) {
-        this.touchStateRef.current = {
+        this.#touchState = {
           startTime: Date.now(),
           startX: touch.clientX,
           startY: touch.clientY,
@@ -559,9 +569,9 @@ export class Dismiss {
         }
 
         this.cancelDismissOnEndTimeout.start(1000, () => {
-          if (this.touchStateRef.current) {
-            this.touchStateRef.current.dismissOnTouchEnd = false
-            this.touchStateRef.current.dismissOnMouseDown = false
+          if (this.#touchState) {
+            this.#touchState.dismissOnTouchEnd = false
+            this.#touchState.dismissOnMouseDown = false
           }
         })
       }
@@ -584,7 +594,7 @@ export class Dismiss {
     }
 
     const handleTouchStartCapture = (event: TouchEvent) => {
-      this.currentPointerTypeRef.current = 'touch'
+      this.#currentPointerType = 'touch'
       addTargetEventListenerOnce(event, handleTouchStart)
     }
 
@@ -596,16 +606,12 @@ export class Dismiss {
       if (event.type === 'pointerdown') {
         // Only a primary press can produce a `click`.
         if (event.button === 0) {
-          this.sawPressWhileOpenRef.current = true
+          this.#sawPressWhileOpen = true
         }
-        this.currentPointerTypeRef.current = (event as PointerEvent).pointerType
+        this.#currentPointerType = (event as PointerEvent).pointerType
       }
 
-      if (
-        event.type === 'mousedown' &&
-        this.touchStateRef.current &&
-        !this.touchStateRef.current.dismissOnMouseDown
-      ) {
+      if (event.type === 'mousedown' && this.#touchState && !this.#touchState.dismissOnMouseDown) {
         return
       }
 
@@ -622,14 +628,14 @@ export class Dismiss {
       // A cancelled gesture produces no click. Not cleared on `pointerup`: the click
       // fires after it and must still find the press.
       if (event.type === 'pointercancel') {
-        this.sawPressWhileOpenRef.current = false
+        this.#sawPressWhileOpen = false
       }
 
-      if (!this.pressStartedInsideRef.current) {
+      if (!this.#pressStartedInside) {
         return
       }
 
-      const pressStartedInsideDefaultPrevented = this.pressStartPreventedRef.current
+      const pressStartedInsideDefaultPrevented = this.#pressStartPrevented
       resetPressStartState()
 
       if (getOutsidePressEvent() !== 'intentional') {
@@ -662,15 +668,15 @@ export class Dismiss {
       }
 
       preventedPressSuppressionTimeout.clear()
-      this.suppressNextOutsideClickRef.current = true
+      this.#suppressNextOutsideClick = true
       this.clearInsideReactTree()
     }
 
     const handleTouchMove = (event: TouchEvent) => {
       if (
         getOutsidePressEvent() !== 'sloppy' ||
-        !this.touchStateRef.current ||
-        this.isEventWithinOwnElements(event)
+        !this.#touchState ||
+        this.#isEventWithinOwnElements(event)
       ) {
         return
       }
@@ -680,18 +686,18 @@ export class Dismiss {
         return
       }
 
-      const deltaX = Math.abs(touch.clientX - this.touchStateRef.current.startX)
-      const deltaY = Math.abs(touch.clientY - this.touchStateRef.current.startY)
+      const deltaX = Math.abs(touch.clientX - this.#touchState.startX)
+      const deltaY = Math.abs(touch.clientY - this.#touchState.startY)
       const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
 
       if (distance > 5) {
-        this.touchStateRef.current.dismissOnTouchEnd = true
+        this.#touchState.dismissOnTouchEnd = true
       }
 
       if (distance > 10) {
         closeOnPressOutside(event)
         this.cancelDismissOnEndTimeout.clear()
-        this.touchStateRef.current = null
+        this.#touchState = null
       }
     }
 
@@ -702,18 +708,18 @@ export class Dismiss {
     const handleTouchEnd = (event: TouchEvent) => {
       if (
         getOutsidePressEvent() !== 'sloppy' ||
-        !this.touchStateRef.current ||
-        this.isEventWithinOwnElements(event)
+        !this.#touchState ||
+        this.#isEventWithinOwnElements(event)
       ) {
         return
       }
 
-      if (this.touchStateRef.current.dismissOnTouchEnd) {
+      if (this.#touchState.dismissOnTouchEnd) {
         closeOnPressOutside(event)
       }
 
       this.cancelDismissOnEndTimeout.clear()
-      this.touchStateRef.current = null
+      this.#touchState = null
     }
 
     const handleTouchEndCapture = (event: TouchEvent) => {
@@ -734,7 +740,7 @@ export class Dismiss {
             true,
           ),
           addEventListener(doc, 'keydown', (event) =>
-            afterRouted(event, () => this.closeOnEscapeKeyDown(event)),
+            afterRouted(event, () => this.closeOnEscapeKeyDown(event, true)),
           ),
           addEventListener(doc, 'compositionend', handleCompositionEnd),
         ),
@@ -765,7 +771,7 @@ export class Dismiss {
       unsubscribe()
       preventedPressSuppressionTimeout.clear()
       resetPressStartState()
-      this.suppressNextOutsideClickRef.current = false
+      this.#suppressNextOutsideClick = false
     }
   }
 

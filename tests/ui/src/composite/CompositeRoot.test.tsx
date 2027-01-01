@@ -359,6 +359,35 @@ describe('<Composite.Root />', () => {
       expect(item('C')).toHaveFocus()
     })
 
+    it.each([
+      { key: 'ArrowRight', from: 'C', prev: 2, to: 'A', next: 0 },
+      { key: 'ArrowLeft', from: 'A', prev: 0, to: 'C', next: 2 },
+    ])('wraps on $key from a newly skipped edge', async ({ key, from, prev, to, next }) => {
+      const onLoop = vi.fn((_event: KeyboardEvent, _prev: number, index: number) => index)
+      const { setProps } = await render(<Group rootProps={{ onLoop }} />)
+      await focus(item(from))
+      await setProps({ rootProps: { onLoop, disabledIndices: [prev] } })
+      await settle()
+      expect(item(from)).toHaveFocus()
+      expect(await press(key)).toBe(false)
+      expect(onLoop).toHaveBeenCalledWith(expect.any(KeyboardEvent), prev, next)
+      expect(item(to)).toHaveFocus()
+      expect(tabStops()).toEqual([to])
+    })
+
+    it('leaves both arrows alone when every item becomes skipped', async () => {
+      const onLoop = vi.fn(() => 0)
+      const { setProps } = await render(<Group rootProps={{ onLoop }} />)
+      await focus(item('B'))
+      await setProps({ rootProps: { onLoop, disabledIndices: [0, 1, 2] } })
+      await settle()
+      expect(item('B')).toHaveFocus()
+      expect(await press('ArrowRight')).toBe(true)
+      expect(await press('ArrowLeft')).toBe(true)
+      expect(onLoop).not.toHaveBeenCalled()
+      expect(item('B')).toHaveFocus()
+    })
+
     it('lands on the index onLoop returns', async () => {
       const onLoop = vi.fn(() => 1)
       await render(<Group rootProps={{ onLoop }} />)

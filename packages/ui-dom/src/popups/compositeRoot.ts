@@ -558,10 +558,11 @@ export class CompositeRootController {
     // and the column.
     const isFlatMove = !grid || orientation === 'horizontal'
     if (isFlatMove && nextIndex === highlightedIndex && (isForwardKey || isBackwardKey)) {
-      if (loopFocus && nextIndex === maxIndex && isForwardKey) {
-        nextIndex = onLoop ? onLoop(event, highlightedIndex, minIndex) : minIndex
-      } else if (loopFocus && nextIndex === minIndex && isBackwardKey) {
-        nextIndex = onLoop ? onLoop(event, highlightedIndex, maxIndex) : maxIndex
+      // A focused item can fall outside the enabled range when it becomes skipped.
+      const atEdge = isForwardKey ? nextIndex >= maxIndex : nextIndex <= minIndex
+      if (loopFocus && atEdge && minIndex <= maxIndex) {
+        const destination = isForwardKey ? minIndex : maxIndex
+        nextIndex = onLoop ? onLoop(event, highlightedIndex, destination) : destination
       } else {
         nextIndex = findNonDisabledListIndex(elementsRef.current, {
           startingIndex: nextIndex,

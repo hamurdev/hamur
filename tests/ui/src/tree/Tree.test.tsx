@@ -2990,6 +2990,54 @@ describe('<Tree />', () => {
   })
 
   describe('links', () => {
+    it.each([
+      { name: 'enabled', disabled: false, rootDisabled: false },
+      { name: 'disabled item', disabled: true, rootDisabled: false },
+      { name: 'disabled tree', disabled: false, rootDisabled: true },
+    ])(
+      'leaves navigation to the browser only for enabled links ($name)',
+      async ({ disabled, rootDisabled }) => {
+        await render(
+          <Tree.Root aria-label="Site" disabled={rootDisabled}>
+            <Tree.Item
+              value="home"
+              disabled={disabled}
+              render={<a href="#home" />}
+              data-testid="item-home"
+            >
+              <Tree.ItemContent>Home</Tree.ItemContent>
+            </Tree.Item>
+          </Tree.Root>,
+        )
+
+        const link = item('home')
+        const blocked = disabled || rootDisabled
+        const init = { bubbles: true, cancelable: true, composed: true }
+        for (const modifiers of [{}, { ctrlKey: true }, { metaKey: true }]) {
+          const enter = new KeyboardEvent('keydown', { ...init, key: 'Enter', ...modifiers })
+          await fireEvent(link, enter)
+          expect(enter.defaultPrevented).toBe(blocked)
+        }
+
+        // Check the default action after the renderer, then stop actual navigation.
+        for (const type of ['click', 'auxclick']) {
+          let prevented: boolean | undefined
+          const observe = (event: Event) => {
+            prevented = event.defaultPrevented
+            event.preventDefault()
+          }
+          window.addEventListener(type, observe)
+          try {
+            const button = type === 'click' ? 0 : 1
+            await fireEvent(link, new MouseEvent(type, { ...init, detail: 1, button }))
+            expect(prevented).toBe(blocked)
+          } finally {
+            window.removeEventListener(type, observe)
+          }
+        }
+      },
+    )
+
     it('a leaf rendered as a link follows it on Enter and selects on Space', async () => {
       const onClick = vi.fn((event: Event) => event.preventDefault())
       const onValueChange = vi.fn()
