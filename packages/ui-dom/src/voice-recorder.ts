@@ -925,6 +925,8 @@ export class VoiceRecorderController {
       if (take.failed) this.fail('recorder', reason, native)
       else this.dispatch({ type: 'settle' }, reason, native)
     })
+    // A value or status callback may already have discarded this recording.
+    if (kept && this.currentValue()?.file !== file) return
     if (!kept) this.announce('discarded')
     else if (reason === REASONS.limit) this.announce('limitReached')
     else if (reason === REASONS.deviceEnded) this.announce('deviceEnded', duration)

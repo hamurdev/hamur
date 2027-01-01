@@ -337,6 +337,89 @@ describe('TreeController', () => {
     expect(getExpanded()).toEqual(['reports'])
   })
 
+  it.each([
+    { reason: 'keyboard', expands: false },
+    { reason: 'none', expands: true },
+  ] as const)('rechecks disabled after a $reason load', async ({ reason, expands }) => {
+    const { controller, params, getExpanded } = setup({
+      params: {
+        getItemChildren: (item: string) => (item === 'reports' ? null : CHILDREN[item]),
+        loadChildren: async () => ['q3', 'q4'],
+      },
+    })
+    controller.setExpanded('reports', true, reason, undefined)
+    expect(controller.getItemInfo('reports', 1).loading).toBe(true)
+    params.disabled = true
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(getExpanded()).toEqual(expands ? ['reports'] : [])
+    expect(controller.getItemInfo('reports', 1).loading).toBe(false)
+    params.disabled = false
+    controller.setExpanded('reports', true, 'keyboard', undefined)
+    expect(getExpanded()).toEqual(['reports'])
+  })
+
+  it('keeps the replacement load started by an abort listener', async () => {
+    const signals: AbortSignal[] = []
+    const { controller, getExpanded } = setup({
+      params: {
+        getItemChildren: (item: string) => (item === 'reports' ? null : CHILDREN[item]),
+        loadChildren: async (_item: string, { signal }: { signal: AbortSignal }) => {
+          signals.push(signal)
+          return ['q3', 'q4']
+        },
+      },
+    })
+    controller.setExpanded('reports', true, 'keyboard', undefined)
+    signals[0].addEventListener('abort', () => {
+      controller.setExpanded('reports', true, 'keyboard', undefined)
+    })
+    controller.setExpanded('reports', false, 'keyboard', undefined)
+    expect(signals).toHaveLength(2)
+    expect(signals[1].aborted).toBe(false)
+    expect(controller.getItemInfo('reports', 1).loading).toBe(true)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(getExpanded()).toEqual(['reports'])
+  })
+
+  it('drops the deferred child count announcement on disposal', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const { controller, getExpanded, status } = setup({
+      params: {
+        getItemChildren: (item: string) => (item === 'reports' ? null : CHILDREN[item]),
+        loadChildren: async () => undefined,
+        labels: { ...DEFAULT_TREE_LABELS, loaded: '{name} loaded' },
+      },
+    })
+    controller.setExpanded('reports', true, 'keyboard', undefined)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(getExpanded()).toEqual(['reports'])
+    const before = status.textContent
+    expect(before).not.toContain('loaded')
+    controller.dispose()
+    vi.runAllTimers()
+    expect(status.textContent).toBe(before)
+  })
+
+  it('does not expand when disposed after the load settles but before the expansion commits', async () => {
+    const { controller, getExpanded } = setup({
+      params: {
+        getItemChildren: (item: string) => (item === 'reports' ? null : CHILDREN[item]),
+        loadChildren: async () => ['q3', 'q4'],
+      },
+    })
+    controller.setExpanded('reports', true, 'keyboard', undefined)
+    await Promise.resolve()
+    expect(controller.getItemInfo('reports', 1).loading).toBe(false)
+    expect(getExpanded()).toEqual([])
+    controller.dispose()
+    await Promise.resolve()
+    expect(getExpanded()).toEqual([])
+  })
+
   it('reports a keyboard move with Ctrl+X and Ctrl+V and refuses a move into its own subtree', () => {
     const onItemMove = vi.fn()
     const { elements, key, controller } = setup({

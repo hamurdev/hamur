@@ -398,6 +398,30 @@ describe('<VoiceRecorder />', () => {
       released()
     })
 
+    it.each(['onValueChange', 'onStatusChange'])(
+      'keeps the discard announcement when %s immediately clears the recording',
+      async (callback) => {
+        const actions: { current: any } = { current: null }
+        const onValueChange = vi.fn((value: unknown) => {
+          if (callback === 'onValueChange' && value) actions.current.cancel()
+        })
+        const onStatusChange = (status: string) => {
+          if (callback === 'onStatusChange' && status === 'recorded') actions.current.cancel()
+        }
+        await render(
+          <Recorder rootProps={{ actionsRef: actions, onValueChange, onStatusChange }} />,
+        )
+
+        await record()
+        await click(trigger())
+
+        await reach('idle')
+        expect(reasons(onValueChange)).toEqual(['trigger-press', 'imperative-action'])
+        expect(audio()?.getAttribute('src') ?? null).toBeNull()
+        await says('Recording discarded')
+      },
+    )
+
     it('drops the take when `onValueChange` cancels it', async () => {
       await render(
         <Recorder rootProps={{ onValueChange: (_: unknown, details: any) => details.cancel() }} />,

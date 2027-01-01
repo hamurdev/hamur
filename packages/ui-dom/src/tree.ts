@@ -322,7 +322,7 @@ export class TreeController {
   /** The highlighted item: the focused one, or TreeSelect.Input's active descendant. */
   #highlightedValue: unknown = undefined
   private effects = new SelectionEffects((next) => selectionMatches(this.getParams(), next))
-  private loader: ChildLoader
+  readonly #loader: ChildLoader
   #moving: unknown[] | null = null
   #dropTarget: { value: unknown; position: TreeDropPosition } | null = null
   #dragExpand = new Timeout()
@@ -344,24 +344,24 @@ export class TreeController {
   } | null = null
 
   constructor(private readonly getParams: () => TreeControllerParams) {
-    this.loader = new ChildLoader(() => {
+    this.#loader = new ChildLoader(() => {
       const params = this.getParams()
       return {
         getSelection: () => ({
           enabled: params.multiple && params.cascade && !params.disabled && !params.readOnly,
-          model: this.getSnapshot().model,
+          model: this.#getSnapshot().model,
           value: toArray(params.getValue()),
           cascadeValue: params.cascadeValue,
         }),
         isItemEqualToValue: params.isItemEqualToValue,
         loadChildren: params.loadChildren,
         onLoadChildrenError: params.onLoadChildrenError,
-        getName: (node) => this.getNodeText(node),
+        getName: (node) => this.#getNodeText(node),
         announce: (announcement) => this.announceEvent(announcement),
         onChange: () => this.touch(),
         onEmptied: () => this.invalidate(),
         getRenderedCount: (value) => {
-          const current = this.#findNodeIn(this.getSnapshot().model, value)
+          const current = this.#findNodeIn(this.#getSnapshot().model, value)
           return Array.isArray(current?.children) ? current.children.length : 0
         },
       }
@@ -517,7 +517,7 @@ export class TreeController {
   }
 
   /** The registration of a value, if the item is mounted. */
-  private getRegistration(value: unknown): Registration | undefined {
+  #getRegistration(value: unknown): Registration | undefined {
     return registeredByValue(
       this.registrations.values(),
       value,
@@ -535,7 +535,7 @@ export class TreeController {
       const isItemBranch = params.isItemBranch
       return createTreeModelFromItems(params.items, {
         getItemChildren: (item) => {
-          if (this.loader.emptied.has(item)) {
+          if (this.#loader.emptied.has(item)) {
             return undefined
           }
           if (openOnly && !isOpen(item)) {
@@ -553,7 +553,7 @@ export class TreeController {
     }
     const entries: TreeEntry[] = this.order.read().map((entry) => {
       const meta = entry.getMeta()
-      const emptied = this.loader.emptied.has(meta.value)
+      const emptied = this.#loader.emptied.has(meta.value)
       const branch = (meta.hasGroup || meta.expandable) && !emptied
       return {
         value: meta.value,
@@ -569,7 +569,7 @@ export class TreeController {
   }
 
   /** The model, the visible rows and the derived state, rebuilt only when an input changed. */
-  private getSnapshot(rendering = false): Snapshot {
+  #getSnapshot(rendering = false): Snapshot {
     if (this.removed && !this.removed.resolved && !this.committing) {
       this.resolveRemoval()
     }
@@ -616,7 +616,7 @@ export class TreeController {
             model,
             filterInput.query,
             filterInput.match
-              ? (node, query) => filterInput.match!(this.getNodeText(node), query, node.value)
+              ? (node, query) => filterInput.match!(this.#getNodeText(node), query, node.value)
               : null,
           )
         : null
@@ -682,10 +682,7 @@ export class TreeController {
     }
   }
 
-  private getNodeText(
-    node: TreeNode,
-    find = (value: unknown) => this.getRegistration(value)?.getMeta(),
-  ) {
+  #getNodeText(node: TreeNode, find = (value: unknown) => this.#getRegistration(value)?.getMeta()) {
     const meta = find(node.value)
     if (meta?.label) {
       return meta.label
@@ -702,17 +699,17 @@ export class TreeController {
 
   /** The text of an item, as typeahead and TreeSelect.Value read it. */
   getItemText(value: unknown): string | undefined {
-    const node = this.#findNodeIn(this.getSnapshot().model, value)
+    const node = this.#findNodeIn(this.#getSnapshot().model, value)
     if (node) {
-      return this.getNodeText(node)
+      return this.#getNodeText(node)
     }
-    const meta = this.getRegistration(value)?.getMeta()
+    const meta = this.#getRegistration(value)?.getMeta()
     return meta?.label || meta?.getText() || undefined
   }
 
   /** The model of the tree as it stands. */
   getModel() {
-    return this.getSnapshot().model
+    return this.#getSnapshot().model
   }
 
   /** The value as the form submits it: with `cascade`, in the `cascadeValue` form. */
@@ -722,7 +719,7 @@ export class TreeController {
     if (!params.cascade || !params.multiple) {
       return value
     }
-    const model = this.getSnapshot().model
+    const model = this.#getSnapshot().model
     return projectTreeCascadeValue(
       model,
       normalizeTreeCascadeValue(model, value as unknown[]),
@@ -732,12 +729,12 @@ export class TreeController {
 
   /** The visible rows. */
   getRows() {
-    return this.getSnapshot().rows
+    return this.#getSnapshot().rows
   }
 
   /** The filter of TreeSelect.Input, `null` when no query applies. */
   getFilter() {
-    return this.getSnapshot().filter
+    return this.#getSnapshot().filter
   }
 
   /** Whether the tree has no items: `items` when given, else the registry (`null` before it). */
@@ -752,7 +749,7 @@ export class TreeController {
   /** What an item renders. `contextLevel` is its depth from the enclosing items. */
   getItemInfo(value: unknown, contextLevel: number): TreeItemInfo {
     const params = this.getParams()
-    const snapshot = this.getSnapshot(true)
+    const snapshot = this.#getSnapshot(true)
     const node = this.#findNodeIn(snapshot.model, value)
     const branch = node ? node.children !== undefined : false
     const index = node ? snapshot.rowIndex.get(node) : undefined
@@ -772,8 +769,8 @@ export class TreeController {
       disabled: params.disabled || Boolean(node?.disabled),
       tabStop: Boolean(node && snapshot.tabStop === node),
       highlighted: this.matches(this.#highlightedValue, value),
-      loading: this.loader.isLoading(value),
-      loadError: this.loader.hasError(value),
+      loading: this.#loader.isLoading(value),
+      loadError: this.#loader.hasError(value),
       match: Boolean(filter?.active && node && filter.matches.has(node)),
       hidden: Boolean(filter?.active && node && !filter.shown.has(node)),
       moving: Boolean(this.#moving?.some((entry) => this.matches(entry, value))),
@@ -798,7 +795,7 @@ export class TreeController {
   getHighlightedElement() {
     return this.#highlightedValue === undefined
       ? null
-      : (this.getRegistration(this.#highlightedValue)?.element ?? null)
+      : (this.#getRegistration(this.#highlightedValue)?.element ?? null)
   }
 
   /** Stops the typing session, the loads and the timers. Items unregister themselves. */
@@ -806,7 +803,7 @@ export class TreeController {
     this.#typeahead.dispose()
     this.#pendingTimeout.clear()
     this.#dragExpand.clear()
-    this.loader.dispose()
+    this.#loader.dispose()
   }
 
   // -------------------------------------------------------------------------------------------
@@ -905,7 +902,7 @@ export class TreeController {
     }
     const params = this.getParams()
     const virtual = this.isVirtual()
-    const element = this.getRegistration(row.value)?.element ?? null
+    const element = this.#getRegistration(row.value)?.element ?? null
     if (params.focusMode === 'virtual') {
       this.setHighlighted(row.value)
       if (virtual && !element) {
@@ -926,7 +923,7 @@ export class TreeController {
     if (!pending) {
       return
     }
-    const entry = this.getRegistration(pending.value)
+    const entry = this.#getRegistration(pending.value)
     if (!entry) {
       return
     }
@@ -950,7 +947,7 @@ export class TreeController {
     removed.resolved = true
     const params = this.getParams()
     const isOpen = createTreeValueMatcher(params.getExpanded(), params.isItemEqualToValue)
-    const registered = (value: unknown) => Boolean(this.getRegistration(value))
+    const registered = (value: unknown) => Boolean(this.#getRegistration(value))
     let target: unknown = undefined
     if (node && !registered(node.value)) {
       for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
@@ -991,7 +988,7 @@ export class TreeController {
     ) {
       return
     }
-    const element = this.getRegistration(this.#focusedValue)?.element
+    const element = this.#getRegistration(this.#focusedValue)?.element
     if (!element) {
       return
     }
@@ -1015,7 +1012,7 @@ export class TreeController {
     if (this.matches(this.#highlightedValue, value)) {
       return
     }
-    const rows = this.getSnapshot().rows
+    const rows = this.#getSnapshot().rows
     const index = rows.findIndex((row) => this.matches(row.value, value))
     if (index !== -1) {
       this.goTo(rows, index, 'none')
@@ -1024,7 +1021,7 @@ export class TreeController {
 
   /** Focuses the item that holds the tab stop, for the hidden input and TreeSelect's open. */
   focusTabStop() {
-    const snapshot = this.getSnapshot()
+    const snapshot = this.#getSnapshot()
     const node = snapshot.tabStop
     if (!node) {
       return
@@ -1033,13 +1030,13 @@ export class TreeController {
       this.setHighlighted(node.value)
       return
     }
-    this.getRegistration(node.value)?.element.focus()
+    this.#getRegistration(node.value)?.element.focus()
   }
 
   /** The element of the item holding the tab stop. */
   getTabStopElement() {
-    const node = this.getSnapshot().tabStop
-    return node ? (this.getRegistration(node.value)?.element ?? null) : null
+    const node = this.#getSnapshot().tabStop
+    return node ? (this.#getRegistration(node.value)?.element ?? null) : null
   }
 
   /** Forgets the last focused item, so the first-entry rules pick the tab stop again. */
@@ -1051,7 +1048,7 @@ export class TreeController {
 
   /** Highlights the first visible item, for TreeSelect.Input when nothing is highlighted. */
   highlightFirst() {
-    const rows = this.getSnapshot().rows
+    const rows = this.#getSnapshot().rows
     if (rows.length > 0) {
       this.setHighlighted(rows[0].value)
     }
@@ -1067,32 +1064,24 @@ export class TreeController {
   // -------------------------------------------------------------------------------------------
 
   /** Shared with the agent expansion action, which must also respect mounted groups. */
-  private needsLoad(node: TreeNode) {
-    return this.loader.canLoad(node) && !this.getRegistration(node.value)?.getMeta().hasGroup
+  readonly #needsLoad = (node: TreeNode) => {
+    return this.#loader.canLoad(node) && !this.#getRegistration(node.value)?.getMeta().hasGroup
   }
 
   /** Opens or closes an item: an open that needs children loads them first. */
   setExpanded(value: unknown, open: boolean, reason: TreeCommitReason, event: Event | undefined) {
     const params = this.getParams()
-    const snapshot = this.getSnapshot()
+    const snapshot = this.#getSnapshot()
     const node = this.#findNodeIn(snapshot.model, value)
-    if (!node || node.children === undefined || (params.disabled && reason !== 'none')) {
-      return
-    }
-    if (node.disabled && reason !== 'none') {
-      return
-    }
+    if (!node || node.children === undefined) return
+    if (reason !== 'none' && (params.disabled || node.disabled)) return
     const expanded = params.getExpanded()
     const isOpen = createTreeValueMatcher(expanded, params.isItemEqualToValue)(node.value)
     if (!open) {
-      if (this.loader.isLoading(node.value)) {
-        this.loader.abort(node.value)
+      if (this.#loader.abort(node.value) || !isOpen) {
         return
       }
-      if (!isOpen) {
-        return
-      }
-      const focusInside = this.isFocusWithin(node)
+      const focusInside = this.#isFocusWithin(node)
       const applied = params.commitExpanded(
         expanded.filter(
           (entry) => !compareItemEquality(entry, node.value, params.isItemEqualToValue),
@@ -1102,62 +1091,29 @@ export class TreeController {
         { item: node.value, open: false },
       )
       if (applied) {
-        this.announceEvent({ type: 'collapsed', name: this.getNodeText(node) })
+        this.announceEvent({ type: 'collapsed', name: this.#getNodeText(node) })
         if (focusInside) {
           this.#focusedValue = node.value
           this.touch()
           if (params.focusMode === 'virtual') {
             this.setHighlighted(node.value)
           } else {
-            this.getRegistration(node.value)?.element.focus()
+            this.#getRegistration(node.value)?.element.focus()
           }
         }
       }
       return
     }
-    if (isOpen) {
-      return
-    }
-    if (this.needsLoad(node)) {
-      if (this.loader.isLoading(node.value)) {
-        return
-      }
-      void this.loader.load(node).then((count) => {
-        if (count == null || count === 0) {
-          return
-        }
-        const latest = this.getParams()
-        const current = latest.getExpanded()
-        if (createTreeValueMatcher(current, latest.isItemEqualToValue)(node.value)) {
-          return
-        }
-        if (
-          latest.commitExpanded([...current, node.value], reason, event, {
-            item: node.value,
-            open: true,
-          })
-        ) {
-          this.loader.announceLoaded(node, count)
-        }
-      })
-      return
-    }
-    const applied = params.commitExpanded([...expanded, node.value], reason, event, {
-      item: node.value,
-      open: true,
-    })
-    if (applied) {
-      this.announceEvent({ type: 'expanded', name: this.getNodeText(node) })
-    }
+    if (!isOpen) this.#loader.expand(node, reason, event, this.getParams, this.#needsLoad(node))
   }
 
-  private isFocusWithin(node: TreeNode) {
+  #isFocusWithin(node: TreeNode) {
     const params = this.getParams()
     if (params.focusMode === 'virtual') {
-      const highlighted = this.#findNodeIn(this.getSnapshot().model, this.#highlightedValue)
+      const highlighted = this.#findNodeIn(this.#getSnapshot().model, this.#highlightedValue)
       return Boolean(highlighted && highlighted !== node && isWithin(highlighted, node))
     }
-    const element = this.getRegistration(node.value)?.element
+    const element = this.#getRegistration(node.value)?.element
     if (!element) {
       return false
     }
@@ -1167,29 +1123,28 @@ export class TreeController {
 
   /** Toggles an item's expansion. */
   toggleExpanded(value: unknown, reason: TreeCommitReason, event: Event | undefined) {
-    const node = this.#findNodeIn(this.getSnapshot().model, value)
-    if (!node) {
-      return
-    }
-    const open = this.getSnapshot().isExpanded(node) || this.loader.isLoading(value)
+    const snapshot = this.#getSnapshot()
+    const node = this.#findNodeIn(snapshot.model, value)
+    if (!node) return
+    const open = snapshot.isExpanded(node) || this.#loader.isLoading(value)
     this.setExpanded(value, !open, reason, event)
   }
 
   /** `*`: expands every closed enabled sibling of the item, loading those that need it. */
   #expandSiblings(node: TreeNode, event: Event) {
-    const snapshot = this.getSnapshot()
-    this.loader.expandSiblings(
+    const snapshot = this.#getSnapshot()
+    this.#loader.expandSiblings(
       getTreeSiblingsToExpand(snapshot.model, node, snapshot.isExpanded),
       event,
       this.getParams,
-      (sibling) => this.needsLoad(sibling),
+      this.#needsLoad,
     )
   }
 
   /** Find-in-page revealed a `hiddenUntilFound` group: opens its item and the closed ancestors. */
   revealForMatch(value: unknown, event: Event | undefined) {
     const params = this.getParams()
-    const snapshot = this.getSnapshot()
+    const snapshot = this.#getSnapshot()
     const node = this.#findNodeIn(snapshot.model, value)
     if (!node) {
       return
@@ -1214,7 +1169,7 @@ export class TreeController {
   // Selection
   // -------------------------------------------------------------------------------------------
 
-  private canChangeValue(node: TreeNode) {
+  #canChangeValue(node: TreeNode) {
     const params = this.getParams()
     return !params.disabled && !params.readOnly && !node.disabled && node.selectable
   }
@@ -1231,7 +1186,7 @@ export class TreeController {
     const extra: TreeValueChangeExtra = { item: node?.value }
     if (params.cascade && params.multiple) {
       extra.changed = getTreeCascadeChanges(
-        this.getSnapshot().model,
+        this.#getSnapshot().model,
         params.getValue() as unknown[],
         next as unknown[],
       )
@@ -1243,12 +1198,12 @@ export class TreeController {
   /** Toggles or selects an item the way a press does; returns whether it acted. */
   private selectNode(node: TreeNode, event: Event, reason: TreeCommitReason) {
     const params = this.getParams()
-    if (!this.canChangeValue(node)) {
+    if (!this.#canChangeValue(node)) {
       return false
     }
     const cascade = params.multiple && params.cascade
     const apply = (next: unknown) => {
-      const snapshot = this.getSnapshot()
+      const snapshot = this.#getSnapshot()
       const was = cascade
         ? snapshot.checked?.get(node) === 'checked'
         : snapshot.selected(node.value)
@@ -1262,12 +1217,12 @@ export class TreeController {
       )
     }
     if (cascade) {
-      return this.loader.select(
+      return this.#loader.select(
         toggleBranch(node.value),
         (selected) => {
           if (!this.getParams().disallowEmptySelection || selected.length) apply(selected)
         },
-        (entry) => this.needsLoad(entry),
+        this.#needsLoad,
       )
     }
     const result = selectionPress(params, node.value, params.isItemEqualToValue)
@@ -1278,7 +1233,7 @@ export class TreeController {
   private announceSelection(node: TreeNode, wasSelected: boolean) {
     this.announceEvent({
       type: wasSelected ? 'deselected' : 'selected',
-      name: this.getNodeText(node),
+      name: this.#getNodeText(node),
     })
   }
 
@@ -1290,7 +1245,7 @@ export class TreeController {
     origin = targetIndex,
   ) {
     const params = this.getParams()
-    const snapshot = this.getSnapshot()
+    const snapshot = this.#getSnapshot()
     const rows = snapshot.rows
     const target = rows[targetIndex]
     if (!target || params.readOnly || params.disabled) {
@@ -1311,8 +1266,8 @@ export class TreeController {
       const from = Math.min(index, targetIndex)
       const to = Math.max(index, targetIndex)
       const items = data.itemValues.slice(from, to + 1).filter((_, i) => !data.disabled[from + i])
-      this.loader.select(checkRange(items, anchor.baseValue), commit, (entry) =>
-        this.needsLoad(entry),
+      this.#loader.select(checkRange(items, anchor.baseValue), commit, (entry) =>
+        this.#needsLoad(entry),
       )
       return
     }
@@ -1333,11 +1288,11 @@ export class TreeController {
     if (params.readOnly || params.disabled) {
       return
     }
-    const snapshot = this.getSnapshot()
+    const snapshot = this.#getSnapshot()
     const commit = (next: unknown[]) => {
       if (this.getParams().disallowEmptySelection && !next.length) return
       this.commitValue(next, undefined, 'keyboard', event, null, () => {
-        const current = this.getSnapshot()
+        const current = this.#getSnapshot()
         const count = current.checked
           ? countChecked(current)
           : current.rows.filter((row) => current.selected(row.value)).length
@@ -1345,7 +1300,7 @@ export class TreeController {
       })
     }
     if (params.cascade) {
-      this.loader.select(selectAllBranches, commit, (entry) => this.needsLoad(entry))
+      this.#loader.select(selectAllBranches, commit, this.#needsLoad)
     } else {
       const data = getTreeRowSelectionData(snapshot.rows)
       commit(
@@ -1394,7 +1349,7 @@ export class TreeController {
     const modifier = event.shiftKey || event.ctrlKey || event.metaKey
     if (params.multiple && event.shiftKey && this.effects.anchor && !params.readOnly) {
       // Focusing can rebuild the model, so the old node may no longer be a row key.
-      const index = this.getSnapshot().rows.findIndex((row) => this.matches(row.value, node.value))
+      const index = this.#getSnapshot().rows.findIndex((row) => this.matches(row.value, node.value))
       if (index !== -1) {
         this.selectRange(index, event, 'pointer')
       }
@@ -1409,8 +1364,8 @@ export class TreeController {
       params.multiple &&
       params.cascade &&
       params.cascadeValue === 'leaves' &&
-      this.needsLoad(node) &&
-      !this.loader.isLoading(node.value)
+      this.#needsLoad(node) &&
+      !this.#loader.isLoading(node.value)
     if (expandFirst) this.toggleExpanded(node.value, 'pointer', event)
     const selected = this.selectNode(node, event, 'pointer')
     if (selected) {
@@ -1488,7 +1443,7 @@ export class TreeController {
    */
   onInputKeyDown(event: TreeKeyboardEvent, input: HTMLInputElement): boolean {
     const params = this.getParams()
-    const { rows, model, rowIndex } = this.getSnapshot()
+    const { rows, model, rowIndex } = this.#getSnapshot()
     let node = this.#findNodeIn(model, this.#highlightedValue)
     if (node && !rowIndex.has(node)) {
       node = undefined
@@ -1538,7 +1493,7 @@ export class TreeController {
       return false
     }
     const native = toNativeEvent(event) as KeyboardEvent
-    const snapshot = this.getSnapshot()
+    const snapshot = this.#getSnapshot()
     const rows = snapshot.rows
     const from = snapshot.rowIndex.get(node) ?? -1
     const { key } = event
@@ -1584,7 +1539,7 @@ export class TreeController {
     }
 
     if (key === 'Enter' || (key === ' ' && !fromInput)) {
-      const link = isLinkElement(this.getRegistration(node.value)?.element)
+      const link = isLinkElement(this.#getRegistration(node.value)?.element)
       if (key === 'Enter' && link && node.children === undefined) {
         return false
       }
@@ -1643,10 +1598,10 @@ export class TreeController {
   }
 
   #runTypeahead(event: TreeKeyboardEvent, node: TreeNode) {
-    const snapshot = this.getSnapshot()
+    const snapshot = this.#getSnapshot()
     this.#typeaheadRows = snapshot.rows
     const find = this.#metaLookup(true)
-    this.#labelsList = snapshot.rows.map((row) => this.getNodeText(row.node, find))
+    this.#labelsList = snapshot.rows.map((row) => this.#getNodeText(row.node, find))
     this.#typeaheadIndex = snapshot.rowIndex.get(node) ?? -1
     this.#typeahead.onKeyDown(event)
   }
@@ -1661,7 +1616,7 @@ export class TreeController {
     if (!movesEnabled(params)) {
       return
     }
-    const snapshot = this.getSnapshot()
+    const snapshot = this.#getSnapshot()
     const selected = params.cascade
       ? []
       : getTreeSelectedValues(params.getValue(), params.multiple).filter((entry) =>
@@ -1677,7 +1632,7 @@ export class TreeController {
     }
     this.#moving = nodes.map((entry) => entry.value)
     this.touch()
-    this.announceEvent({ type: 'cut', names: nodes.map((entry) => this.getNodeText(entry)) })
+    this.announceEvent({ type: 'cut', names: nodes.map((entry) => this.#getNodeText(entry)) })
   }
 
   /** Drops the moving items at the target; returns whether the move was reported and kept. */
@@ -1717,7 +1672,7 @@ export class TreeController {
   private reportMove(details: TreeMoveDetails, reason: TreeCommitReason, event: Event | undefined) {
     const params = this.getParams()
     if (!movesEnabled(params)) return false
-    const model = this.getSnapshot().model
+    const model = this.#getSnapshot().model
     if (!getTreeMoveValidity({ model, details, canMove: params.canMove })) {
       return false
     }
@@ -1728,13 +1683,13 @@ export class TreeController {
     }
     const names = details.items.map((value) => {
       const node = this.#findNodeIn(model, value)
-      return node ? this.getNodeText(node) : stringifyAsLabel(value, params.itemToStringLabel)
+      return node ? this.#getNodeText(node) : stringifyAsLabel(value, params.itemToStringLabel)
     })
     const targetNode = details.target == null ? undefined : this.#findNodeIn(model, details.target)
     this.announceEvent({
       type: 'moved',
       names,
-      target: targetNode ? this.getNodeText(targetNode) : params.labels.root,
+      target: targetNode ? this.#getNodeText(targetNode) : params.labels.root,
       position: details.position,
     })
     return true
@@ -1742,8 +1697,8 @@ export class TreeController {
 
   #dragItems(node: TreeNode): unknown[] {
     const params = this.getParams()
-    if (!params.cascade && params.multiple && this.getSnapshot().selected(node.value)) {
-      const model = this.getSnapshot().model
+    if (!params.cascade && params.multiple && this.#getSnapshot().selected(node.value)) {
+      const model = this.#getSnapshot().model
       return toArray(params.getValue()).filter((value) => {
         const entry = this.#findNodeIn(model, value)
         return entry && !entry.disabled
@@ -1775,11 +1730,11 @@ export class TreeController {
           return
         }
         this.#dragging = this.#dragItems(node)
-        const model = this.getSnapshot().model
+        const model = this.#getSnapshot().model
         const text = this.#dragging
           .map((value) => {
             const entry = this.#findNodeIn(model, value)
-            return entry ? this.getNodeText(entry) : ''
+            return entry ? this.#getNodeText(entry) : ''
           })
           .join('\n')
         if (event.dataTransfer) {
@@ -1802,7 +1757,7 @@ export class TreeController {
         }
         const position = this.#measureDrop(element, event, node)
         const valid = getTreeMoveValidity({
-          model: this.getSnapshot().model,
+          model: this.#getSnapshot().model,
           details: { items: this.#dragging, target: node.value, position },
           canMove: params.canMove,
         })
@@ -1820,7 +1775,7 @@ export class TreeController {
           event.dataTransfer.dropEffect = 'move'
         }
         this.#setDropTarget({ value: node.value, position })
-        if (node.children !== undefined && !this.getSnapshot().isExpanded(node)) {
+        if (node.children !== undefined && !this.#getSnapshot().isExpanded(node)) {
           if (!this.matches(this.#dragExpandValue, node.value)) {
             this.#dragExpandValue = node.value
             this.#dragExpand.start(DRAG_EXPAND_DELAY, () => {

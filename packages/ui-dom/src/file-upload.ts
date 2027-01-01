@@ -471,6 +471,9 @@ export class FileUploadController {
       this.finishAttempt(files, new Map(), reason, event)
       return undefined
     }
+    // Capture skipped files before validation can change the controlled list or the rules.
+    const skipped =
+      candidates.length === files.length ? [] : resolveFileUploadAdd(value, files, model).rejected
     const results = candidates.map((file) => {
       try {
         return validate(file, { value })
@@ -478,22 +481,22 @@ export class FileUploadController {
         return errorMessage(error)
       }
     })
+    const finish = (settled: readonly FileUploadValidateResult[]) => {
+      const errors = toCustomErrors(candidates, settled)
+      for (const rejection of skipped) {
+        if (!errors.has(rejection.file)) errors.set(rejection.file, rejection.errors)
+      }
+      this.finishAttempt(files, errors, reason, event)
+    }
     if (!results.some(isThenable)) {
-      this.finishAttempt(
-        files,
-        toCustomErrors(candidates, results as FileUploadValidateResult[]),
-        reason,
-        event,
-      )
+      finish(results as FileUploadValidateResult[])
       return undefined
     }
     const queue = this.tasks
     return Promise.all(
       results.map((result) => Promise.resolve(result).then(undefined, errorMessage)),
     ).then((settled) => {
-      if (queue === this.tasks) {
-        this.finishAttempt(files, toCustomErrors(candidates, settled), reason, event)
-      }
+      if (queue === this.tasks) finish(settled)
     })
   }
 
@@ -1252,10 +1255,7 @@ function errorMessage(error: unknown): string {
 function toCustomErrors(files: readonly File[], results: readonly FileUploadValidateResult[]) {
   const errors = new Map<File, FileUploadError[]>()
   files.forEach((file, index) => {
-    const custom = getFileUploadCustomErrors(results[index])
-    if (custom.length > 0) {
-      errors.set(file, custom)
-    }
+    errors.set(file, getFileUploadCustomErrors(results[index]))
   })
   return errors
 }

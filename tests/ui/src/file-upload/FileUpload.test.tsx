@@ -1222,6 +1222,52 @@ describe('<FileUpload />', () => {
       expect(root()).not.toHaveAttribute('data-processing')
     })
 
+    it.each([
+      { code: 'duplicate', value: [makeFile('a.png')], accept: '.pdf,.png', mutate: false },
+      { code: 'duplicate', value: [makeFile('a.png')], accept: '.pdf,.png', mutate: true },
+      { code: 'file-invalid-type', value: [], accept: '.pdf', mutate: false },
+    ])(
+      'keeps a $code rejection during async validation (mutate=$mutate)',
+      async ({ code, value, accept, mutate }) => {
+        const pending = deferred()
+        const validate = vi.fn((file: File) =>
+          file.name === 'b.pdf' ? pending.promise.then(() => null) : 'Not allowed',
+        )
+        const onValueChange = vi.fn()
+        const onFileReject = vi.fn()
+        const props = { multiple: true, validate, onValueChange, onFileReject }
+        const { setProps } = await render(<Upload rootProps={{ ...props, value, accept }} />)
+        const skipped = makeFile('a.png')
+        const checked = makeFile('b.pdf')
+        await pick([skipped, checked])
+        expect(root()).toHaveAttribute('data-processing')
+        expect(validate.mock.calls.map(([file]) => file.name)).toEqual(['b.pdf'])
+
+        if (mutate) value.splice(0)
+        await setProps({ rootProps: { ...props, value: [], accept: '.pdf,.png' } })
+        pending.resolve()
+        await settle()
+        expect(onValueChange.mock.calls[0][0]).toMatchObject([{ name: 'b.pdf' }])
+        expect(onFileReject.mock.calls[0][0]).toMatchObject([
+          { file: { name: 'a.png' }, errors: [{ code }] },
+        ])
+        expect(root()).not.toHaveAttribute('data-processing')
+      },
+    )
+
+    it('keeps duplicates out when synchronous validation clears the list', async () => {
+      const value = [makeFile('a.png')]
+      const validate = vi.fn((_file: File) => {
+        value.splice(0)
+        return null
+      })
+      const onValueChange = vi.fn()
+      await render(<Upload rootProps={{ multiple: true, value, validate, onValueChange }} />)
+      await pick([makeFile('a.png'), makeFile('b.pdf')])
+      expect(validate.mock.calls.map(([file]) => file.name)).toEqual(['b.pdf'])
+      expect(onValueChange.mock.calls[0][0]).toMatchObject([{ name: 'b.pdf' }])
+    })
+
     it('discards pending and queued files on form reset', async () => {
       const pending = deferred()
       const validate = (file: File) =>
