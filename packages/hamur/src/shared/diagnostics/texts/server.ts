@@ -1405,6 +1405,11 @@ export const HAMUR_E2495 = {
     'links of defineEntities read "resource", which is now "resources", the list of the resources this call checks',
 } as const
 
+export const HAMUR_E2496 = {
+  code: "HAMUR_E2496",
+  message: "storage {name} did not answer the cache within 3 s",
+} as const
+
 export const HAMUR_W2005 = {
   code: "HAMUR_W2005",
   message: "{place}: origin {pattern} with credentials also matches http: origins; start it with ^https:",
@@ -1496,4 +1501,14 @@ export const HAMUR_W2492 = {
   code: "HAMUR_W2492",
   message:
     'metrics: "{skipped}" is left out of the Prometheus endpoint, because "{kept}" is already written there as {name}',
+} as const
+
+export const HAMUR_W2497 = {
+  code: "HAMUR_W2497",
+  message: "storage {name} did not answer 3 times in a row; the cache skips it and tries it every 10 s",
+} as const
+
+export const HAMUR_W2498 = {
+  code: "HAMUR_W2498",
+  message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute",
 } as const

@@ -19031,6 +19031,24 @@ declare module "hamur/kit" {
       readonly cause: "`links` of `defineEntities` read, destructured or spread `resource` of its request. One call of `links` now serves every resource a check asks about."
       readonly fix: "Filter the links of a template with `resource == ?resource` by the ids of `resources`, and return all of them when `resources` is absent. Never filter those of a template with `resource in ?resource`: they name a folder, for example, not the checked resource. Return a link without a `resource` only when it holds for all of them."
     }
+    readonly HAMUR_E2496: {
+      readonly title: "A storage did not answer the cache"
+      readonly message: "storage {name} did not answer the cache within 3 s"
+      readonly cause: "A cached answer needed the storage, and a read of it had no result after 3 seconds: the server behind it accepts connections and stays silent, the network drops packets, or an entry is so large that it takes longer. The answer was made without the cache."
+      readonly fix: "Check the server of that storage and the network to it. Keep large entries in a storage near the app, or leave them out with `maxEntrySize`."
+    }
+    readonly HAMUR_W2497: {
+      readonly title: "The cache skips a storage that does not answer"
+      readonly message: "storage {name} did not answer 3 times in a row; the cache skips it and tries it every 10 s"
+      readonly cause: "Three reads of the cache in a row had no answer within 3 seconds. Until the storage answers a trial, cached pages, handlers and functions run on every miss, so the app has the load of an empty cache."
+      readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
+    }
+    readonly HAMUR_W2498: {
+      readonly title: "A storage still does not answer the cache"
+      readonly message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute"
+      readonly cause: "No trial of the cache got a value from the storage: it stays silent or fails. A trial is made by a request that comes at least 10 seconds after the last one failed. The first error of a trial is in the log too."
+      readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
+    }
   }
   const DIR_CONFIG: {
     readonly pages: ConfigKey<string | string[], string[], false>
@@ -32124,6 +32142,24 @@ declare module "hamur/adapter" {
       readonly message: 'links of defineEntities read "resource", which is now "resources", the list of the resources this call checks'
       readonly cause: "`links` of `defineEntities` read, destructured or spread `resource` of its request. One call of `links` now serves every resource a check asks about."
       readonly fix: "Filter the links of a template with `resource == ?resource` by the ids of `resources`, and return all of them when `resources` is absent. Never filter those of a template with `resource in ?resource`: they name a folder, for example, not the checked resource. Return a link without a `resource` only when it holds for all of them."
+    }
+    readonly HAMUR_E2496: {
+      readonly title: "A storage did not answer the cache"
+      readonly message: "storage {name} did not answer the cache within 3 s"
+      readonly cause: "A cached answer needed the storage, and a read of it had no result after 3 seconds: the server behind it accepts connections and stays silent, the network drops packets, or an entry is so large that it takes longer. The answer was made without the cache."
+      readonly fix: "Check the server of that storage and the network to it. Keep large entries in a storage near the app, or leave them out with `maxEntrySize`."
+    }
+    readonly HAMUR_W2497: {
+      readonly title: "The cache skips a storage that does not answer"
+      readonly message: "storage {name} did not answer 3 times in a row; the cache skips it and tries it every 10 s"
+      readonly cause: "Three reads of the cache in a row had no answer within 3 seconds. Until the storage answers a trial, cached pages, handlers and functions run on every miss, so the app has the load of an empty cache."
+      readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
+    }
+    readonly HAMUR_W2498: {
+      readonly title: "A storage still does not answer the cache"
+      readonly message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute"
+      readonly cause: "No trial of the cache got a value from the storage: it stays silent or fails. A trial is made by a request that comes at least 10 seconds after the last one failed. The first error of a trial is in the log too."
+      readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
     }
   }
   const DIR_CONFIG: {

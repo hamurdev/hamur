@@ -33,6 +33,7 @@ import {
   MemoryCacheIndex,
   clearSubscriptionGap,
 } from "./cache-generation.ts"
+import { cacheReads, SILENT, type CacheReads } from "./cache-reads.ts"
 import { checkCacheTag, implicitTags, layoutTag, pathTag, routeTag } from "./cache-tag.ts"
 import { currentRuns, noteNoStore, requestStore, withCallers, withEvent, type CallRun } from "./context.ts"
 import { isDraftRequest, skipsCaches } from "./draft.ts"
@@ -298,6 +299,8 @@ export interface CacheFill {
   left?: true
   /** Set when a streamed answer of the fill is handed to its request before its body ended. */
   begun?: true
+  /** The storage reads of the lookup that started the fill; a `tagsOnly` fill makes none. */
+  from?: CacheReads
   /** The version reads `cacheTag` started, which the fill awaits before it stores. */
   reads?: Promise<void>[]
   /** Set when the fill's run returned; `cacheTag` then starts no read of its own, and the fill's final version read covers the tag. */
@@ -541,9 +544,10 @@ const counterKey = async (tag: string, stale: boolean) => `${await tagKey(tag)}$
 const revalidatedAtKey = async (tag: string) => `${await tagKey(tag)}:at`
 
 /** Whether one of `tags` was revalidated after `time`. */
-async function revalidatedSince(tags: string[], time: number): Promise<boolean> {
+async function revalidatedSince(tags: string[], time: number, reads: CacheReads): Promise<boolean> {
   if (!tags.length) return false
-  const items = await tagIndex().getItems(await Promise.all(tags.map(revalidatedAtKey)))
+  const keys = await Promise.all(tags.map(revalidatedAtKey))
+  const items = await reads.from(providerMount("cache:tags"), (index) => index.getItems(keys))
   return items.some(({ value }) => typeof value === "number" && value > time)
 }
 
@@ -558,14 +562,14 @@ export async function recordPathInvalidation(path: string, remote: boolean): Pro
   return memory
 }
 
-async function tagVersions(tags: string[]): Promise<TagVersions[]> {
+async function tagVersions(tags: string[], reads: CacheReads): Promise<TagVersions[]> {
   if (!tags.length) return []
   const parts = tags.map(tagKey)
   const names = parts.every((key) => typeof key === "string") ? parts : await Promise.all(parts)
   const keys = names.flatMap((key) => [key, `${key}:stale`])
   const base = providerMount("cache:tags")
   const local = memoryValues(base, keys)
-  const items = local ? undefined : await useStorage(base).getItems(keys)
+  const items = local ? undefined : await reads.from(base, (index) => index.getItems(keys))
   // a stored version is at least 1, so a counter the driver lost never matches one
   const count = (value: unknown) => (typeof value === "number" && Number.isSafeInteger(value) ? value : ABSENT)
   const version = (i: number) => count(local ? local[i] : items![i]?.value)
@@ -585,8 +589,8 @@ function revalidatedDuring(fill: CacheFill, read = Infinity): boolean {
   return false
 }
 
-function createFill(tags: string[]): CacheFill {
-  return { tags: new Map(tags.map((tag) => [tag, undefined])), start: sequence }
+function createFill(tags: string[], from: CacheReads): CacheFill {
+  return { tags: new Map(tags.map((tag) => [tag, undefined])), start: sequence, from }
 }
 
 function addTag(fill: CacheFill, tag: string, versions?: TagVersions): void {
@@ -598,7 +602,7 @@ function addTag(fill: CacheFill, tag: string, versions?: TagVersions): void {
 /** Reads the versions of the fill's tags that have none yet, merged with any a nested read gave meanwhile. */
 async function settle(fill: CacheFill): Promise<void> {
   const missing = [...fill.tags].filter(([, versions]) => !versions).map(([tag]) => tag)
-  const versions = await tagVersions(missing)
+  const versions = await tagVersions(missing, fill.from!)
   missing.forEach((tag, i) => addTag(fill, tag, versions[i]))
 }
 
@@ -610,12 +614,13 @@ const creating = inFlight<number>()
  * creation, and one that finds the counter made since its read takes that value. A revalidation in this process during the fill still
  * leaves it unstored.
  */
-function createCounter(key: string): Promise<number> {
+function createCounter(key: string, reads: CacheReads): Promise<number> {
   return creating(key, async () => {
-    const index = tagIndex()
-    const current = await index.getItem(key)
+    const base = providerMount("cache:tags")
+    const current: unknown = await reads.from(base, (index) => index.getItem(key))
     if (typeof current === "number" && Number.isSafeInteger(current) && current >= 1) return current
-    return index.increment(key, Date.now())
+    if (reads.skips(base)) throw SILENT
+    return tagIndex().increment(key, Date.now())
   })
 }
 
@@ -624,20 +629,20 @@ function createCounter(key: string): Promise<number> {
  * of tags. Each counter is still read again right before its own increment, so one made meanwhile is taken and not moved. A
  * revalidation of this process during the fill is caught after the creation, whatever the order; after a failure nothing new starts.
  */
-async function withCounters(read: [string, TagVersions][]): Promise<TagVersions[]> {
+async function withCounters(read: [string, TagVersions][], reads: CacheReads): Promise<TagVersions[]> {
   const made = read.map(([, versions]): TagVersions => [...versions])
   const missing = read.flatMap(([tag], at) =>
     ([0, 1] as const).filter((i) => made[at]![i] === ABSENT).map((i) => ({ tag, at, i })),
   )
   await mapLimited(missing, async ({ tag, at, i }) => {
-    made[at]![i] = await createCounter(await counterKey(tag, i === 1))
+    made[at]![i] = await createCounter(await counterKey(tag, i === 1), reads)
   })
   return made
 }
 
 async function createCounters(fill: CacheFill): Promise<void> {
   const absent = [...fill.tags].filter((tag): tag is [string, TagVersions] => tag[1]?.includes(ABSENT) === true)
-  const made = await withCounters(absent)
+  const made = await withCounters(absent, fill.from!)
   absent.forEach(([tag, versions], i) => {
     if (fill.tags.get(tag) === versions) fill.tags.set(tag, made[i]!)
   })
@@ -645,8 +650,11 @@ async function createCounters(fill: CacheFill): Promise<void> {
 
 /** Reads the versions of `tags` for the fill now, creating a counter read as absent, so a revalidation after this read reaches the entry. */
 async function readTags(fill: CacheFill, tags: string[]): Promise<void> {
-  const read = await tagVersions(tags)
-  const made = await withCounters(tags.map((tag, i) => [tag, read[i]!]))
+  const read = await tagVersions(tags, fill.from!)
+  const made = await withCounters(
+    tags.map((tag, i) => [tag, read[i]!]),
+    fill.from!,
+  )
   tags.forEach((tag, i) => addTag(fill, tag, made[i]))
 }
 
@@ -1414,13 +1422,13 @@ export function createCache<T>(
   type Found = { entry: Entry<T>; tier: number; stored: unknown }
 
   /** The entry of the first tier that holds a valid one; a tier that fails to read is a `cache` error and the next is read. */
-  async function read(key: string, fail: Fail): Promise<Found | undefined> {
+  async function read(key: string, fail: Fail, reads: CacheReads): Promise<Found | undefined> {
     for (const [tier, base] of tiers().entries()) {
       let stored: unknown
       let record
       try {
         record = canUseRecords() ? memoryResponse(base, key) : undefined
-        stored = record ?? (await useStorage(base).getItem(key))
+        stored = record ?? (await reads.from(base, (storage) => storage.getItem(key)))
       } catch (error) {
         fail(error)
         continue
@@ -1448,6 +1456,7 @@ export function createCache<T>(
     found: Found,
     watcher: ReturnType<typeof watch>,
     fail: Fail,
+    reads: CacheReads,
   ): Promise<void> {
     try {
       let value = found.stored
@@ -1468,9 +1477,11 @@ export function createCache<T>(
           tiers()
             .slice(0, found.tier)
             .map((base) =>
-              useStorage(base)
-                .setItem(key, forTier(base, key, value), left === undefined ? undefined : { ttl: left })
-                .catch(fail),
+              reads.skips(base)
+                ? undefined
+                : useStorage(base)
+                    .setItem(key, forTier(base, key, value), left === undefined ? undefined : { ttl: left })
+                    .catch(fail),
             ),
         ),
       )
@@ -1516,11 +1527,18 @@ export function createCache<T>(
   }
 
   /** `expired` when an expire version moved or cannot be read, `stale` when a stale version moved. */
-  async function tagState(tags: StoredTag[] | undefined, fail: Fail): Promise<"fresh" | "stale" | "expired"> {
+  async function tagState(
+    tags: StoredTag[] | undefined,
+    fail: Fail,
+    reads: CacheReads,
+  ): Promise<"fresh" | "stale" | "expired"> {
     if (!tags?.length) return "fresh"
     let versions: TagVersions[]
     try {
-      versions = await tagVersions(tags.map(([tag]) => tag))
+      versions = await tagVersions(
+        tags.map(([tag]) => tag),
+        reads,
+      )
     } catch (error) {
       fail(error)
       return "expired"
@@ -1540,32 +1558,35 @@ export function createCache<T>(
     known: string[],
     fail: Fail,
     event: HamurEvent | undefined,
+    reads: CacheReads,
   ): Promise<Entry<T> | undefined> {
     const pending = seeding()
     if (pending?.has(key)) return undefined
     pending?.add(key)
     const watcher = watch(key, "memory")
     try {
-      const storage = useStorage(tiers().at(-1)!)
+      const last = tiers().at(-1)!
       const marker = `seeded:${key}`
-      if (await storage.hasItem(marker)) return undefined
+      if (await reads.from(last, (storage) => storage.hasItem(marker))) return undefined
       const found = await seed()
       if (!found || !valid(found.value) || !Number.isFinite(found.mtime) || skipsCaches(event)) return undefined
-      if ((await storage.increment(marker)) !== 1) return undefined
+      if (reads.skips(last) || (await useStorage(last).increment(marker)) !== 1) return undefined
       const names = [...new Set([...known, ...(found.tags ?? []).filter((tag) => typeof tag === "string")])]
-      const fill = createFill(names)
+      const fill = createFill(names, reads)
       await settle(fill)
       await createCounters(fill)
       const tags = storedVersions(fill)
-      if (!tags || (await revalidatedSince(names, found.mtime))) return undefined
-      const existing = await read(key, fail)
+      if (!tags || (await revalidatedSince(names, found.mtime, reads))) return undefined
+      const existing = await read(key, fail, reads)
       if (existing) return existing.entry
       let recoveryWork
       while ((recoveryWork = recovery(key))) await recoveryWork
       if (watcher.moved() || skipsCaches(event)) return undefined
       const entry: Entry<T> = { value: found.value, mtime: found.mtime, ...(tags.length ? { tags } : {}) }
       const ttl = lifeTtl(s, undefined)
-      await lateWrite(Promise.all(tiers().map((base) => write(base, key, entry, ttl).catch(fail))))
+      await lateWrite(
+        Promise.all(tiers().map((base) => (reads.skips(base) ? undefined : write(base, key, entry, ttl).catch(fail)))),
+      )
       return entry
     } catch (error) {
       fail(error)
@@ -1628,6 +1649,7 @@ export function createCache<T>(
     seed: Seed<T> | undefined
     event: HamurEvent | undefined
     lifetime: ReturnType<typeof fetchLifetime> | undefined
+    reads: CacheReads
   }
 
   interface Refresh {
@@ -1641,10 +1663,10 @@ export function createCache<T>(
   }
 
   function refresh(
-    { produce, policy, fail, discard, known, event }: Lookup,
+    { produce, policy, fail, discard, known, event, reads }: Lookup,
     { s, key, flight, runs, evict, waited = false, alone = false }: Refresh,
   ): Promise<Answered<T> | typeof SKIPPED> {
-    const fill = createFill(known)
+    const fill = createFill(known, reads)
     // A different definition can refresh this key while this fill is still running.
     // Keep its generation alive even on a cold miss, before a stored entry owns it.
     const pending = pendingKeys()
@@ -1677,7 +1699,7 @@ export function createCache<T>(
         run.detached = true
     }
 
-    function changeTiers(change: (base: string) => Promise<unknown>) {
+    function changeTiers(change: (base: string) => Promise<unknown> | undefined) {
       const current = beginChange({ kind: "fill", match: (other) => other === key })
       const writes = tiers().map(async (base) => change(base))
       run.writing = Promise.all(writes.map((write) => write.catch(fail))).finally(() => runningChanges.delete(current))
@@ -1732,7 +1754,9 @@ export function createCache<T>(
       if (skipped() || !stored) return answer(value, { entry, unstorable: true })
 
       const ttl = lifeTtl(s, life)
-      await changeTiers((base) => write(base, key, { ...entry, value: stored.value }, ttl, stored.serialized))
+      await changeTiers((base) =>
+        reads.skips(base) ? undefined : write(base, key, { ...entry, value: stored.value }, ttl, stored.serialized),
+      )
       return answer(value, { entry })
     }
 
@@ -1828,7 +1852,7 @@ export function createCache<T>(
   }
 
   async function lookup(input: Lookup, span?: RecordingSpan): Promise<Answered<T> | typeof SKIPPED> {
-    const { parts, waitUntil, fail, discard, hit, known, seed, event, lifetime } = input
+    const { parts, waitUntil, fail, discard, hit, known, seed, event, lifetime, reads } = input
     const requested = sequence
     const s = settings(lifetime)
     const key = await storageKey(parts)
@@ -1847,14 +1871,14 @@ export function createCache<T>(
     let found: Found | undefined
     const watcher = watch(key, (fixed?.length ?? 0) > 1 || s.staleIfError !== undefined ? "memory" : "local")
     try {
-      found = await read(key, fail)
+      found = await read(key, fail, reads)
     } finally {
       // with staleIfError the read entry may answer a failed fill, unless a change of its key began since
       if (!found?.tier && !(found && s.staleIfError !== undefined)) watcher.end()
     }
     /** An entry a later tier answers with is written back to the earlier ones; one that misses is left to the fill. */
     const served = () => {
-      if (found?.tier) waitUntil(backfill(s, key, found, watcher, fail))
+      if (found?.tier) waitUntil(backfill(s, key, found, watcher, fail, reads))
       else watcher.end()
     }
     const answer = (entry: Entry<T>) => ({
@@ -1871,8 +1895,8 @@ export function createCache<T>(
     /** The entry past its stale window that `staleIfError` still serves when the fill fails. */
     let rescue: Entry<T> | undefined
     const planting = seed && !found && !skipsCaches(event)
-    const entry = found?.entry ?? (planting ? await planted(s, key, seed, known, fail, event) : undefined)
-    const state = entry && !skipsCaches(event) ? await tagState(entry.tags, fail) : undefined
+    const entry = found?.entry ?? (planting ? await planted(s, key, seed, known, fail, event, reads) : undefined)
+    const state = entry && !skipsCaches(event) ? await tagState(entry.tags, fail, reads) : undefined
     if (skipsCaches(event)) {
       watcher.end()
       return SKIPPED
@@ -1953,7 +1977,7 @@ export function createCache<T>(
       // an invalidate, expire or newer write of the key since the read means the entry may no longer be served, and a request that left the caches gets none
       if (!rescue || watcher.moved() || skipsCaches(event)) throw error
       // a revalidateTag during the fill moves no key, only the tag's version
-      if ((await tagState(rescue.tags, fail)) === "expired") throw error
+      if ((await tagState(rescue.tags, fail, reads)) === "expired") throw error
       while ((pending = recovery(key))) await pending
       if (watcher.moved() || skipsCaches(event)) throw error
       reportOnce(call, fail)(error)
@@ -1990,7 +2014,12 @@ export function createCache<T>(
   ): Promise<T | typeof SKIPPED> {
     const outer = outerFill()
     const trace = activeTrace()
-    const input = { parts, produce, waitUntil, fail, policy, discard, hit, known, seed, event, lifetime }
+    const reads = cacheReads(event, waitUntil, fail)
+    const report: Fail = (error) => {
+      const found = error === SILENT ? reads.first() : error
+      if (found) fail(found)
+    }
+    const input = { parts, produce, waitUntil, fail: report, policy, discard, hit, known, seed, event, lifetime, reads }
     const answered = !trace?.span
       ? await lookup(input)
       : await inSpan(trace, `cache ${name}`, { "hamur.cache.name": name }, (span) => lookup(input, span))

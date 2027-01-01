@@ -3211,4 +3211,25 @@ export const DIAGNOSTICS = {
       "`links` of `defineEntities` read, destructured or spread `resource` of its request. One call of `links` now serves every resource a check asks about.",
     fix: "Filter the links of a template with `resource == ?resource` by the ids of `resources`, and return all of them when `resources` is absent. Never filter those of a template with `resource in ?resource`: they name a folder, for example, not the checked resource. Return a link without a `resource` only when it holds for all of them.",
   },
+  HAMUR_E2496: {
+    title: "A storage did not answer the cache",
+    message: "storage {name} did not answer the cache within 3 s",
+    cause:
+      "A cached answer needed the storage, and a read of it had no result after 3 seconds: the server behind it accepts connections and stays silent, the network drops packets, or an entry is so large that it takes longer. The answer was made without the cache.",
+    fix: "Check the server of that storage and the network to it. Keep large entries in a storage near the app, or leave them out with `maxEntrySize`.",
+  },
+  HAMUR_W2497: {
+    title: "The cache skips a storage that does not answer",
+    message: "storage {name} did not answer 3 times in a row; the cache skips it and tries it every 10 s",
+    cause:
+      "Three reads of the cache in a row had no answer within 3 seconds. Until the storage answers a trial, cached pages, handlers and functions run on every miss, so the app has the load of an empty cache.",
+    fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers.",
+  },
+  HAMUR_W2498: {
+    title: "A storage still does not answer the cache",
+    message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute",
+    cause:
+      "No trial of the cache got a value from the storage: it stays silent or fails. A trial is made by a request that comes at least 10 seconds after the last one failed. The first error of a trial is in the log too.",
+    fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers.",
+  },
 } as const satisfies Record<string, DiagnosticRow>
