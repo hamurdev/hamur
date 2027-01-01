@@ -18,6 +18,7 @@ import {
   formatMonth,
   formatMonthName,
   formatMonthRange,
+  formatWeekRange,
   getDayOfWeek,
   getDaysInMonth,
   getMonthDates,
@@ -350,6 +351,41 @@ describe('date engine', () => {
         }
       },
     )
+
+    it('keeps cached week data private across first and subsequent lookups', () => {
+      const locale = 'en-US-x-copy'
+      const first = getWeekInfo(locale)
+      first.firstDay = 3
+      first.weekend.length = 0
+
+      const second = getWeekInfo(locale)
+      expect(second.firstDay).toBe(0)
+      expect(second.weekend.toSorted()).toEqual([0, 6])
+      second.weekend.pop()
+      expect(getWeekInfo(locale).weekend.toSorted()).toEqual([0, 6])
+    })
+
+    it('normalizes ICU spaces in a week range before hydration', () => {
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'formatRange').mockReturnValue(
+        'Nov 1\u2009–\u202f7, 2026',
+      )
+      const week = { start: d('2026-11-01'), end: d('2026-11-07') }
+      expect(formatWeekRange('en-US', week, { month: 'short' })).toBe('Nov 1 – 7, 2026')
+    })
+
+    it('normalizes ICU parts without rewriting the custom week separator', () => {
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'formatRangeToParts').mockReturnValue([
+        { type: 'month', value: 'Nov', source: 'shared' },
+        { type: 'literal', value: '\u202f', source: 'shared' },
+        { type: 'day', value: '1', source: 'startRange' },
+        { type: 'literal', value: '\u2009–\u2009', source: 'shared' },
+        { type: 'day', value: '7', source: 'endRange' },
+      ])
+      const week = { start: d('2026-11-01'), end: d('2026-11-07') }
+      expect(formatWeekRange('en-US', week, { month: 'short', to: 'up\u202fto' })).toBe(
+        'Nov 1 up\u202fto 7',
+      )
+    })
 
     it('falls back to a Monday week for an invalid locale', () => {
       expect(getWeekInfo('not a locale!').firstDay).toBe(1)

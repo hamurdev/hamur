@@ -26,7 +26,7 @@ import type {
 import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
-import { ownerDocument } from '@hamur/ui-utils/owner'
+import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { tabbable } from './popups/tabbable'
@@ -176,6 +176,7 @@ export class OverflowListController {
   private readonly loopFrame = new Frame()
   private readonly deferFrame = new Frame()
   private indicator: IndicatorRecord | null = null
+  #stopWatching: (() => void) | undefined
   private root: HTMLElement | null = null
   private mounted = false
   private observer: ResizeObserver | null = null
@@ -297,6 +298,7 @@ export class OverflowListController {
   /** Disconnects the observers and the font listener and cancels every frame. */
   dispose() {
     this.mounted = false
+    this.#stopWatching?.()
     this.observer?.disconnect()
     this.observer = null
     this.observed.clear()
@@ -411,15 +413,17 @@ export class OverflowListController {
 
   registerIndicator(element: HTMLElement, params: OverflowListIndicatorParams) {
     const record: IndicatorRecord = { element, params: { ...params } }
+    this.#stopWatching?.()
+    if (this.indicator) this.unobserve(this.indicator.element)
     this.indicator = record
     if (this.mounted) {
       this.observe(element)
       this.schedule()
     }
     return () => {
-      if (this.indicator === record) {
-        this.indicator = null
-      }
+      if (this.indicator !== record) return
+      this.#stopWatching?.()
+      this.indicator = null
       this.unobserve(element)
       if (this.mounted) {
         this.schedule()
@@ -627,7 +631,7 @@ export class OverflowListController {
       priority: record.params.priority,
     }))
     const indicatorSize = indicator ? outerSize(indicator.element, vertical) : null
-    const alwaysVisible = indicator?.params.alwaysVisible ?? false
+    const alwaysVisible = this.#keepIndicator(indicator)
     const layout = getOverflowListLayout({
       available,
       gap,
@@ -639,12 +643,7 @@ export class OverflowListController {
     })
 
     const hidden = this.converge(layout.hidden, available, gap, items)
-    const anyHidden = hidden.some(Boolean)
-    let indicatorVisible = anyHidden || alwaysVisible
-    if (indicator && !indicatorVisible && this.isIndicatorHeld(indicator.element)) {
-      // Row 29: the trigger keeps focus and its open popup.
-      indicatorVisible = true
-    }
+    const indicatorVisible = alwaysVisible || hidden.some(Boolean)
 
     this.moveFocusOut(records, hidden, indicator, indicatorVisible)
 
@@ -724,9 +723,34 @@ export class OverflowListController {
     this.requestPass(reason)
   }
 
-  private isIndicatorHeld(element: HTMLElement) {
-    const active = activeElement(ownerDocument(element))
-    return contains(element, active) || element.querySelector('[aria-expanded="true"]') != null
+  /** Reserve space while the trigger has focus or its popup is open, even when all items fit. */
+  #keepIndicator(indicator: IndicatorRecord | null) {
+    this.#stopWatching?.()
+    if (!indicator) return false
+    if (indicator.params.alwaysVisible) return true
+    const { element } = indicator
+    const expanded = '[aria-expanded="true"]'
+    if (
+      !contains(element, activeElement(ownerDocument(element))) &&
+      !element.matches(expanded) &&
+      !element.querySelector(expanded)
+    ) {
+      return false
+    }
+    const changed = () => this.schedule()
+    const observer = new (ownerWindow(element) as typeof globalThis).MutationObserver(changed)
+    observer.observe(element, {
+      attributeFilter: ['aria-expanded'],
+      subtree: true,
+      childList: true,
+    })
+    element.addEventListener('focusout', changed)
+    this.#stopWatching = () => {
+      observer.disconnect()
+      element.removeEventListener('focusout', changed)
+      this.#stopWatching = undefined
+    }
+    return true
   }
 
   /** Row 28: focus inside an Item about to hide moves before `hidden` is written. */
@@ -824,8 +848,10 @@ export class OverflowListController {
       items: records.map((record) => record.params),
       collapseFrom: params.collapseFrom,
       maxVisibleItems: params.maxVisibleItems,
-      alwaysVisible: indicator?.params.alwaysVisible ?? false,
+      alwaysVisible: this.#keepIndicator(indicator),
     })
+    if (indicatorVisible) indicator?.element.removeAttribute('hidden')
+    this.moveFocusOut(records, hidden, indicator, indicatorVisible)
     records.forEach((record, index) => {
       if (hidden[index] !== record.element.hasAttribute('hidden')) {
         record.element.toggleAttribute('hidden', hidden[index])
@@ -882,7 +908,7 @@ export class OverflowListController {
 
     if (!sameItems) {
       this.getParams().onHiddenItemsChange?.(
-        hiddenItems,
+        hiddenItems.map((item) => ({ ...item })),
         createChangeEventDetails(firstCommit ? 'initial' : reason),
       )
     }

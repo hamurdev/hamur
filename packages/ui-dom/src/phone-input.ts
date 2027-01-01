@@ -20,6 +20,7 @@ import {
   getPhoneInputEntryValue,
   getPhoneInputFlag,
   getPhoneInputMask,
+  getPhoneInputMaxLength,
   getPhoneInputNumberDetails,
   getPhoneInputPattern,
   getPhoneInputValueEntry,
@@ -252,7 +253,7 @@ export class PhoneInputController {
     this.engine.flush()
   }
 
-  /** Asks `loadMetadata` once for a calling code whose group the data lacks. */
+  /** Deduplicates requests for a missing group, allowing a later flush to retry a rejection. */
   private load(model: PhoneInputModel) {
     const { loadMetadata, metadata } = this.getParams()
     const code = model.details.callingCode
@@ -264,11 +265,12 @@ export class PhoneInputController {
       return
     }
     this.requested.add(code)
-    void Promise.resolve(loadMetadata(code)).then((group) => {
-      if (group) {
-        this.getParams().loaded(group)
-      }
-    })
+    void Promise.resolve(loadMetadata(code)).then(
+      (group) => {
+        if (group) this.getParams().loaded(group)
+      },
+      () => this.requested.delete(code),
+    )
   }
 
   model(): PhoneInputModel {
@@ -432,7 +434,15 @@ export class PhoneInputController {
       country: target,
       from: { value: params.value, country: params.country },
     }
-    params.requestCountry(target, createPhoneInputCountryChangeDetails(REASONS.itemPress, event))
+    const details = createPhoneInputCountryChangeDetails(REASONS.itemPress, event)
+    params.requestCountry(target, details)
+    if (details.isCanceled) {
+      this.entry = model.entry
+      this.country = model.country
+      this.inflight = null
+      this.cache = null
+      return
+    }
     if (value !== model.value) {
       params.requestValue(value, this.details(REASONS.itemPress, event, next, target))
     }
@@ -443,9 +453,10 @@ export class PhoneInputController {
     country: string | null,
     caret: number | null,
     invalid: string | null,
+    parsed?: MaskedInputParsedMask,
   ): FormattedInputResult<string, Context> {
     const { metadata, format } = this.getParams()
-    const { mask } = getPhoneInputMask(entry, country, metadata, format)
+    const mask = parsed ?? getPhoneInputMask(entry, country, metadata, format).mask
     const text =
       entry.digits === '' && !entry.international ? '' : formatPhoneInputText(entry, mask)
     const offset =
@@ -475,13 +486,11 @@ export class PhoneInputController {
 
   /** A whole number (a paste, a drop, autofill, text with `+`), read as one number. */
   private whole(
-    text: string,
+    normalized: string,
     keepInternational: boolean,
-    base: FormattedInputSnapshot<string> | null,
   ): FormattedInputResult<string, Context> | null {
     const params = this.getParams()
-    const normalized = params.normalizeValue ? params.normalizeValue(text) : text
-    if (!ACCEPTED.test(toAsciiDigits(normalized))) {
+    if (!ACCEPTED.test(normalized)) {
       return null
     }
     const model = this.model()
@@ -490,12 +499,19 @@ export class PhoneInputController {
       keepInternational,
     })
     const entry = normalizePhoneInputEntry(read.entry, read.country, params.metadata)
-    const { mask } = getPhoneInputMask(entry, read.country, params.metadata, params.format)
-    if (entry.digits.length > mask.slotCount) {
+    const { mask, number, data } = getPhoneInputMask(
+      entry,
+      read.country,
+      params.metadata,
+      params.format,
+    )
+    if (
+      number.nationalNumber.length > getPhoneInputMaxLength(data) ||
+      entry.digits.length > mask.slotCount
+    ) {
       return null
     }
-    void base
-    return this.result(entry, read.country, entry.digits.length, null)
+    return this.result(entry, read.country, entry.digits.length, null, mask)
   }
 
   private edit(
@@ -509,8 +525,10 @@ export class PhoneInputController {
     const country = model.country
     const entry = entryOf(base.value)
     const insert = MASKED_INPUT_INSERT_TYPES.has(inputType)
-    if (insert && data !== null) {
-      const ascii = toAsciiDigits(params.normalizeValue ? params.normalizeValue(data) : data)
+    const normalized =
+      insert && data !== null && params.normalizeValue ? params.normalizeValue(data) : data
+    if (insert && normalized !== null) {
+      const ascii = toAsciiDigits(normalized)
       const before = base.text.slice(0, base.selectionStart)
       const after = base.text.slice(base.selectionEnd)
       const atStart = !/\d/.test(toAsciiDigits(before))
@@ -519,7 +537,7 @@ export class PhoneInputController {
       if ((plus && atStart) || (paste && atStart && !/\d/.test(toAsciiDigits(after)))) {
         const combined = plus ? `${ascii}${after.replace(/\D/g, '')}` : ascii
         return (
-          this.whole(combined, plus && (!paste || format === 'international'), base) ??
+          this.whole(combined, plus && (!paste || format === 'international')) ??
           this.unchanged(base, data)
         )
       }
@@ -550,7 +568,7 @@ export class PhoneInputController {
           inputType,
           data,
           parts: mask.parts,
-          normalizeValue: params.normalizeValue,
+          normalizeValue: normalized !== null && normalized !== data ? () => normalized : undefined,
         }) ?? {
           value: entry.digits,
           text: base.text,
@@ -596,18 +614,17 @@ export class PhoneInputController {
     const model = this.model()
     const entry = entryOf(options.value)
     const shorter = (next: string) => entryOf(next).digits.length < entry.digits.length
-    const typedPlus = /^[^\d]*\+/.test(toAsciiDigits(options.text))
+    const normalized = params.normalizeValue ? params.normalizeValue(options.text) : options.text
+    const ascii = toAsciiDigits(normalized)
+    const typedPlus = /^[^\d]*\+/.test(ascii)
     if (!options.typed || typedPlus) {
       const whole =
         options.text.trim() === ''
           ? this.result(NATIONAL_EMPTY, model.country, 0, null)
-          : this.whole(
-              options.text,
-              typedPlus && (options.typed || params.format === 'international'),
-              null,
-            )
+          : this.whole(ascii, typedPlus && (options.typed || params.format === 'international'))
       if (whole) {
-        return { ...whole, reason: shorter(whole.value) ? REASONS.inputClear : REASONS.inputChange }
+        const cleared = whole.value === '' || options.inputType.startsWith('delete')
+        return { ...whole, reason: cleared ? REASONS.inputClear : REASONS.inputChange }
       }
       return {
         ...this.unchanged(
@@ -628,7 +645,7 @@ export class PhoneInputController {
       caret: options.caret,
       typed: options.typed,
       parts: mask.parts,
-      normalizeValue: params.normalizeValue,
+      normalizeValue: () => normalized,
     })
     const next =
       fallback.value === ''

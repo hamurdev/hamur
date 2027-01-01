@@ -162,6 +162,39 @@ describe('createControllableState', () => {
     expect(state.value).toBe('default')
   })
 
+  it.each(['development', 'production'])('captures the fallback on first use in %s', (mode) => {
+    vi.stubEnv('NODE_ENV', mode)
+    try {
+      let prop: string | undefined = 'controlled'
+      let fallback = 'initial'
+      const state = createControllableState(createFakeHost(), {
+        controlled: () => prop,
+        default: () => fallback,
+        name: 'InitialFallback',
+      })
+
+      expect(state.value).toBe('controlled')
+      fallback = 'later'
+      prop = undefined
+      expect(state.value).toBe('initial')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('captures the default when isControlled is the first read', () => {
+    let fallback = 'initial'
+    const state = createControllableState(createFakeHost(), {
+      controlled: () => undefined,
+      default: () => fallback,
+      name: 'ModeFirst',
+    })
+
+    expect(state.isControlled).toBe(false)
+    fallback = 'later'
+    expect(state.value).toBe('initial')
+  })
+
   it('warns after the update when an uncontrolled state becomes controlled', () => {
     const host = createFakeHost()
     const spy = spyOnError()
@@ -226,6 +259,29 @@ describe('createControllableState', () => {
     prop = undefined
     host.flush()
     expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('rechecks the default before warning and still reports a later change', () => {
+    const host = createFakeHost()
+    const spy = spyOnError()
+    let fallback = ['initial']
+    const state = createControllableState(host, {
+      controlled: () => undefined,
+      default: () => fallback,
+      name: 'RevertedDefault',
+    })
+
+    void state.value
+    fallback = ['changed']
+    void state.value
+    fallback = ['initial']
+    host.flush()
+    expect(spy).not.toHaveBeenCalled()
+
+    fallback = ['changed']
+    void state.value
+    host.flush()
+    expect(spy).toHaveBeenCalledTimes(1)
   })
 
   it('warns when the default of an uncontrolled state changes, comparing serialized values', () => {

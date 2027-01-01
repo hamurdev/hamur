@@ -67,4 +67,20 @@ describe('autoScrollOnDrag: inset', () => {
     autoScrollOnDrag(element, event, 'block', { inset: { end: 40 } })
     expect(scroller.scrollTop).toBeGreaterThan(500)
   })
+
+  it.each([
+    { clientY: 199, expected: 488 },
+    { clientY: 200, expected: 500 },
+    { clientY: 201, expected: 512 },
+  ])('uses the nearer edge in a narrow gap at $clientY', ({ clientY, expected }) => {
+    autoScrollOnDrag(element, { clientX: 50, clientY }, 'block', { inset: { start: 90, end: 90 } })
+    expect(scroller.scrollTop).toBe(expected)
+  })
+
+  it('does not scroll when the insets cover the scrollport', () => {
+    autoScrollOnDrag(element, { clientX: 50, clientY: 210 }, 'block', {
+      inset: { start: 100, end: 100 },
+    })
+    expect(scroller.scrollTop).toBe(500)
+  })
 })

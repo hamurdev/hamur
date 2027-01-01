@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DateFieldController } from '../src/dateField'
+import { DateFieldController, isDateFieldRtl } from '../src/dateField'
 import type { DateFieldControllerParams } from '../src/dateField'
 
 /**
@@ -73,6 +73,28 @@ afterEach(() => {
 })
 
 describe('DateFieldController', () => {
+  it.each([
+    { locale: 'ar-EG', direction: 'ltr', next: 'ArrowRight', previous: 'ArrowLeft' },
+    { locale: 'en-US', direction: 'rtl', next: 'ArrowLeft', previous: 'ArrowRight' },
+    { locale: 'ar-EG', direction: undefined, next: 'ArrowLeft', previous: 'ArrowRight' },
+    { locale: 'en-US', direction: undefined, next: 'ArrowRight', previous: 'ArrowLeft' },
+  ])(
+    'navigates segments using direction $direction with locale $locale',
+    ({ locale, direction, next, previous }) => {
+      const { controller, inputs, commit } = setup({
+        locale,
+        rtl: isDateFieldRtl(locale, direction),
+      })
+      const [first, second] = controller.model().config.types
+      inputs[first].focus()
+      press(inputs[first], next)
+      expect(document.activeElement).toBe(inputs[second])
+      press(inputs[second], previous)
+      expect(document.activeElement).toBe(inputs[first])
+      expect(commit).not.toHaveBeenCalled()
+    },
+  )
+
   it('does not commit while a segment is half typed, and commits on blur', () => {
     const { controller, inputs, commit } = setup()
     inputs.day.focus()

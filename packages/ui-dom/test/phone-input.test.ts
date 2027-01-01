@@ -108,6 +108,7 @@ function setup(overrides: Overrides = {}) {
   return {
     controller,
     input,
+    hidden,
     state,
     requestValue,
     requestCountry,
@@ -201,6 +202,34 @@ describe('PhoneInputController', () => {
     expect(requestValue.mock.calls.at(-1)![1].reason).toBe('input-paste')
   })
 
+  it.each(['insertFromPaste', 'insertFromDrop', 'autofill'])(
+    'normalizes a whole number exactly once on %s',
+    (operation) => {
+      const normalizeValue = vi.fn((text: string) => text.slice(1))
+      const { state, beforeInput, nativeInput } = setup({ country: 'TR', normalizeValue })
+      const text = 'X+13035551212'
+      if (operation === 'autofill') nativeInput(text)
+      else beforeInput(operation, text)
+      expect(normalizeValue).toHaveBeenCalledTimes(1)
+      expect(normalizeValue).toHaveBeenCalledWith(text)
+      expect(state.value).toBe('+13035551212')
+      expect(state.country).toBe('US')
+    },
+  )
+
+  it('follows a shorter international replacement with no input type', () => {
+    const { state, nativeInput, requestCountry, requestValue } = setup({ country: 'TR' })
+    nativeInput('+905321234567')
+    nativeInput('+13035551212')
+    expect(state.value).toBe('+13035551212')
+    expect(state.country).toBe('US')
+    expect(requestCountry.mock.calls.at(-1)![1].reason).toBe('input-change')
+    expect(requestValue.mock.calls.at(-1)![1].reason).toBe('input-change')
+    nativeInput('+1', 'deleteContentBackward')
+    expect(requestValue.mock.calls.at(-1)![1].reason).toBe('input-clear')
+    expect(state.country).toBe('US')
+  })
+
   it('reads a native replacement after a prevented Backspace', () => {
     const { state, nativeInput, typeText, backspace } = setup({ country: 'TR', format: 'national' })
     typeText('532')
@@ -237,6 +266,49 @@ describe('PhoneInputController', () => {
     expect(onInvalid).toHaveBeenCalledTimes(2)
     beforeInput('insertFromPaste', 'call me')
     expect(onInvalid).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    { operation: 'paste', text: '30355512129' },
+    { operation: 'paste', text: '+130355512129' },
+    { operation: 'drop', text: '+130355512129' },
+    { operation: 'autofill', text: '30355512129' },
+    { operation: 'autofill', text: '+130355512129' },
+  ] as const)('rejects an oversized US number on $operation of $text', ({ operation, text }) => {
+    const {
+      input,
+      hidden,
+      state,
+      requestValue,
+      requestCountry,
+      onInvalid,
+      beforeInput,
+      nativeInput,
+    } = setup({ country: 'US', value: '+13035551212' })
+    const previousText = input.value
+    input.setSelectionRange(0, input.value.length)
+    if (operation === 'autofill') {
+      nativeInput(text)
+    } else {
+      beforeInput(operation === 'paste' ? 'insertFromPaste' : 'insertFromDrop', text)
+    }
+    expect(onInvalid).toHaveBeenCalledTimes(1)
+    expect(onInvalid.mock.calls[0][0]).toBe(text)
+    expect(input.value).toBe(previousText)
+    expect(hidden.value).toBe('+13035551212')
+    expect(state.value).toBe('+13035551212')
+    expect(state.country).toBe('US')
+    expect(requestValue).not.toHaveBeenCalled()
+    expect(requestCountry).not.toHaveBeenCalled()
+  })
+
+  it('accepts a pasted US number at the national length limit with its calling code', () => {
+    const { input, hidden, state, onInvalid, beforeInput } = setup({ country: 'US' })
+    beforeInput('insertFromPaste', '+13035551212')
+    expect(onInvalid).not.toHaveBeenCalled()
+    expect(input.value).toBe('+1 303-555-1212')
+    expect(state.value).toBe('+13035551212')
+    expect(hidden.value).toBe('+13035551212')
   })
 
   it('restores a value as the national digits of its region', () => {
@@ -303,6 +375,26 @@ describe('PhoneInputController', () => {
     expect(input.value).toBe('532 123 45 67')
     expect(state.value).toBe('+905321234567')
     expect(requestValue.mock.calls.length).toBe(calls)
+  })
+
+  it('can retry a rejected metadata load without changing the number', async () => {
+    const loadMetadata = vi.fn(() => Promise.resolve({ TR: metadata.TR }))
+    loadMetadata.mockRejectedValueOnce(new Error('offline'))
+    const { input, state, render, requestValue } = setup({
+      country: 'TR',
+      value: '+905321234567',
+      metadata: { TR: { callingCode: '90', nationalPrefix: '0' } },
+      loadMetadata,
+    })
+    await vi.runAllTimersAsync()
+    expect(input.value).toBe('5321234567')
+    render()
+    await vi.runAllTimersAsync()
+    render()
+    expect(loadMetadata).toHaveBeenCalledTimes(2)
+    expect(input.value).toBe('532 123 45 67')
+    expect(state.value).toBe('+905321234567')
+    expect(requestValue).not.toHaveBeenCalled()
   })
 
   it('restores the default value and country on form reset', async () => {

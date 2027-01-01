@@ -2,7 +2,8 @@ import { getColorWheelThumbPosition, getColorWheelValueAtPointer } from './color
 import { fieldValidityMapping } from './field'
 import type { StateAttributesMapping } from './props'
 import { formatNumber } from './range'
-import { getDecimalPrecision, roundValueToStep } from './slider'
+import { getDecimalPrecision, roundDecimal } from './decimal-precision'
+import { roundValueToStep } from './slider'
 
 /**
  * The pure decisions of AngleSlider (decision 56, `docs/design/log/angle-slider.md`): one value in
@@ -24,8 +25,8 @@ export function normalizeAngle(value: number) {
   if (!Number.isFinite(value)) {
     return 0
   }
-  const angle = ((value % TURN) + TURN) % TURN
-  return angle === 0 ? 0 : angle
+  const angle = value % TURN
+  return angle < 0 ? (angle + TURN) % TURN : angle || 0
 }
 
 export interface AnglePositions {
@@ -38,7 +39,9 @@ export interface AnglePositions {
 /** The positions of a turn for `step`. */
 export function getAnglePositions(step: number): AnglePositions {
   const count = Math.max(1, Math.ceil(Number((TURN / step).toFixed(9))))
-  return { count, last: Number(((count - 1) * step).toFixed(getDecimalPrecision(step))) }
+  // At very fine steps the last position rounds up to a full turn.
+  const last = roundDecimal((count - 1) * step, getDecimalPrecision(step))
+  return { count, last: Math.min(last, TURN - TURN * Number.EPSILON) }
 }
 
 /**
@@ -48,11 +51,15 @@ export function getAnglePositions(step: number): AnglePositions {
 export function snapAngle(angle: number, step: number) {
   const normalized = normalizeAngle(angle)
   const { count } = getAnglePositions(step)
-  const lowIndex = Math.min(Math.floor(normalized / step), count - 1)
+  const index = normalized / step
+  if (normalized === 0 || index >= Number.MAX_SAFE_INTEGER) return normalized
+  const lowIndex = Math.min(Math.floor(index), count - 1)
   const low = lowIndex * step
   const high = lowIndex + 1 < count ? (lowIndex + 1) * step : TURN
-  const nearest = normalized - low < high - normalized ? low : high
-  return nearest >= TURN ? 0 : Number(nearest.toFixed(getDecimalPrecision(step)))
+  // A half-step needs one more decimal place. Round before comparing to break ties clockwise.
+  const precision = getDecimalPrecision(step)
+  const nearest = normalized < roundDecimal((low + high) / 2, precision + 1) ? low : high
+  return nearest >= TURN ? 0 : roundDecimal(nearest, precision)
 }
 
 export interface AngleSliderKeyDownOptions {
@@ -71,36 +78,41 @@ export interface AngleSliderKeyDownOptions {
  */
 export function getAngleSliderKeyDownValue(options: AngleSliderKeyDownOptions): number | null {
   const { key, shiftKey, value, step, largeStep } = options
-  const { count } = getAnglePositions(step)
-  const index = Math.round(value / step)
+  const { count, last } = getAnglePositions(step)
   const large = Math.max(1, Math.round(largeStep / step))
-  let next: number
+  let delta: number
   switch (key) {
     case 'ArrowRight':
     case 'ArrowUp':
-      next = index + (shiftKey ? large : 1)
+      delta = shiftKey ? large : 1
       break
     case 'ArrowLeft':
     case 'ArrowDown':
-      next = index - (shiftKey ? large : 1)
+      delta = shiftKey ? -large : -1
       break
     case 'PageUp':
-      next = index + large
+      delta = large
       break
     case 'PageDown':
-      next = index - large
+      delta = -large
       break
     case 'Home':
-      next = 0
-      break
+      return 0
     case 'End':
-      next = count - 1
-      break
+      return last
     default:
       return null
   }
-  next = ((next % count) + count) % count
-  return Number((next * step).toFixed(getDecimalPrecision(step)))
+  // Beyond integer precision, move in degrees so even subnormal steps cannot overflow the index.
+  if (count > Number.MAX_SAFE_INTEGER) {
+    if (delta === 1 && value === last) return 0
+    if (delta === -1 && value === 0) return last
+    const degrees = Math.abs(delta) === 1 ? delta * step : Math.sign(delta) * largeStep
+    return normalizeAngle(value + degrees)
+  }
+  let next = (Math.round(value / step) + delta) % count
+  if (next < 0) next += count
+  return Math.min(last, roundDecimal(next * step, getDecimalPrecision(step)))
 }
 
 export interface AngleSliderPointerOptions {

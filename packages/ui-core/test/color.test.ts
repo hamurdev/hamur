@@ -10,6 +10,7 @@ import {
   getColorChannelRange,
   getColorChannelValue,
   getColorDescription,
+  getColorNameWithTransparency,
   getColorSpaceChannels,
   getColorWheelGradient,
   getDisplayColor,
@@ -52,6 +53,16 @@ function hueDistance(a: number, b: number) {
 }
 
 describe('parseColor', () => {
+  it.each([
+    'oklch(0.5 1e999 30)',
+    'color(srgb -1e999 0 0)',
+    'hsl(1e308turn 50% 50%)',
+    'lch(50 1e308% 30)',
+    'rgb(0 0 0 / 1e999)',
+  ])('rejects overflowing components in %s', (text) => {
+    expect(parseColor(text)).toBeNull()
+  })
+
   it.each([
     { name: 'hex 3', text: '#F00', space: 'srgb', coords: [1, 0, 0], alpha: 1 },
     { name: 'hex 4', text: '#f008', space: 'srgb', coords: [1, 0, 0], alpha: 0x88 / 255 },
@@ -348,6 +359,13 @@ describe('formatColor', () => {
     expect(formatColor(halfBlue, format)).toBe(translucent)
   })
 
+  it.each(['hex', 'rgb'] as const)('omits alpha that rounds to opaque in %s', (format) => {
+    const color = parsed('rgb(255 0 0 / 0.999)')
+    const text = formatColor(color, format)
+    expect(formatColor(parsed(text), format)).toBe(text)
+    expect(areColorsEqual(color, 'red', format)).toBe(true)
+  })
+
   it('covers the ten formats', () => {
     expect(COLOR_FORMATS).toHaveLength(10)
   })
@@ -453,6 +471,12 @@ describe('areColorsEqual', () => {
 })
 
 describe('gamut mapping', () => {
+  it('bounds gamut mapping for non-finite chroma provided directly', () => {
+    const color: Color = { space: 'oklch', coords: [0.5, Infinity, 30], alpha: 1 }
+    const mapped = mapColorToGamut(color, 'srgb')
+    expect(isColorInGamut(mapped, 'srgb')).toBe(true)
+  })
+
   it.each([
     { name: 'a vivid green', text: 'oklch(0.7 0.35 150)' },
     { name: 'a vivid blue', text: 'oklch(0.5 0.4 260)' },
@@ -737,6 +761,18 @@ describe('getColorDescription', () => {
     ['transparent', 'black, 100% transparent'],
   ])('names %s "%s"', (text, name) => {
     expect(getColorDescription(parsed(text))).toBe(name)
+  })
+
+  it.each([
+    ['rgb(255 0 0 / 0.005)', ', 99.5% transparent'],
+    ['#ff000001', ', 99.6% transparent'],
+    ['#ff0000fe', ', 0.4% transparent'],
+    ['#ff0000ff', ''],
+  ])('distinguishes partial transparency at the endpoints for %s', (text, suffix) => {
+    const color = parsed(text)
+    expect(getColorDescription(color, undefined, 'en-US')).toBe('vibrant red' + suffix)
+    const options = { locale: 'en-US', getColorName: () => 'Rose' }
+    expect(getColorNameWithTransparency(color, options)).toBe('Rose' + suffix)
   })
 
   it('uses the words and word order of the labels', () => {

@@ -23,6 +23,7 @@ import type {
 import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import { definePrimitive, keyed } from '@hamur/ui-core/primitive/define'
 import type { Context, Keyed, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
+import { areArraysEqual } from '@hamur/ui-utils/areArraysEqual'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
@@ -92,7 +93,8 @@ export interface CitationView {
 const NO_SOURCES: readonly CitationSource[] = []
 const on = (flag: boolean) => (flag ? '' : undefined)
 const sourcesOf = (options: Pick<CitationOptions, 'sources'>) => options.sources ?? NO_SOURCES
-const sameIds = (a: Ids, b: Ids) => String(a) === String(b) && typeof a === typeof b
+const sameIds = (a: Ids, b: Ids) =>
+  a === b || (typeof a !== 'string' && typeof b !== 'string' && areArraysEqual(a, b))
 
 const labelsCache = new WeakMap<object, CitationLabels>()
 const labelsOf = ({ labels: given }: Pick<CitationOptions, 'labels'>) => {
@@ -104,7 +106,7 @@ const labelsOf = ({ labels: given }: Pick<CitationOptions, 'labels'>) => {
 
 const indexCache = new WeakMap<
   object,
-  { baseId: string; sources: object; index: CitationReferenceIndex }
+  { baseId: string; sources: object; index: CitationReferenceIndex & { named: Set<string> } }
 >()
 /** The marker ids `references` give, kept while its inputs are the same. */
 function indexOf(options: CitationOptions) {
@@ -113,18 +115,22 @@ function indexOf(options: CitationOptions) {
   const sources = sourcesOf(options)
   const last = indexCache.get(references)
   if (last?.baseId === baseId && last.sources === sources) return last.index
-  const index = getCitationReferenceIndex(baseId, sources, references)
+  const named = new Set<string>()
+  for (const ref of references) {
+    if (typeof ref === 'object' && 'id' in ref) named.add(ref.id)
+  }
+  const index = { ...getCitationReferenceIndex(baseId, sources, references), named }
   indexCache.set(references, { baseId, sources, index })
   return index
 }
 
 /**
- * A marker's id: the author's; the one its place gives (`occurrence`, or a source that
- * `references` cites first in one marker only); else the renderer's.
+ * The author's marker id or the one its position gives. Without either, the renderer's key
+ * supplies the DOM id and the mounted marker is matched in document order.
  */
 function markerIdOf(
   options: CitationOptions,
-  marker: Pick<CitationMarker, 'id' | 'sources' | 'occurrence'> & { key: string | undefined },
+  marker: Pick<CitationMarker, 'id' | 'sources' | 'occurrence'>,
 ) {
   if (marker.id !== undefined) return marker.id
   const [first] = getCitedSources(sourcesOf(options), marker.sources)
@@ -134,7 +140,7 @@ function markerIdOf(
     const occurrence = marker.occurrence ?? sole
     if (occurrence !== undefined) return getCitationReferenceId(options.baseId, number, occurrence)
   }
-  return marker.key
+  return undefined
 }
 
 interface Reference {
@@ -150,16 +156,25 @@ function referencesOf(
   source: string | undefined,
 ): Reference[] {
   if (source === undefined || numberOf(options, source) === undefined) return []
-  const mounted = (state.markers ?? [])
-    .filter((marker) =>
-      typeof marker.sources === 'string'
-        ? marker.sources === source
-        : marker.sources.includes(source),
-    )
-    .map((marker) => ({ id: markerIdOf(options, marker)!, key: marker.key }))
-  const declared = indexOf(options)?.markers.get(source)
-  if (!options.references) return mounted
-  return (declared ?? []).map((id, index) => mounted[index] ?? { id, key: undefined })
+  const index = indexOf(options)
+  const declared = index?.markers.get(source)
+  if (options.references && !declared) return []
+  const mounted: Reference[] = []
+  const identified = declared && new Map<string, Reference>()
+  for (const marker of state.markers ?? []) {
+    const { sources, key } = marker
+    if (typeof sources === 'string' ? sources !== source : !sources.includes(source)) continue
+    const id = markerIdOf(options, marker)
+    if (identified && id !== undefined) identified.set(id, { id, key })
+    else mounted.push({ id: id ?? key, key })
+  }
+  if (!index || !declared || !identified) return mounted
+  // Only unnamed references can use a renderer-generated id in document order.
+  let next = 0
+  return declared.map((id) => {
+    const ref = identified.get(id) ?? (index.named.has(id) ? undefined : mounted[next++])
+    return ref ?? { id, key: undefined }
+  })
 }
 
 /** The reference a BackLink goes to: the one it names, else the last used, else the first. */
@@ -277,8 +292,12 @@ function createCitationRuntime(runtime: PopoverRuntime, context: CitationContext
   store.subscribe(() => {
     const open = isOpen()
     const trigger = store.select('activeTriggerId')
+    const { paged } = state()
     if ((open && !wasOpen) || trigger !== pagedTrigger) {
       set('paged', null)
+    } else if (open && paged) {
+      const count = (store.state.payload as readonly CitationSource[] | undefined)?.length
+      if (count && paged.index >= count) set('paged', { trigger, index: count - 1 })
     }
     if (open && !wasOpen) leaving = false
     wasOpen = open
@@ -493,9 +512,7 @@ function createCitationRuntime(runtime: PopoverRuntime, context: CitationContext
       let payload: readonly CitationSource[] = NO_SOURCES
       const read = () => {
         const next = resolved(options(), part.props.sources)
-        const same =
-          next.length === payload.length && next.every((source, index) => source === payload[index])
-        if (!same) payload = next
+        if (!areArraysEqual(next, payload)) payload = next
         return payload
       }
       const view: PopoverPart = {
@@ -607,13 +624,9 @@ const nameOf = (props: Labelling, label: () => string | undefined) =>
 const labelledBy = (_: unknown, __: unknown, props: Labelling) => props['aria-labelledby']
 
 const markerId = (_: unknown, options: any, props: any) => {
-  const { id, occurrence, key: own } = props as MarkerProps
-  return markerIdOf(options, {
-    id,
-    occurrence,
-    key: own,
-    sources: props.sources ?? props.source ?? [],
-  })
+  const { id, occurrence, key } = props as MarkerProps
+  const sources = props.sources ?? props.source ?? []
+  return markerIdOf(options, { id, occurrence, sources }) ?? key
 }
 
 type AttrFn = (state: any, options: any, props: any) => string | undefined

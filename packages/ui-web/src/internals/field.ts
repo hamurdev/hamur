@@ -515,10 +515,11 @@ export const controlRoot = (
   },
 })
 
-/** Whether the parts around `host` are right to left (a DirectionProvider, or `dir`). */
-export const isRtl = (host: Element) =>
-  (host.closest('[direction]')?.getAttribute('direction') ??
-    host.closest('[dir]')?.getAttribute('dir')) === 'rtl'
+/** The surrounding direction, absent when the field should follow its locale. */
+export const fieldDirection = (el: Element) =>
+  el.closest('[direction]')?.getAttribute('direction') ?? el.closest('[dir]')?.getAttribute('dir')
+
+export const isRtl = (host: Element) => fieldDirection(host) === 'rtl'
 
 /** The Field around `host`, or the default one. */
 export const fieldOf = (host: Element) =>

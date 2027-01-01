@@ -219,6 +219,19 @@ describe('copy', () => {
     expect(onItemCopy.mock.calls[0][0].failure).toBe('not-allowed')
   })
 
+  it('ignores a copy that settles after reattaching the same root', async () => {
+    const { controller, root, press, onItemCopy, announce } = setup()
+    press()
+    expect(writeText).toHaveBeenCalledTimes(1)
+    controller.dispose()
+    controller.setRootElement(root)
+    press()
+    expect(writeText).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(onItemCopy).toHaveBeenCalled())
+    expect(onItemCopy).toHaveBeenCalledTimes(1)
+    expect(announce).toHaveBeenCalledTimes(1)
+  })
+
   it('dispose() removes the keydown listener', () => {
     const { press, controller } = setup()
     controller.dispose()
@@ -279,6 +292,33 @@ describe('match count', () => {
     vi.advanceTimersByTime(JSON_TREE_VIEW_MATCH_DELAY)
     expect(announce).not.toHaveBeenCalled()
     expect(clearStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('updates the count for the same query after the data changes', () => {
+    vi.useFakeTimers()
+    const { controller, params, state, announce } = setup({ query: 'Ada' })
+    state.matchCount = 1
+    controller.sync()
+    vi.advanceTimersByTime(JSON_TREE_VIEW_MATCH_DELAY)
+    expect(announce).toHaveBeenLastCalledWith('1 match')
+    params.value = { name: 'Bob' }
+    state.matchCount = 0
+    controller.sync()
+    vi.advanceTimersByTime(JSON_TREE_VIEW_MATCH_DELAY)
+    expect(announce).toHaveBeenLastCalledWith('No matches')
+  })
+
+  it('reschedules a pending announcement after reattachment', () => {
+    vi.useFakeTimers()
+    const { controller, root, announce } = setup({ query: 'missing' })
+    controller.sync()
+    controller.dispose()
+    vi.advanceTimersByTime(JSON_TREE_VIEW_MATCH_DELAY)
+    expect(announce).not.toHaveBeenCalled()
+    controller.setRootElement(root)
+    controller.sync()
+    vi.advanceTimersByTime(JSON_TREE_VIEW_MATCH_DELAY)
+    expect(announce).toHaveBeenCalledWith('No matches')
   })
 
   it('recounts once, 300 ms later, when queryTarget changes and the query stays', () => {

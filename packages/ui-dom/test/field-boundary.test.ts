@@ -29,6 +29,31 @@ describe('createFieldBoundary', () => {
     expect(labelable.getDescriptionProps({})).toEqual({ 'aria-describedby': 'hint error' })
   })
 
+  it('merges description IDs once in first-occurrence order', () => {
+    const given = { descriptionIds: ['hint', 'error', 'hint'] }
+    const { labelable } = createFieldBoundary(given)
+    const props = { id: 'control', 'aria-describedby': 'own\t hint own' }
+    const merged = labelable.getDescriptionProps(props)
+    expect(merged).toEqual({ id: 'control', 'aria-describedby': 'own hint error' })
+    expect(labelable.getDescriptionProps(merged)).toEqual(merged)
+
+    given.descriptionIds = ['help', 'own']
+    expect(labelable.getDescriptionProps(props)).toEqual({
+      id: 'control',
+      'aria-describedby': 'own hint help',
+    })
+  })
+
+  it('splits only ASCII whitespace and omits empty description lists', () => {
+    const given = { descriptionIds: ['hint\nerror', 'a\u00a0b'] }
+    const { labelable } = createFieldBoundary(given)
+    expect(labelable.getDescriptionProps({ 'aria-describedby': 'hint\fa\u00a0b\r' })).toEqual({
+      'aria-describedby': 'hint a\u00a0b error',
+    })
+    given.descriptionIds = [' \t']
+    expect(labelable.getDescriptionProps({})['aria-describedby']).toBeUndefined()
+  })
+
   it('shares nothing between two components', () => {
     const first = createFieldBoundary()
     const second = createFieldBoundary()

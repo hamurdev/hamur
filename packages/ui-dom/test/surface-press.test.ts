@@ -9,6 +9,9 @@ import {
 
 const at = (id: string) => document.getElementById(id)!
 
+const pointer = (id: string, name: string, pointerId: number, init?: PointerEventInit) =>
+  at(id).dispatchEvent(new PointerEvent(name, { bubbles: true, pointerId, ...init }))
+
 const text = (id: string) => at(id).firstChild!
 
 function setup() {
@@ -222,6 +225,51 @@ describe('PressOrigin', () => {
     expect(origin.refused).toBe(true)
     await tick()
     expect(origin.refused).toBe(false)
+  })
+
+  it('keeps the original refusal when compatibility mouse events target the surface', async () => {
+    const { origin, fire } = press()
+    fire('button', 'pointerdown')
+    at('button').remove()
+    fire('plain', 'mousedown')
+    fire('plain', 'pointerup')
+    fire('plain', 'mouseup')
+    expect(origin.refused).toBe(true)
+    await tick()
+    expect(origin.refused).toBe(false)
+  })
+
+  it.each(['pointerup', 'pointercancel'])(
+    'ignores another pointer until the original press ends (%s)',
+    async (type) => {
+      const { origin } = press()
+      pointer('button', 'pointerdown', 1)
+      pointer('plain', 'pointerdown', 2)
+      expect(origin.refused).toBe(true)
+      pointer('outside', type, 2)
+      await tick()
+      expect(origin.refused).toBe(true)
+      pointer('plain', 'pointerup', 1)
+      await tick()
+      expect(origin.refused).toBe(false)
+    },
+  )
+
+  it('recovers a lost release only for a new primary pointer of the same type', () => {
+    const { origin } = press()
+    const touch = { pointerType: 'touch', isPrimary: true }
+    pointer('button', 'pointerdown', 7, touch)
+    expect(origin.refused).toBe(true)
+    pointer('plain', 'pointerdown', 8, { ...touch, isPrimary: false })
+    expect(origin.refused).toBe(true)
+    pointer('plain', 'pointerdown', 1, { pointerType: 'mouse', isPrimary: true })
+    expect(origin.refused).toBe(true)
+    pointer('plain', 'pointerdown', 9, touch)
+    expect(origin.refused).toBe(false)
+    pointer('button', 'pointerup', 7)
+    expect(origin.refused).toBe(false)
+    pointer('button', 'pointerup', 9)
+    expect(origin.refused).toBe(true)
   })
 
   it('starts again with each press', () => {

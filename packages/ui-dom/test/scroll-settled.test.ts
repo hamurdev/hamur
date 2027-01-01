@@ -91,6 +91,30 @@ describe('watchScrollSettled', () => {
     },
   )
 
+  it('keeps waiting for a native scrollend after a repeated expectation', () => {
+    start(true)
+    watch.expect()
+    fire('scroll')
+    watch.expect()
+    vi.advanceTimersByTime(100 + FRAME)
+    expect(onSettled).not.toHaveBeenCalled()
+    fire('scrollend')
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a late scrollend after the fallback until a new scroll starts', () => {
+    start(true)
+    watch.expect()
+    fire('scroll')
+    vi.advanceTimersByTime(1000 + FRAME)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    fire('scrollend')
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    fire('scroll')
+    fire('scrollend')
+    expect(onSettled).toHaveBeenCalledTimes(2)
+  })
+
   it('tells nothing after it is disposed', () => {
     start(false)
     fire('scroll')

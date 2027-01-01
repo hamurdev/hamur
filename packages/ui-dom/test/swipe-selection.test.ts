@@ -2,19 +2,18 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { clearSelectionWithin, shouldIgnoreSwipeForTextSelection } from '../src/swipe-selection'
 
-const isJSDOM = /jsdom/.test(navigator.userAgent)
+const render = () => {
+  document.body.innerHTML = '<div><p>Inside</p><input value="Typed"></div><p>Outside</p>'
+  const box = document.querySelector('div')!
+  return { box, inside: box.querySelector('p')!, outside: document.body.lastElementChild! }
+}
+const select = (element: Element) => window.getSelection()!.selectAllChildren(element)
 
-describe.skipIf(!isJSDOM)('swipe selection', () => {
+describe('swipe selection', () => {
   afterEach(() => {
     window.getSelection()!.removeAllRanges()
     document.body.innerHTML = ''
   })
-  const render = () => {
-    document.body.innerHTML = '<div><p>Inside</p><input value="Typed"></div><p>Outside</p>'
-    const box = document.querySelector('div')!
-    return { box, inside: box.querySelector('p')!, outside: document.body.lastElementChild! }
-  }
-  const select = (element: Element) => window.getSelection()!.selectAllChildren(element)
 
   it('ignores a swipe over selected text of the element', () => {
     const { box, inside } = render()
@@ -81,6 +80,22 @@ describe.skipIf(!isJSDOM)('swipe selection', () => {
       expect(shouldIgnoreSwipeForTextSelection(document, box)).toBe(false)
     })
   })
+
+  it.skipIf(!/Firefox/.test(navigator.userAgent))(
+    'keeps unrelated ranges in a multi-range selection',
+    () => {
+      const { box, inside, outside } = render()
+      const selection = window.getSelection()!
+      select(outside)
+      const range = document.createRange()
+      range.selectNodeContents(inside)
+      selection.addRange(range)
+      expect(selection.rangeCount).toBe(2)
+      clearSelectionWithin(box)
+      expect(selection.rangeCount).toBe(1)
+      expect(selection.toString()).toBe('Outside')
+    },
+  )
 
   it('clears only a selection of the element', () => {
     const { box, inside, outside } = render()

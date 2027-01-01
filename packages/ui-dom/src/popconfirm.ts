@@ -15,6 +15,7 @@ import {
 } from './popover'
 import type { ButtonProps } from './popover'
 import { withInitialFocus } from './popups/initialFocus'
+import { isFocusable } from './popups/tabbable'
 import { createPopoverRuntime } from './popups/popoverRuntime'
 import type { PopoverPart, PopoverRuntime } from './popups/popoverRuntime'
 import { retainedRuntime } from './popups/popupRuntime'
@@ -108,8 +109,12 @@ function createPopconfirmRuntime(runtime: PopoverRuntime, extras: Extras) {
     if (!isOpen()) abort()
   })
 
-  const cancelElement = (popup: HTMLElement) =>
-    Array.from(extras.cancels).find((element) => element.isConnected && popup.contains(element))
+  const cancelElement = (popup: HTMLElement, forFocus = false) =>
+    Array.from(extras.cancels).find(
+      (element) =>
+        popup.contains(element) &&
+        (!forFocus || (isFocusable(element) && element.getAttribute('aria-disabled') !== 'true')),
+    )
 
   function warnings(popup: HTMLElement) {
     if (process.env.NODE_ENV === 'production') return undefined
@@ -122,8 +127,8 @@ function createPopconfirmRuntime(runtime: PopoverRuntime, extras: Extras) {
       }
       const named =
         extras.titles > 0 ||
-        popup.hasAttribute('aria-label') ||
-        popup.hasAttribute('aria-labelledby')
+        popup.getAttribute('aria-label')?.trim() ||
+        popup.getAttribute('aria-labelledby')?.trim()
       if (!extras.warnedName && !named) {
         extras.warnedName = true
         warnOnce(getPopconfirmNameWarning())
@@ -164,12 +169,21 @@ function createPopconfirmRuntime(runtime: PopoverRuntime, extras: Extras) {
       if (!canceled)
         runtime.setOpen(false, createChangeEventDetails(REASONS.confirmPress, event) as never)
     }
-    const result = (extras.context.options as Props).onConfirm?.(details)
-    if (!isThenable(result)) {
+    // A handler can press Confirm again or dismiss the popup before returning its promise.
+    extras.controller = controller
+    let result: unknown
+    let pending = false
+    try {
+      result = (extras.context.options as Props).onConfirm?.(details)
+      pending = isThenable(result)
+    } finally {
+      if (!pending && extras.controller === controller) extras.controller = null
+    }
+    if (controller.signal.aborted) return
+    if (!pending) {
       close()
       return
     }
-    extras.controller = controller
     setPending(true)
     const settle = () => {
       if (extras.controller !== controller) return false
@@ -203,7 +217,10 @@ function createPopconfirmRuntime(runtime: PopoverRuntime, extras: Extras) {
           // A renderer's props may be non-enumerable getters (Solid): a spread would drop them.
           return Object.create(props, {
             initialFocus: {
-              value: withInitialFocus(props.initialFocus, () => cancelElement(element) ?? element),
+              value: withInitialFocus(
+                props.initialFocus,
+                () => cancelElement(element, true) ?? element,
+              ),
             },
           })
         },

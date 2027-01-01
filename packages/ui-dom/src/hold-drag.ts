@@ -153,7 +153,7 @@ export class HoldDrag<Data extends object = object> {
     doc.addEventListener('keydown', this.#handleKeyDown, { signal, capture: true })
     doc.addEventListener('selectstart', this.#handleSelectStart, { signal })
     if (touch) {
-      doc.addEventListener('touchmove', this.handleTouchMove, { signal, passive: false })
+      doc.addEventListener('touchmove', this.preventHeldTouch, { signal, passive: false })
     }
     if (gesture.needsHold) {
       this.#holdTimeout.start(this.params.holdDelay(), () => {
@@ -193,27 +193,20 @@ export class HoldDrag<Data extends object = object> {
    */
   watchTouch(element: Element) {
     const stops = [
-      addEventListener(element as HTMLElement, 'touchmove', this.handleTouchMove, {
+      addEventListener(element as HTMLElement, 'touchmove', this.preventHeldTouch, {
         passive: false,
       }),
-      addEventListener(element as HTMLElement, 'contextmenu', (event) => {
-        if (this.isHoldingTouch()) event.preventDefault()
-      }),
+      addEventListener(element as HTMLElement, 'contextmenu', this.preventHeldTouch),
     ]
     return () => {
       for (const stop of stops) stop()
     }
   }
 
-  private isHoldingTouch() {
-    const { gesture } = this
-    return Boolean(gesture?.touch && !gesture.canceled && (gesture.held || gesture.started))
-  }
-
   private begin(gesture: HoldDragGesture<Data>) {
     gesture.started = true
     this.params.onStart?.(gesture)
-    if (this.gesture !== gesture) return
+    if (this.gesture !== gesture || gesture.canceled) return
     this.frame.request(this.tick)
     this.params.onMove(gesture)
   }
@@ -265,11 +258,14 @@ export class HoldDrag<Data extends object = object> {
     if (this.gesture?.started && !this.gesture.canceled) event.preventDefault()
   }
 
-  private readonly handleTouchMove = (event: TouchEvent) => {
+  private readonly preventHeldTouch = (event: Event) => {
+    const { gesture } = this
     if (
       event.cancelable &&
-      this.isHoldingTouch() &&
-      event.composedPath().includes(this.gesture!.capture)
+      gesture?.touch &&
+      !gesture.canceled &&
+      (gesture.held || gesture.started) &&
+      event.composedPath().includes(gesture.capture)
     )
       event.preventDefault()
   }

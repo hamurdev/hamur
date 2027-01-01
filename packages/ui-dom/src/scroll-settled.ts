@@ -1,8 +1,7 @@
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
-import { ownerWindow } from '@hamur/ui-utils/owner'
 import { AnimationFrame } from '@hamur/ui-utils/useAnimationFrame'
 import { Timeout } from './popups/timeout'
-import { isPageScroller, watchScroll } from './scroll-direction'
+import { scrollTarget, watchScroll } from './scroll-direction'
 
 /** The ms without a `scroll` event after which a scroll has settled where no `scrollend` tells. */
 export const SCROLL_SETTLED_TIMEOUT = 100
@@ -25,20 +24,34 @@ export function watchScrollSettled(
   scroller: Element,
   onSettled: (event?: Event) => void,
 ): ScrollSettledWatch {
-  const target: EventTarget = isPageScroller(scroller) ? ownerWindow(scroller) : scroller
+  return watchScrollActivity(scroller, onSettled)
+}
+
+/** Tracks motion and settlement through one subscription to the scroller. */
+export function watchScrollActivity(
+  scroller: Element,
+  onSettled: (event?: Event) => void,
+  onScroll?: (event: Event) => void,
+): ScrollSettledWatch {
+  const target = scrollTarget(scroller)
   const hasScrollEnd = 'onscrollend' in target
   const quiet = new Timeout()
   const frame = new AnimationFrame()
-  let isExpected = false
-  let disposed = false
+  const idle = 0
+  const expected = 1
+  const scrolling = 2
+  const timedOut = 3
+  const disposed = 4
+  let state = idle
 
   const cancel = () => {
     quiet.clear()
     frame.cancel()
   }
   const settle = (event?: Event) => {
+    if (state >= timedOut) return
+    state = !event && state === scrolling ? timedOut : idle
     cancel()
-    isExpected = false
     onSettled(event)
   }
   // A frame later: after a long task the timer is due before the frame that starts the scroll.
@@ -47,24 +60,28 @@ export function watchScrollSettled(
     quiet.start(timeout, () => frame.request(settle))
   }
 
-  const stops = [
-    watchScroll(scroller, () => {
-      if (!hasScrollEnd) wait()
-      else if (isExpected) wait(LOST_SCROLL_END_TIMEOUT)
-    }),
-    addEventListener(target, 'scrollend', settle),
-  ]
+  const stopScroll = watchScroll(scroller, (event) => {
+    if (hasScrollEnd && state !== expected && state !== scrolling) {
+      state = idle
+    } else {
+      state = scrolling
+      wait(hasScrollEnd ? LOST_SCROLL_END_TIMEOUT : SCROLL_SETTLED_TIMEOUT)
+    }
+    onScroll?.(event)
+  })
+  const stopEnd = addEventListener(target, 'scrollend', settle)
   return {
     expect() {
-      if (disposed) return
-      isExpected = true
+      if (state === disposed || state === scrolling) return
+      state = expected
       wait()
     },
     dispose() {
-      if (disposed) return
-      disposed = true
+      if (state === disposed) return
+      state = disposed
       cancel()
-      for (const stop of stops) stop()
+      stopScroll()
+      stopEnd()
     },
   }
 }

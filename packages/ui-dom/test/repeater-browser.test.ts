@@ -105,6 +105,23 @@ describe.skipIf(typeof document === 'undefined')('Repeater in a browser', () => 
     ])
   })
 
+  it('keeps redirected focus after removing and restoring a row', async () => {
+    const { row, undo } = render()
+    const b = row('b')
+    const c = row('c')
+    c.text.addEventListener('focus', () => c.yes.focus())
+    b.text.addEventListener('focus', () => b.yes.focus())
+    b.remove.focus()
+    b.remove.click()
+    await frame()
+    expect(document.activeElement).toBe(c.yes)
+    undo!.focus()
+    undo!.click()
+    await frame()
+    expect(document.activeElement).toBe(b.yes)
+    expect(b.item.hasAttribute('tabindex')).toBe(false)
+  })
+
   it('gives the focus back to a field whose row was moved from outside', async () => {
     const { row, update } = render({ value: ['a', 'b', 'c'] })
     row('c').text.focus()

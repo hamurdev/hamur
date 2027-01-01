@@ -145,6 +145,24 @@ describe('checkboxPrimitive', () => {
     expect(group.state.value).toEqual(['fuji'])
   })
 
+  it('keeps an unnamed checkbox in sync with its own input in a parent-controlled group', () => {
+    const group = createGroup({ allValues: ['fuji'] })
+    const { checkbox, root, input } = inGroup(group, { defaultChecked: true })
+    const indicator = s.testHost.render(checkbox, 'indicator')
+    const check = (checked: boolean) => {
+      expect(input.checked).toBe(checked)
+      expect(root.getAttribute('aria-checked')).toBe(String(checked))
+      expect(root.hasAttribute('data-checked')).toBe(checked)
+      expect(indicator.result.present).toBe(checked)
+    }
+    check(true)
+    root.click()
+    check(false)
+    root.click()
+    check(true)
+    expect(group.state.value).toEqual([])
+  })
+
   it('takes a `null` group `defaultValue` as an empty value', () => {
     expect(createGroup({ defaultValue: null }).state.value).toEqual([])
     expect(createGroup({ value: null }).state.value).toBeNull()

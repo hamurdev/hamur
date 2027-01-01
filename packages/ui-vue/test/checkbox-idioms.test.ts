@@ -11,6 +11,8 @@ import {
 import type { VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CheckboxIndicatorState, CheckboxRootState } from '../src/checkbox'
+import type { CheckboxGroupState } from '../src/checkbox-group'
 import { Checkbox } from '../src/checkbox'
 import { CheckboxGroup, useCheckboxGroupContext } from '../src/checkbox-group'
 import { Field } from '../src/field'
@@ -48,6 +50,30 @@ const press = async (element: Element) => {
 }
 
 describe('Checkbox: the idioms of the Checkbox before the primitive', () => {
+  it('exposes action status to the root, indicator and group class callbacks', async () => {
+    type State = CheckboxRootState | CheckboxIndicatorState | CheckboxGroupState
+    const status = (state: Pick<State, 'pending' | 'actionError'>) =>
+      state.pending ? 'pending' : state.actionError ? 'failed' : 'idle'
+    const container = mount(() =>
+      h(CheckboxGroup, { className: status }, () =>
+        h(
+          Checkbox.Root,
+          {
+            value: 'fuji',
+            className: status,
+            onActionError: vi.fn(),
+            checkedChangeAction: () => Promise.reject(new Error('failed')),
+          },
+          () => h(Checkbox.Indicator, { keepMounted: true, className: status }),
+        ),
+      ),
+    )
+    expect(container.querySelectorAll('.idle')).toHaveLength(3)
+    await press(container.querySelector('[role="checkbox"]')!)
+    await vi.waitFor(() => expect(container.querySelectorAll('.failed')).toHaveLength(2))
+    expect(container.querySelector('[role="group"]')!.classList.contains('idle')).toBe(true)
+  })
+
   it('ticks on a press, reporting the value, the reason and the event, and a cancel keeps it', async () => {
     const calls: [boolean, string, Event | undefined][] = []
     const container = mount(() =>

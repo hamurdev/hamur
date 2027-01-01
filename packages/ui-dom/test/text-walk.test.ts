@@ -53,6 +53,25 @@ describe.skipIf(typeof document === 'undefined')('text walk', () => {
     expect(walkText(root, { ignoreAttribute: 'data-skip' }).text).toBe(`a${TEXT_BREAK}b`)
   })
 
+  it('keeps cached walks consistent when the ignored attribute changes', () => {
+    const root = region('a<span><b data-skip>x</b><i data-other>y</i></span>b')
+    const cache = new WeakMap()
+    for (const ignoreAttribute of [undefined, 'data-skip', 'data-other', undefined, 'data-skip']) {
+      const fresh = walkText(root, { ignoreAttribute })
+      const cached = walkText(root, { cache, ignoreAttribute })
+      expect(cached.text).toBe(fresh.text)
+      expect(cached.starts).toEqual(fresh.starts)
+      expect(cached.nodes).toEqual(fresh.nodes)
+    }
+  })
+
+  it('restores excluded text when a cache first used with an ignore rule is reused without it', () => {
+    const root = region('a<b data-skip>x</b>b')
+    const cache = new WeakMap()
+    expect(walkText(root, { cache, ignoreAttribute: 'data-skip' }).text).toBe(`a${TEXT_BREAK}b`)
+    expect(walkText(root, { cache }).text).toBe('axb')
+  })
+
   it.each([
     { name: 'inert text', html: '<b inert>x</b>', parts: ['a', 'b'] },
     { name: 'a text area', html: '<textarea>x</textarea>', parts: ['a', 'b'] },
@@ -100,6 +119,36 @@ describe.skipIf(typeof document === 'undefined')('text walk', () => {
     ;(root.firstChild as Text).data = 'one'
     expect(createTextRange(walked, 4, 7)).toBeNull()
   })
+
+  it.each(['first', 'middle', 'last'])(
+    'rejects a same-length edit to the $0 node of a match',
+    (id) => {
+      const root = region('<b id="first">ab</b><i id="middle">cd</i><b id="last">ef</b>')
+      const walked = walkText(root)
+      expect(createTextRange(walked, 1, 5)?.toString()).toBe('bcde')
+      const node = root.querySelector('#' + id)!.firstChild as Text
+      node.data = 'xy'
+      expect(createTextRange(walked, 1, 5)).toBeNull()
+    },
+  )
+
+  it('permits changes outside the selected text', () => {
+    const root = region('one two')
+    const walked = walkText(root)
+    ;(root.firstChild as Text).data = 'six two'
+    expect(createTextRange(walked, 4, 7)?.toString()).toBe('two')
+  })
+
+  it.each(['inert', 'hidden', 'style="display:none"'])(
+    'skips a root inside an ancestor with %s until it is revealed',
+    (attribute) => {
+      const host = region(`<div ${attribute}><span>Secret</span></div>`)
+      const root = host.querySelector('span')!
+      expect(walkText(root).text).toBe('')
+      host.append(root)
+      expect(walkText(root).text).toBe('Secret')
+    },
+  )
 
   it('gives the offset of a position', () => {
     const root = region('<p>one</p><p>two</p>')

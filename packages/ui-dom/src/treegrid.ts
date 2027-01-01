@@ -1,5 +1,5 @@
 import { NameCheck } from './name-check'
-import { RegistrationOrder, sectionOf } from './document-order'
+import { RegistrationOrder } from './document-order'
 import {
   REASONS,
   createChangeEventDetails,
@@ -234,11 +234,11 @@ interface GridRow {
   position: number
 }
 
-/** The remembered tab stop: a body row by value, a header or footer row by position. */
+/** The remembered tab stop: a body row by value, a header or footer row by element. */
 interface Remembered {
   section: TreegridSection
   value: unknown
-  position: number
+  element?: HTMLElement | undefined
   column: number | null
 }
 
@@ -274,13 +274,13 @@ export class TreegridController {
   private cellTargets = new Map<HTMLElement, boolean>()
   private listeners = new Set<() => void>()
   private changeCount = 0
-  private order = new RegistrationOrder(this.registrations, () => this.scheduleNotify(), sectionOf)
-  private modelRevision = 0
-  private focusRevision = 0
-  private notifyScheduled = false
+  private order = new RegistrationOrder(this.registrations, () => this.scheduleNotify())
+  #modelRevision = 0
+  #focusRevision = 0
+  #notifyScheduled = false
   private snapshot: Snapshot | null = null
-  private snapshotKey: unknown[] = []
-  private tabStopNode: { key: unknown[]; node: TreeNode | null } | null = null
+  #snapshotKey: unknown[] = []
+  #tabStopNode: { key: unknown[]; node: TreeNode | null } | null = null
   private elements: { key: unknown[]; map: Map<TreeNode, HTMLElement> } | null = null
   // Keyed by the array `order.read()` returns: it is replaced whenever the rows are read again.
   private sections = new WeakMap<RowRegistration[], Record<TreegridSection, RowRegistration[]>>()
@@ -289,7 +289,7 @@ export class TreegridController {
   private focusedRow: HTMLElement | null = null
   private focusedCell: HTMLElement | null = null
   private pending: { value: unknown; column: number | null; restore: boolean } | null = null
-  private pendingTimeout = new Timeout()
+  #pendingTimeout = new Timeout()
   private status = new LiveStatus()
   private root: HTMLElement | null = null
   private lastSort: DataTableSort | undefined = undefined
@@ -297,7 +297,7 @@ export class TreegridController {
   private labelsList: Array<string | null> = []
   private typeaheadIndex = -1
   private loader: ChildLoader
-  private tabEntry = new TabEntry((target, backward) => this.getEntryTarget(target, backward))
+  private tabEntry = new TabEntry((target, backward) => this.#getEntryTarget(target, backward))
   private selection = new RowSelection<TreegridCommitReason>(() => {
     const params = this.getParams()
     return {
@@ -327,7 +327,7 @@ export class TreegridController {
         announce: (announcement) => this.announce(announcement as TreegridAnnouncement),
         onChange: () => this.notify(),
         onEmptied: () => {
-          this.modelRevision += 1
+          this.#modelRevision += 1
           this.notify()
         },
         getRenderedCount: (value) => {
@@ -386,18 +386,18 @@ export class TreegridController {
   }
 
   private scheduleNotify() {
-    if (this.notifyScheduled) {
+    if (this.#notifyScheduled) {
       return
     }
-    this.notifyScheduled = true
+    this.#notifyScheduled = true
     queueMicrotask(() => {
-      this.notifyScheduled = false
+      this.#notifyScheduled = false
       this.notify()
     })
   }
 
   dispose() {
-    this.pendingTimeout.clear()
+    this.#pendingTimeout.clear()
     this.typeahead.dispose()
     this.loader.dispose()
     this.setRootElement(null)
@@ -415,6 +415,7 @@ export class TreegridController {
       const doc = ownerDocument(element)
       const wasFocused = contains(element, activeElement(doc)) || this.focusedRow === element
       const meta = getMeta()
+      if (this.remembered?.element === element) this.remembered = null
       this.registrations.delete(element)
       this.order.invalidate()
       if (wasFocused) {
@@ -424,7 +425,7 @@ export class TreegridController {
         if (this.getParams().virtualized && meta.section === 'body' && this.isVisible(meta.value)) {
           this.pending ??= { value: meta.value, column, restore: true }
         } else {
-          queueMicrotask(() => this.focusAfterRemoval())
+          queueMicrotask(() => this.#focusAfterRemoval())
         }
       }
       this.scheduleNotify()
@@ -435,7 +436,7 @@ export class TreegridController {
   rowChanged() {
     this.order.invalidate()
     if (this.pending) {
-      this.pendingTimeout.start(0, () => this.flushPending())
+      this.#pendingTimeout.start(0, () => this.#flushPending())
     }
     this.scheduleNotify()
   }
@@ -463,7 +464,7 @@ export class TreegridController {
 
   /** Measures a cell after it rendered: whether it is its own focus target. */
   cellChanged(cell: HTMLElement) {
-    const own = this.getCellTargetOf(cell) === cell
+    const own = this.#getCellTargetOf(cell) === cell
     if (this.cellTargets.get(cell) !== own) {
       this.cellTargets.set(cell, own)
       this.scheduleNotify()
@@ -474,7 +475,7 @@ export class TreegridController {
     this.cellTargets.delete(cell)
     if (cell === this.focusedCell) {
       restoreRemovedCellFocus(cell, this.focusedRow, this.registrations, () =>
-        this.focusAfterRemoval(),
+        this.#focusAfterRemoval(),
       )
     }
   }
@@ -543,7 +544,7 @@ export class TreegridController {
     const expanded = params.getExpanded()
     const value = params.getValue()
     const key = [
-      this.modelRevision,
+      this.#modelRevision,
       params.items,
       params.getItemChildren,
       params.itemToStringLabel,
@@ -557,7 +558,7 @@ export class TreegridController {
       params.cascade,
       params.disabled,
     ]
-    if (this.snapshot && key.every((entry, index) => Object.is(entry, this.snapshotKey[index]))) {
+    if (this.snapshot && key.every((entry, index) => Object.is(entry, this.#snapshotKey[index]))) {
       return this.snapshot
     }
     const comparer = params.isItemEqualToValue
@@ -596,25 +597,29 @@ export class TreegridController {
       selected: createTreeValueMatcher(selectedValues, comparer),
       isExpanded,
     }
-    this.snapshotKey = key
+    this.#snapshotKey = key
     return this.snapshot
   }
 
   /** The body row that holds the tab stop: the remembered one, the first selected, the first. */
-  private getTabStopNode(): TreeNode | null {
+  #getTabStopNode(): TreeNode | null {
     const snapshot = this.getSnapshot()
     const params = this.getParams()
-    const key = [snapshot, this.focusRevision, params.disabled]
-    if (this.tabStopNode && key.every((entry, index) => entry === this.tabStopNode!.key[index])) {
-      return this.tabStopNode.node
+    const mounted = params.virtualized && this.root ? this.#getBodyElements(snapshot) : null
+    const key = [snapshot, this.#focusRevision, params.disabled, mounted]
+    if (this.#tabStopNode && key.every((entry, index) => entry === this.#tabStopNode!.key[index])) {
+      return this.#tabStopNode.node
     }
-    const { model, rows, checked } = snapshot
+    const { model, rows, rowIndex, checked } = snapshot
     const remembered = this.remembered
     const node = params.disabled
       ? null
       : getTreeTabStop({
           model,
-          rows,
+          // Only the mounted window can take focus. Preserve the remembered value offscreen.
+          rows: mounted
+            ? Array.from(mounted.keys(), (item) => rows[rowIndex.get(item) ?? -1]).filter(Boolean)
+            : rows,
           focused: remembered?.section === 'body' ? remembered.value : undefined,
           selected: !params.selectable
             ? []
@@ -622,7 +627,7 @@ export class TreegridController {
               ? model.nodes.filter((entry) => checked.get(entry) === 'checked').map((n) => n.value)
               : snapshot.selectedValues,
         })
-    this.tabStopNode = { key, node }
+    this.#tabStopNode = { key, node }
     return node
   }
 
@@ -646,18 +651,14 @@ export class TreegridController {
   }
 
   /** The mounted body rows, by node. */
-  private getBodyElements(snapshot: Snapshot) {
+  #getBodyElements(snapshot: Snapshot) {
     const key = [this.order.revision, snapshot]
     if (this.elements && key.every((entry, index) => entry === this.elements!.key[index])) {
       return this.elements.map
     }
     const map = new Map<TreeNode, HTMLElement>()
-    for (const entry of this.registrations.values()) {
-      const meta = entry.getMeta()
-      if (meta.section !== 'body' || !entry.element.isConnected) {
-        continue
-      }
-      const node = snapshot.model.find(meta.value)
+    for (const entry of this.getSection('body')) {
+      const node = snapshot.model.find(entry.getMeta().value)
       if (node) {
         map.set(node, entry.element)
       }
@@ -669,7 +670,7 @@ export class TreegridController {
   /** Every row of the grid in order: header, the visible body rows, footer. */
   private getGridRows(): GridRow[] {
     const snapshot = this.getSnapshot()
-    const elements = this.getBodyElements(snapshot)
+    const elements = this.#getBodyElements(snapshot)
     // `elements` is a new map for every new snapshot and order revision.
     const key = [elements, this.order.read()]
     if (this.gridRows && key.every((entry, index) => entry === this.gridRows!.key[index])) {
@@ -737,14 +738,14 @@ export class TreegridController {
     )
   }
 
-  private getCellTargetOf(cell: HTMLElement): HTMLElement {
+  #getCellTargetOf(cell: HTMLElement): HTMLElement {
     const entry = cell.parentElement ? this.registrations.get(cell.parentElement) : undefined
     const disabled = Boolean(entry && this.isRowDisabled(entry.getMeta()))
     return getCellTarget(cell, disabled ? [] : this.getControls(cell), disabled)
   }
 
   /** The row or cell that holds the tab stop. */
-  private getTabStop(): {
+  #getTabStop(): {
     section: TreegridSection
     position: number
     column: number | null
@@ -755,16 +756,19 @@ export class TreegridController {
     }
     const remembered = this.remembered
     if (remembered && remembered.section !== 'body') {
-      if (this.getSection(remembered.section)[remembered.position]) {
+      const position = this.getSection(remembered.section).findIndex(
+        (entry) => entry.element === remembered.element,
+      )
+      if (position !== -1) {
         return {
           section: remembered.section,
-          position: remembered.position,
+          position,
           column: remembered.column ?? 0,
         }
       }
     }
     const snapshot = this.getSnapshot()
-    const node = this.getTabStopNode()
+    const node = this.#getTabStopNode()
     if (!node) {
       return this.getSection('header').length > 0
         ? { section: 'header', position: 0, column: 0 }
@@ -778,7 +782,7 @@ export class TreegridController {
     }
   }
 
-  private findGridRow(stop: { section: TreegridSection; position: number }) {
+  #findGridRow(stop: { section: TreegridSection; position: number }) {
     const rows = this.getGridRows()
     const header = this.getSection('header').length
     const before = {
@@ -792,8 +796,8 @@ export class TreegridController {
 
   /** The element that takes focus for the tab stop: the row, or the cell's target. */
   getTabStopTarget(): HTMLElement | null {
-    const stop = this.getTabStop()
-    const row = stop ? this.findGridRow(stop) : undefined
+    const stop = this.#getTabStop()
+    const row = stop ? this.#findGridRow(stop) : undefined
     if (!stop || !row?.element) {
       return null
     }
@@ -802,7 +806,7 @@ export class TreegridController {
     }
     const cells = getRowCells(row.element)
     const cell = cells[Math.min(stop.column, cells.length - 1)]
-    return cell ? this.getCellTargetOf(cell) : null
+    return cell ? this.#getCellTargetOf(cell) : null
   }
 
   /** What a row renders. `own` is the Row's section, item and `index`. */
@@ -829,7 +833,7 @@ export class TreegridController {
     const snapshot = this.getSnapshot()
     const node = this.nodeOf(own.value)
     const index = node ? snapshot.rowIndex.get(node) : undefined
-    const stop = this.getTabStop()
+    const stop = this.#getTabStop()
     return {
       row: index === undefined ? null : snapshot.rows[index],
       selectable: this.canSelect(node),
@@ -886,10 +890,10 @@ export class TreegridController {
     if (!cell || !cell.parentElement || !this.registrations.has(cell.parentElement)) {
       return { focusable: false, tabStop: false, highlighted: false }
     }
-    const stop = this.getTabStop()
+    const stop = this.#getTabStop()
     let tabStop = false
     if (stop && stop.column !== null) {
-      const row = this.findGridRow(stop)
+      const row = this.#findGridRow(stop)
       if (row?.element === cell.parentElement) {
         const cells = getRowCells(row.element)
         tabStop = cells[Math.min(stop.column, cells.length - 1)] === cell
@@ -925,7 +929,7 @@ export class TreegridController {
     }
   }
 
-  private getEntryTarget(target: Element, backward: boolean): HTMLElement | null {
+  #getEntryTarget(target: Element, backward: boolean): HTMLElement | null {
     if (!this.findRow(target) || this.isInNested(target)) {
       return null
     }
@@ -940,13 +944,13 @@ export class TreegridController {
     if (this.tabEntry.isRedirected(target) || !target || this.isInNested(target)) {
       return
     }
-    this.rememberFocus(target)
+    this.#rememberFocus(target)
   }
 
-  private rememberFocus(target: Element) {
+  #rememberFocus(target: Element) {
     const entry = this.findRow(target)
     if (!entry) {
-      this.setFocused(null, null)
+      this.#setFocused(null, null)
       return
     }
     const meta = entry.getMeta()
@@ -958,11 +962,11 @@ export class TreegridController {
     this.remembered = {
       section: meta.section,
       value: meta.value,
-      position: this.getSection(meta.section).findIndex((item) => item.element === entry.element),
+      element: meta.section === 'body' ? undefined : entry.element,
       column: found ? getRowCells(entry.element).indexOf(found.cell) : null,
     }
-    this.focusRevision += 1
-    this.setFocused(entry.element, found?.cell ?? null)
+    this.#focusRevision += 1
+    this.#setFocused(entry.element, found?.cell ?? null)
   }
 
   private handleFocusOut = (event: FocusEvent) => {
@@ -975,15 +979,16 @@ export class TreegridController {
       // come back into the table.
       queueMicrotask(() => {
         if (!this.root || !contains(this.root, activeElement(ownerDocument(this.root)))) {
-          this.setFocused(null, null)
+          this.#setFocused(null, null)
         }
       })
       return
     }
-    this.setFocused(null, null)
+    this.pending = null
+    this.#setFocused(null, null)
   }
 
-  private setFocused(row: HTMLElement | null, cell: HTMLElement | null) {
+  #setFocused(row: HTMLElement | null, cell: HTMLElement | null) {
     if (this.focusedRow === row && this.focusedCell === cell) {
       this.notify()
       return
@@ -1020,11 +1025,11 @@ export class TreegridController {
     const cells = getRowCells(row.element)
     const cell = cells[Math.min(column, cells.length - 1)]
     if (cell) {
-      this.focusElement(this.getCellTargetOf(cell))
+      this.focusElement(this.#getCellTargetOf(cell))
     }
   }
 
-  private flushPending() {
+  #flushPending() {
     const pending = this.pending
     if (!pending) {
       return
@@ -1046,13 +1051,13 @@ export class TreegridController {
     if (pending.column !== null) {
       const cells = getRowCells(row.element)
       const cell = cells[Math.min(pending.column, cells.length - 1)]
-      target = cell ? this.getCellTargetOf(cell) : null
+      target = cell ? this.#getCellTargetOf(cell) : null
     }
     if (!target) {
       return
     }
     // Recycling the active row or cell does not fire another focusin.
-    if (active === target) this.rememberFocus(target)
+    if (active === target) this.#rememberFocus(target)
     if (pending.restore) {
       target.focus({ preventScroll: true })
     } else {
@@ -1061,7 +1066,7 @@ export class TreegridController {
   }
 
   /** Focus was on a removed row: it moves to the tab stop when nothing else took it. */
-  private focusAfterRemoval() {
+  #focusAfterRemoval() {
     if (!this.root) {
       return
     }
@@ -1081,7 +1086,7 @@ export class TreegridController {
   // -------------------------------------------------------------------------------------------
 
   private getRowElement(node: TreeNode) {
-    return this.getBodyElements(this.getSnapshot()).get(node) ?? null
+    return this.#getBodyElements(this.getSnapshot()).get(node) ?? null
   }
 
   /** Whether focus is in a row inside the node's subtree, below the node. */
@@ -1124,8 +1129,8 @@ export class TreegridController {
       if (applied) {
         this.announce({ type: 'collapsed', name: this.getRowName(node) })
         if (focusInside) {
-          this.remembered = { section: 'body', value: node.value, position: 0, column: null }
-          this.focusRevision += 1
+          this.remembered = { section: 'body', value: node.value, column: null }
+          this.#focusRevision += 1
           this.getRowElement(node)?.focus()
         }
       }
@@ -1180,45 +1185,12 @@ export class TreegridController {
 
   /** `*`: expands every closed enabled sibling of the row, loading those that need it. */
   private expandSiblings(node: TreeNode, event: Event) {
-    const params = this.getParams()
-    if (params.disabled) {
-      return
-    }
     const snapshot = this.getSnapshot()
-    const siblings = getTreeSiblingsToExpand(snapshot.model, node, snapshot.isExpanded)
-    if (siblings.length === 0) {
-      return
-    }
-    const now = siblings.filter((sibling) => !this.loader.canLoad(sibling))
-    const later = siblings.filter((sibling) => this.loader.canLoad(sibling))
-    if (now.length > 0) {
-      const applied = params.commitExpanded(
-        [...params.getExpanded(), ...now.map((sibling) => sibling.value)],
-        'keyboard',
-        event,
-        { items: now.map((sibling) => sibling.value) },
-      )
-      if (!applied) {
-        return
-      }
-    }
-    if (later.length === 0) {
-      this.announce({ type: 'expandedSiblings', count: now.length })
-      return
-    }
-    void Promise.all(later.map((sibling) => this.loader.load(sibling))).then((counts) => {
-      const loaded = later.filter((_, index) => counts[index] != null && counts[index] !== 0)
-      if (loaded.length > 0) {
-        const latest = this.getParams()
-        latest.commitExpanded(
-          [...latest.getExpanded(), ...loaded.map((sibling) => sibling.value)],
-          'keyboard',
-          event,
-          { items: loaded.map((sibling) => sibling.value) },
-        )
-      }
-      this.announce({ type: 'expandedSiblings', count: now.length + loaded.length })
-    })
+    this.loader.expandSiblings(
+      getTreeSiblingsToExpand(snapshot.model, node, snapshot.isExpanded),
+      event,
+      this.getParams,
+    )
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1227,7 +1199,7 @@ export class TreegridController {
 
   /** The name of a row: its `label`, else its RowHeader's text, else the item's label. */
   getRowName(node: TreeNode) {
-    const element = this.getBodyElements(this.getSnapshot()).get(node)
+    const element = this.#getBodyElements(this.getSnapshot()).get(node)
     const meta = element ? this.registrations.get(element)?.getMeta() : undefined
     if (meta?.label) {
       return meta.label
@@ -1315,6 +1287,12 @@ export class TreegridController {
     })
   }
 
+  #cascadeTargets() {
+    return this.getSnapshot().model.nodes.filter(
+      (node) => !node.children?.length && !node.disabled && node.selectable,
+    )
+  }
+
   private selectAll(reason: TreegridCommitReason, event: Event) {
     const params = this.getParams()
     if (!params.selectable || !params.multiple || params.disabled) {
@@ -1324,6 +1302,7 @@ export class TreegridController {
       this.selection.selectAll(this.createBodyView(), reason, event)
       return
     }
+    if (!this.#cascadeTargets().length) return
     this.loader.select(selectAllBranches, (next) => {
       const latest = this.getParams()
       if (latest.disallowEmptySelection && !next.length) return
@@ -1382,7 +1361,7 @@ export class TreegridController {
     const active = activeElement(ownerDocument(element))
     if (meta.section !== 'body') {
       if (found && !contains(found.cell, active)) {
-        this.getCellTargetOf(found.cell).focus({ preventScroll: true })
+        this.#getCellTargetOf(found.cell).focus({ preventScroll: true })
       }
       return
     }
@@ -1454,16 +1433,14 @@ export class TreegridController {
   /** What the select-all checkbox renders: checked, mixed, or disabled when no row can be selected. */
   getSelectAllInfo(checkboxDisabled: boolean): TreegridCheckboxInfo {
     const params = this.getParams()
-    const snapshot = this.getSnapshot()
     const disabled = checkboxDisabled || !params.multiple || !params.selectable || params.disabled
     if (this.isCascade()) {
-      const roots = snapshot.model.roots.filter((root) => !root.disabled)
-      const states = roots.map((root) => this.checkedOf(root))
+      const states = this.#cascadeTargets().map((node) => this.checkedOf(node))
       const all = states.length > 0 && states.every((state) => state === 'checked')
       return {
         checked: all,
         indeterminate: !all && states.some((state) => state !== 'unchecked'),
-        disabled: disabled || roots.length === 0,
+        disabled: disabled || states.length === 0,
       }
     }
     const view = this.createBodyView()
@@ -1580,7 +1557,7 @@ export class TreegridController {
       return
     }
     const { cell } = found
-    const cellTarget = this.getCellTargetOf(cell)
+    const cellTarget = this.#getCellTargetOf(cell)
     if (event.key === 'Tab') {
       this.handleTab(event, entry, target, cell, rowDisabled)
       return

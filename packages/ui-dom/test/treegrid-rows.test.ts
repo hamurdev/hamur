@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_TREEGRID_LABELS } from '@hamur/ui-core/treegrid'
 import { TreegridController } from '../src/treegrid'
 import type { TreegridRowMeta, TreegridSection } from '../src/treegrid'
 
@@ -12,6 +13,7 @@ const CHILDREN: Record<string, string[] | undefined> = { src: ['app', 'lib'] }
 function setup(items: string[] = ['src', 'docs']) {
   const params: any = {
     items,
+    labels: DEFAULT_TREEGRID_LABELS,
     getItemChildren: (item: string) => CHILDREN[item],
     isItemEqualToValue: Object.is,
     selectable: true,
@@ -66,6 +68,97 @@ function setup(items: string[] = ['src', 'docs']) {
 }
 
 describe('TreegridController rows', () => {
+  it.each([
+    { name: 'canceled', cancel: true, concurrent: false, disabled: false, count: 0 },
+    { name: 'already opened', cancel: false, concurrent: true, disabled: false, count: 1 },
+    { name: 'disabled', cancel: false, concurrent: false, disabled: true, count: 0 },
+  ])('counts only newly accepted lazy siblings when $name', async (test) => {
+    const { controller, params, row } = setup()
+    params.getItemChildren = () => null
+    params.isItemEqualToValue = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+    const first = row('src')
+    row('docs')
+    const pending = Promise.withResolvers<string[]>()
+    params.loadChildren = vi.fn(() => pending.promise)
+    params.commitExpanded = vi.fn(() => !test.cancel)
+    const announce = vi.spyOn(controller as any, 'announce')
+    first.element.addEventListener('keydown', controller.onKeyDown)
+    first.element.focus()
+    first.element.dispatchEvent(new KeyboardEvent('keydown', { key: '*', cancelable: true }))
+    expect(params.loadChildren).toHaveBeenCalledTimes(2)
+    if (test.concurrent) params.expanded = ['SRC']
+    params.disabled = test.disabled
+    pending.resolve(['child'])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(params.commitExpanded).toHaveBeenCalledTimes(test.disabled ? 0 : 1)
+    if (!test.disabled) {
+      expect(params.commitExpanded.mock.calls[0][0]).toEqual(
+        test.concurrent ? ['SRC', 'docs'] : ['src', 'docs'],
+      )
+    }
+    const expanded = announce.mock.calls.filter(([event]) => event.type === 'expandedSiblings')
+    expect(expanded).toEqual(test.count ? [[{ type: 'expandedSiblings', count: test.count }]] : [])
+    controller.dispose()
+  })
+
+  it('counts only selectable leaves for cascade select-all', () => {
+    const { controller, params } = setup(['src', 'docs', 'readme'])
+    params.cascade = true
+    params.isItemDisabled = (item: string) => item === 'app' || item === 'lib'
+    params.isItemSelectable = (item: string) => item !== 'readme'
+    params.value = ['docs']
+    expect(controller.getSelectAllInfo(false)).toMatchObject({
+      checked: true,
+      indeterminate: false,
+      disabled: false,
+    })
+    params.items = ['src', 'readme']
+    expect(controller.getSelectAllInfo(false).disabled).toBe(true)
+    controller.dispose()
+  })
+
+  it.each([false, true])(
+    'keeps cascade select-all scoped to selectable leaves after loading (already selected = %s)',
+    async (alreadySelected) => {
+      const { controller, params } = setup()
+      params.cascade = true
+      params.cascadeValue = 'leaves'
+      params.getItemChildren = (item: string) => (item === 'src' ? null : undefined)
+      params.isItemSelectable = (item: string) => item !== 'docs' && item !== 'lib'
+      const pending = Promise.withResolvers<string[]>()
+      params.loadChildren = vi.fn(() => pending.promise)
+      params.commit = vi.fn((next: string[]) => {
+        params.value = next
+        return true
+      })
+
+      controller.onSelectAllPress(new Event('click'), 'keyboard')
+      expect(params.loadChildren).toHaveBeenCalledTimes(1)
+      expect(params.commit).not.toHaveBeenCalled()
+      params.getItemChildren = (item: string) => CHILDREN[item]
+      if (alreadySelected) params.value = ['app']
+      pending.resolve(['app', 'lib'])
+      await vi.waitFor(() => expect(params.commit).toHaveBeenCalledTimes(1))
+      expect(params.value).toEqual(['app'])
+
+      controller.onSelectAllPress(new Event('click'), 'keyboard')
+      expect(params.value).toEqual([])
+      controller.dispose()
+    },
+  )
+
+  it('disables cascade select-all when no row accepts selection', () => {
+    const { controller, params } = setup(['a', 'b'])
+    params.cascade = true
+    params.isItemSelectable = () => false
+    params.commit = vi.fn()
+    expect(controller.getSelectAllInfo(false).disabled).toBe(true)
+    controller.onSelectAllPress(new Event('click'), 'keyboard')
+    expect(params.commit).not.toHaveBeenCalled()
+    controller.dispose()
+  })
+
   it('reads each row a bounded number of times while every cell reads its state', () => {
     const items = Array.from({ length: 200 }, (_, index) => `item ${index}`)
     const { controller, row, count } = setup(items)
@@ -150,12 +243,55 @@ describe('TreegridController rows', () => {
     expect(rows()).toEqual(['body:(src)', 'body:src', 'footer:h1'])
   })
 
+  it('keeps one mounted tab stop as a virtual window moves and restores the preferred cell', () => {
+    const { controller, params, row } = setup(['src', 'docs', 'readme'])
+    params.virtualized = true
+    const docs = row('docs')
+    const readme = row('readme')
+    const stops = () =>
+      [docs, readme].filter(({ element, meta }) => controller.getRowInfo(element, meta).tabStop)
+    expect(controller.getTabStopTarget()).toBe(docs.element)
+    expect(stops()).toEqual([docs])
+
+    const first = row('src')
+    first.cells[1].focus()
+    document.body.appendChild(document.createElement('button')).focus()
+    expect(controller.getTabStopTarget()).toBe(first.cells[1])
+    first.unregister()
+    first.element.remove()
+    expect(controller.getTabStopTarget()).toBe(docs.element)
+    expect(stops()).toEqual([docs])
+
+    const restored = row('src')
+    expect(controller.getTabStopTarget()).toBe(restored.cells[1])
+    expect(stops()).toEqual([])
+    controller.dispose()
+  })
+
+  it.each(['header', 'footer'] as const)(
+    'remembers a %s cell after an earlier row is removed',
+    (section) => {
+      const { controller, row } = setup()
+      row('src')
+      const first = row('first', section)
+      const second = row('second', section)
+      second.cells[1].focus()
+      expect(controller.getTabStopTarget()).toBe(second.cells[1])
+      document.body.appendChild(document.createElement('button')).focus()
+      first.element.remove()
+      first.unregister()
+      expect(controller.getTabStopTarget()).toBe(second.cells[1])
+      controller.dispose()
+    },
+  )
+
   it.each([
     { target: 'row', reuse: 'other' },
     { target: 'cell', reuse: 'other' },
     { target: 'row', reuse: 'focused' },
     { target: 'cell', reuse: 'focused' },
     { target: 'outside', reuse: 'other' },
+    { target: 'blurred', reuse: 'other' },
   ])('keeps focus on $target after recycling the $reuse row', async ({ target, reuse }) => {
     const { controller, params, row } = setup(['src', 'docs', 'readme'])
     params.virtualized = true
@@ -178,11 +314,13 @@ describe('TreegridController rows', () => {
     recycled.meta.value = 'docs'
     recycled.meta.index = 1
     controller.rowChanged()
-    if (target === 'outside') outside.focus()
+    const left = target === 'outside' || target === 'blurred'
+    if (left) outside.focus()
+    if (target === 'blurred') outside.blur()
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(document.activeElement).toBe(target === 'outside' ? outside : to)
-    expect(controller.getTabStopTarget()).toBe(target === 'outside' ? from : to)
+    expect(document.activeElement).toBe(target === 'blurred' ? document.body : left ? outside : to)
+    expect(controller.getTabStopTarget()).toBe(left ? from : to)
     controller.dispose()
   })
 
@@ -211,6 +349,7 @@ describe('TreegridController rows', () => {
 
     foot[0].element.remove()
     foot[0].unregister()
+    expect(stops()).toEqual(['f2:1'])
     foot[1].cells[1].blur()
     foot[1].cells[1].focus()
     expect(stops()).toEqual(['f2:1'])

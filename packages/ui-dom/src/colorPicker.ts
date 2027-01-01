@@ -555,6 +555,10 @@ export function getColorSliderThumbStyle(
 // Input
 // ---------------------------------------------------------------------------------------------
 
+function canEdit(model: ColorPickerModel) {
+  return !model.disabled && !model.readOnly
+}
+
 export interface ColorPickerInputParams {
   model: ColorPickerModel
   /** Input's own `format`, else the Root's. */
@@ -601,12 +605,8 @@ export class ColorPickerInputController {
     }
   }
 
-  private isEdited() {
-    if (this.text == null) {
-      return false
-    }
-    const { model, format } = this.getParams()
-    return this.text !== getColorPickerInputText(model, format)
+  private isEdited({ model, format } = this.getParams()) {
+    return this.text !== null && this.text !== getColorPickerInputText(model, format)
   }
 
   /**
@@ -614,14 +614,15 @@ export class ColorPickerInputController {
    * lost. `reason` is the change's reason.
    */
   flush(reason: ColorPickerChangeReason, event?: Event) {
-    if (!this.isEdited()) {
+    if (this.text === null) return
+    const params = this.getParams()
+    const { model, actions } = params
+    if (!canEdit(model) || !this.isEdited(params)) {
       this.setText(null)
       return
     }
-    const { model, actions } = this.getParams()
-    const text = this.text ?? ''
     const result = getColorPickerInputCommit({
-      text,
+      text: this.text,
       color: model.empty ? null : model.color,
       colorSpace: model.colorSpace,
     })
@@ -658,7 +659,7 @@ export class ColorPickerInputController {
       readOnly: model.readOnly,
       disabled: model.disabled,
       onChange: (event: any) => {
-        if (this.getParams().model.readOnly) {
+        if (!canEdit(this.getParams().model)) {
           return
         }
         this.setText((toNativeEvent(event).target as HTMLInputElement).value)
@@ -680,7 +681,7 @@ export class ColorPickerInputController {
       onPaste: (event: any) => {
         const native = toNativeEvent(event) as ClipboardEvent
         const params = this.getParams()
-        if (params.model.readOnly || params.model.disabled) {
+        if (!canEdit(params.model)) {
           return
         }
         const input = native.target as HTMLInputElement
@@ -738,7 +739,7 @@ export class ColorEyeDropperController {
     const params = this.getParams()
     const { element, model } = params
     const win = element ? ownerWindow(element) : null
-    if (this.controller || model.disabled || model.readOnly || !isEyeDropperSupported(win)) {
+    if (this.controller || !canEdit(model) || !isEyeDropperSupported(win)) {
       return
     }
     const EyeDropper = (win as any).EyeDropper as new () => EyeDropperLike
@@ -759,6 +760,7 @@ export class ColorEyeDropperController {
         }
         this.finish(controller)
         const latest = this.getParams()
+        if (!canEdit(latest.model)) return
         const color = getColorPickerEyeDropperColor({
           sRGBHex: result.sRGBHex,
           color: latest.model.empty ? null : latest.model.color,

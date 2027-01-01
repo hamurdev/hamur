@@ -18,8 +18,8 @@ import { getTarget } from '@hamur/ui-utils/shadowDom'
 import { AnimationFrame } from '@hamur/ui-utils/useAnimationFrame'
 import { scrollToInstantly } from './follow'
 import { isInteractiveElement, isTypeableElement } from './popups/element'
-import { isPageScroller, watchScroll } from './scroll-direction'
-import { watchScrollSettled } from './scroll-settled'
+import { isPageScroller } from './scroll-direction'
+import { watchScrollActivity } from './scroll-settled'
 import type { ScrollSettledWatch } from './scroll-settled'
 import { findScrollableAncestor } from './scrollable'
 
@@ -370,11 +370,8 @@ class Tracker implements ActiveSectionTracker<string> {
     this.#disconnect()
     this.#scroller = scroller
     const refreshSoon = () => this.refreshSoon()
-    this.#settled = watchScrollSettled(scroller, this.#handleSettled)
-    this.#stops = [
-      watchScroll(scroller, this.#handleScroll),
-      addEventListener(win, 'resize', refreshSoon),
-    ]
+    this.#settled = watchScrollActivity(scroller, this.#handleSettled, this.#handleScroll)
+    this.#stops = [addEventListener(win, 'resize', refreshSoon)]
     if (win.MutationObserver) {
       const mutations = new win.MutationObserver(refreshSoon)
       // The scroll padding is a style of the scroller: Sticky's changes with the layers.

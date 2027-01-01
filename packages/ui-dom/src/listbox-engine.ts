@@ -199,14 +199,15 @@ export class ListboxEngine {
   private typeahead: Typeahead
   private labels: Array<string | null> = []
   private elements: Array<HTMLElement | null> = []
-  private focusedIndex = -1
-  private selectedIndex: number | null = null
+  #focusedIndex = -1
+  #selectedIndex: number | null = null
   private view: ListboxView | null = null
   private effects = new SelectionEffects<Anchor>((next) => selectionMatches(this.getParams(), next))
-  private highlighted: HTMLElement | null = null
-  private highlightedAt = -1
-  private pending: PendingFocus | null = null
-  private pendingTimeout = new Timeout()
+  #highlighted: HTMLElement | null = null
+  #highlightedAt = -1
+  #highlightedValue: unknown
+  #pending: PendingFocus | null = null
+  #pendingTimeout = new Timeout()
   /** Why the next real focus of an item happens: the move that focused it. */
   private cause: ListboxHighlightCause | null = null
   /** The items in document order, kept until a registration or a move in their subtree. */
@@ -219,15 +220,17 @@ export class ListboxEngine {
         open: false,
         listRef: { current: this.labels },
         elementsRef:
-          this.isData() || this.getParams().typeaheadSkips ? undefined : { current: this.elements },
-        activeIndex: this.focusedIndex,
-        selectedIndex: this.selectedIndex,
+          this.#isData() || this.getParams().typeaheadSkips
+            ? undefined
+            : { current: this.elements },
+        activeIndex: this.#focusedIndex,
+        selectedIndex: this.#selectedIndex,
         disabledIndices: (index: number) =>
           (this.view?.disabled(index) ?? false) ||
           Boolean(this.getParams().typeaheadSkips?.(this.elements[index] ?? null)),
         onMatch: (index: number, event: any) => {
           if (this.view) {
-            this.goTo(this.view, index, 'keyboard', event?.nativeEvent ?? event)
+            this.#goTo(this.view, index, 'keyboard', event?.nativeEvent ?? event)
           }
         },
         onTyping: undefined,
@@ -237,12 +240,11 @@ export class ListboxEngine {
     )
   }
 
-  private isData() {
-    const params = this.getParams()
+  #isData(params = this.getParams()) {
     return !!params.virtualized && params.items != null
   }
 
-  private isVirtualFocus() {
+  #isVirtualFocus() {
     return this.getParams().focus === 'virtual'
   }
 
@@ -252,9 +254,9 @@ export class ListboxEngine {
     this.items.set(element, entry)
     this.order.invalidate()
     this.getParams().onItemsChange?.(this.items.size)
-    if (this.pending) {
+    if (this.#pending) {
       // The inputs of an item are set, and the composite has indexed it, a tick after it exists.
-      this.pendingTimeout.start(0, () => this.flushPending())
+      this.#pendingTimeout.start(0, () => this.#flushPending())
     }
     return () => {
       if (this.items.get(element) !== entry) {
@@ -262,19 +264,28 @@ export class ListboxEngine {
       }
       this.items.delete(element)
       this.order.invalidate()
-      const data = this.isData()
+      const data = this.#isData()
       // A virtualized row can unmount while a range is anchored on it, or while it holds focus.
       if (this.effects.anchor?.element === element && !data) {
         this.effects.anchor = null
       }
-      if (this.highlighted === element) {
-        this.highlighted = null
+      const removed = this.#highlighted === element
+      if (removed) {
+        this.#highlighted = null
         // A move that is waiting for its target comes first: that row left because of it.
-        if (data && !this.pending && !this.isVirtualFocus()) {
-          this.pending = { value: getMeta().value, restore: true }
+        if (data && !this.#pending && !this.#isVirtualFocus()) {
+          this.#pending = { value: getMeta().value, restore: true }
         }
       }
       this.getParams().onItemsChange?.(this.items.size)
+      if (removed && !data && this.#isVirtualFocus()) {
+        const clear = () => {
+          if (!this.detached && !this.#highlighted) this.leave()
+        }
+        // An input can restore its held position. A Select clears a removed row during commit.
+        if (this.getParams().leaveOnBlur === 'microtask') clear()
+        else queueMicrotask(clear)
+      }
     }
   }
 
@@ -283,17 +294,33 @@ export class ListboxEngine {
     return this.items.size
   }
 
+  /** Keep the index fast path, but never let a filter or reorder redirect a virtual press. */
+  #dataIndex(params: ListboxEngineParams) {
+    const index = this.#highlightedAt
+    if (index < 0 || params.focus !== 'virtual') return index
+    const matches = (item: unknown) =>
+      compareItemEquality(item, this.#highlightedValue, params.isItemEqualToValue)
+    const items = params.items!
+    return index < items.length && matches(items[index]) ? index : items.findIndex(matches)
+  }
+
   /** The index of the highlighted item in the collection, `-1` when none. */
   get highlightedIndex() {
-    if (this.highlighted && !this.isData()) {
-      return this.createView().indexOf(this.highlighted)
-    }
-    return this.highlightedAt
+    const params = this.getParams()
+    if (this.#isData(params)) return this.#dataIndex(params)
+    return this.#highlighted ? this.#createView().indexOf(this.#highlighted) : -1
   }
 
   /** The highlighted item's element, when it is mounted. */
   get highlightedElement() {
-    return this.highlighted
+    if (this.#highlightedAt < 0) return this.#highlighted
+    const params = this.getParams()
+    if (params.focus !== 'virtual' || !this.#isData(params)) return this.#highlighted
+    if (this.#dataIndex(params) < 0) return null
+    return (
+      registeredByValue(this.items.values(), this.#highlightedValue, params.isItemEqualToValue)
+        ?.element ?? null
+    )
   }
 
   /** Whether a typeahead session is in progress (Space then continues it). */
@@ -307,9 +334,9 @@ export class ListboxEngine {
   /** Stops the typing session. Items stay registered: their own cleanups remove them. */
   dispose() {
     this.typeahead.dispose()
-    this.pendingTimeout.clear()
+    this.#pendingTimeout.clear()
     this.effects.anchor = null
-    this.pending = null
+    this.#pending = null
     this.order.invalidate()
   }
 
@@ -319,7 +346,7 @@ export class ListboxEngine {
   }
 
   /** The position of an item in `items`: its `index`, else found by value. */
-  private resolveIndex(item: RegisteredItem) {
+  #resolveIndex(item: RegisteredItem) {
     const meta = item.getMeta()
     if (meta.index != null) {
       return meta.index
@@ -336,7 +363,7 @@ export class ListboxEngine {
    */
   getItemPosition(value: unknown, index: number | undefined, count: number | undefined) {
     const params = this.getParams()
-    if (!this.isData()) {
+    if (!this.#isData()) {
       return { index, count }
     }
     const items = params.items!
@@ -348,9 +375,9 @@ export class ListboxEngine {
     }
   }
 
-  private createView(): ListboxView {
+  #createView(): ListboxView {
     const params = this.getParams()
-    if (!this.isData()) {
+    if (!this.#isData()) {
       const ordered = this.getOrderedItems()
       return {
         count: ordered.length,
@@ -366,7 +393,7 @@ export class ListboxEngine {
     const mounted = new Map<number, RegisteredItem>()
     for (const item of this.items.values()) {
       if (item.element.isConnected) {
-        mounted.set(this.resolveIndex(item), item)
+        mounted.set(this.#resolveIndex(item), item)
       }
     }
     return {
@@ -385,13 +412,13 @@ export class ListboxEngine {
       element: (index) => mounted.get(index)?.element ?? null,
       indexOf: (element) => {
         const item = this.items.get(element)
-        return item ? this.resolveIndex(item) : -1
+        return item ? this.#resolveIndex(item) : -1
       },
     }
   }
 
   /** The registered item the event target is, or is inside of. */
-  private findItem(target: EventTarget | null): RegisteredItem | undefined {
+  #findItem(target: EventTarget | null): RegisteredItem | undefined {
     let node = target as Node | null
     while (node) {
       const item = this.items.get(node as HTMLElement)
@@ -403,7 +430,7 @@ export class ListboxEngine {
     return undefined
   }
 
-  private createAnchor(view: ListboxView, index: number, baseValue: unknown[]) {
+  #createAnchor(view: ListboxView, index: number, baseValue: unknown[]) {
     return {
       element: view.element(index),
       index,
@@ -412,12 +439,12 @@ export class ListboxEngine {
     }
   }
 
-  private anchorIndex(view: ListboxView) {
+  #anchorIndex(view: ListboxView) {
     const anchor = this.effects.anchor
     if (!anchor) {
       return -1
     }
-    if (this.isData()) {
+    if (this.#isData()) {
       return this.getItemPosition(anchor.value, undefined, undefined).index ?? -1
     }
     return anchor.element ? view.indexOf(anchor.element) : anchor.index
@@ -431,7 +458,7 @@ export class ListboxEngine {
     if (this.getParams().select === false) {
       return
     }
-    const view = this.createView()
+    const view = this.#createView()
     this.pressIndex(view, view.indexOf(element), event)
   }
 
@@ -479,9 +506,9 @@ export class ListboxEngine {
   ) {
     const params = this.getParams()
     let anchor = this.effects.anchor
-    let anchorIndex = this.anchorIndex(view)
+    let anchorIndex = this.#anchorIndex(view)
     if (anchorIndex === -1) {
-      anchor = this.createAnchor(view, from, toArray(params.getValue()))
+      anchor = this.#createAnchor(view, from, toArray(params.getValue()))
       anchorIndex = from
     }
     const next = getListboxRangeValue({
@@ -497,19 +524,30 @@ export class ListboxEngine {
   }
 
   /** The index the keys start from: the item the event is in (real focus), else the highlight. */
-  private origin(view: ListboxView, event: ListboxKeyboardEvent) {
-    const target = this.isVirtualFocus() ? undefined : this.findItem(event.target)
-    if (target) {
-      return view.indexOf(target.element)
-    }
-    if (!this.isVirtualFocus()) {
-      const { keysFromList } = this.getParams()
+  #origin(view: ListboxView, event: ListboxKeyboardEvent) {
+    const params = this.getParams()
+    if (params.focus !== 'virtual') {
+      const target = this.#findItem(event.target)
+      if (target) return view.indexOf(target.element)
+      const { keysFromList } = params
       if (keysFromList === 'within') return -1
       return keysFromList && event.target === event.currentTarget ? -1 : null
     }
-    return this.highlighted && !this.isData()
-      ? view.indexOf(this.highlighted)
-      : Math.min(this.highlightedAt, view.count - 1)
+    if (this.#isData(params)) {
+      const index = this.#dataIndex(params)
+      if (index < 0 && this.#highlightedAt !== -1) this.leave()
+      return index
+    }
+    if (!this.#highlighted) return -1
+    const index = view.indexOf(this.#highlighted)
+    if (
+      index >= 0 &&
+      compareItemEquality(view.value(index), this.#highlightedValue, params.isItemEqualToValue)
+    ) {
+      return index
+    }
+    this.leave()
+    return -1
   }
 
   /** A key on the list's slot. */
@@ -534,8 +572,8 @@ export class ListboxEngine {
       return
     }
     const native = (event.nativeEvent ?? event) as unknown as KeyboardEvent
-    const view = this.createView()
-    const from = this.origin(view, event)
+    const view = this.#createView()
+    const from = this.#origin(view, event)
     if (from == null) {
       return
     }
@@ -561,7 +599,7 @@ export class ListboxEngine {
       return
     }
 
-    if (key === 'Enter' || (key === ' ' && !this.isVirtualFocus())) {
+    if (key === 'Enter' || (key === ' ' && !this.#isVirtualFocus())) {
       if (from === -1) {
         return
       }
@@ -571,7 +609,7 @@ export class ListboxEngine {
     }
 
     if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'a') {
-      if (params.multiple && !this.isVirtualFocus()) {
+      if (params.multiple && !this.#isVirtualFocus()) {
         event.preventDefault()
         this.selectAll(native, view)
       }
@@ -585,7 +623,7 @@ export class ListboxEngine {
       this.moveWithShift(view, from, move, native)
       return
     }
-    const navigates = this.isData() || this.isVirtualFocus() || params.navigate
+    const navigates = this.#isData() || this.#isVirtualFocus() || params.navigate
     if (move === 'pageUp' || move === 'pageDown' || (move != null && navigates)) {
       if (!event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault()
@@ -625,7 +663,7 @@ export class ListboxEngine {
         }
         const next = this.getTarget(view, from, move)
         if (next != null) {
-          this.goTo(view, next, 'keyboard', native)
+          this.#goTo(view, next, 'keyboard', native)
         }
       }
       return
@@ -643,7 +681,7 @@ export class ListboxEngine {
   /** Whether a move from `from` leaves the list for the owner (`allowEscape`). */
   private escapes(view: ListboxView, from: number, move: ListboxMove) {
     const params = this.getParams()
-    if (!params.allowEscape || !params.loopFocus || !this.isVirtualFocus() || from === -1) {
+    if (!params.allowEscape || !params.loopFocus || !this.#isVirtualFocus() || from === -1) {
       return false
     }
     if (move !== 'next' && move !== 'previous') {
@@ -657,7 +695,7 @@ export class ListboxEngine {
     this.view = view
     this.elements = Array.from({ length: view.count }, (_, index) => view.element(index))
     this.labels = Array.from({ length: view.count }, (_, index) => view.label(index))
-    this.focusedIndex = from
+    this.#focusedIndex = from
     const params = this.getParams()
     const value = params.typeaheadFromSelected ? params.getValue() : null
     let selected = -1
@@ -666,7 +704,7 @@ export class ListboxEngine {
         if (params.isItemEqualToValue(view.value(index), value)) selected = index
       }
     }
-    this.selectedIndex = selected === -1 ? null : selected
+    this.#selectedIndex = selected === -1 ? null : selected
     this.typeahead.onKeyDown(event)
   }
 
@@ -703,18 +741,18 @@ export class ListboxEngine {
    * Highlights the item at `index`. A data collection first asks the app to scroll there; in real
    * focus, an item that is not mounted gets focus when it registers.
    */
-  private goTo(view: ListboxView, index: number, reason: ListboxHighlightReason, event?: Event) {
-    const data = this.isData()
+  #goTo(view: ListboxView, index: number, reason: ListboxHighlightReason, event?: Event) {
+    const data = this.#isData()
     const element = view.element(index)
-    if (this.isVirtualFocus()) {
+    if (this.#isVirtualFocus()) {
       if (data) {
         this.getParams().onItemHighlighted?.(view.value(index), { reason, index, event })
       }
-      this.setHighlight(view, index, element, { reason, event })
+      this.#setHighlight(view, index, element, { reason, event })
       return
     }
     // Set before the app is asked: its scroll may mount the item right away.
-    this.pending = !element && data ? { value: view.value(index), restore: false } : null
+    this.#pending = !element && data ? { value: view.value(index), restore: false } : null
     if (data) {
       this.getParams().onItemHighlighted?.(view.value(index), { reason, index, event })
     }
@@ -725,18 +763,23 @@ export class ListboxEngine {
     this.cause = null
   }
 
-  private setHighlight(
+  #setHighlight(
     view: ListboxView,
     index: number,
     element: HTMLElement | null,
     cause: ListboxHighlightCause = NO_CAUSE,
   ) {
-    if (this.highlightedAt === index && this.highlighted === element) {
+    const value = view.value(index)
+    if (
+      this.#highlightedAt === index &&
+      this.#highlighted === element &&
+      Object.is(value, this.#highlightedValue)
+    ) {
       return
     }
-    this.highlighted = element
-    this.highlightedAt = index
-    this.reportHighlight(index === -1 ? null : view.value(index), cause)
+    this.#highlighted = element
+    this.#highlightedAt = index
+    this.#reportHighlight(value, cause)
   }
 
   /**
@@ -744,23 +787,24 @@ export class ListboxEngine {
    * For an owner that moves the highlight itself (a Select opening on its selected item).
    */
   highlight(index: number, reason: ListboxHighlightReason = 'none', event?: Event) {
-    const view = this.createView()
+    const view = this.#createView()
     if (index < 0 || index >= view.count) {
       this.leave()
       return
     }
-    this.goTo(view, index, reason, event)
+    this.#goTo(view, index, reason, event)
   }
 
-  private reportHighlight(value: unknown, cause: ListboxHighlightCause) {
+  #reportHighlight(value: unknown, cause: ListboxHighlightCause) {
     const params = this.getParams()
+    this.#highlightedValue = value
     params.onHighlightChange?.(value)
     params.onHighlightCause?.(value, cause)
   }
 
   /** Focuses the mounted item that a pending move waits for, if it is there. */
-  private flushPending() {
-    const pending = this.pending
+  #flushPending() {
+    const pending = this.#pending
     if (!pending) return
     const entry = registeredByValue(
       this.items.values(),
@@ -770,7 +814,7 @@ export class ListboxEngine {
     if (!entry) {
       return
     }
-    this.pending = null
+    this.#pending = null
     const doc = entry.element.ownerDocument
     const active = activeElement(doc)
     // Focus may have moved to the page since the move started; it is not taken back from there.
@@ -793,14 +837,14 @@ export class ListboxEngine {
     const step = move === 'next' ? 1 : move === 'previous' ? -1 : 0
     if (
       step !== 0 &&
-      !this.isVirtualFocus() &&
+      !this.#isVirtualFocus() &&
       !this.getParams().navigate &&
       view.element(next) &&
       Math.sign(next - from) === step
     ) {
       return
     }
-    this.goTo(view, next, 'keyboard', event)
+    this.#goTo(view, next, 'keyboard', event)
   }
 
   /** Moves the highlight with Shift held; in a multiple list it also extends the range. */
@@ -815,7 +859,7 @@ export class ListboxEngine {
       this.selectRange(next, 'keyboard', event, view, from)
     }
 
-    this.goTo(view, next, 'keyboard', event)
+    this.#goTo(view, next, 'keyboard', event)
   }
 
   /** Ends the typing session and the range when focus leaves the list. */
@@ -835,11 +879,11 @@ export class ListboxEngine {
     const target = event.target as Element | null | undefined
     if (event.relatedTarget == null && target) {
       // A browser blurs a focused row before it is detached: look again once the update is over.
-      const data = this.isData()
+      const data = this.#isData()
       queueMicrotask(() => {
         if (target.isConnected) {
           if (data) this.leave()
-        } else if (!data && !this.detached && !this.isVirtualFocus()) {
+        } else if (!data && !this.detached && !this.#isVirtualFocus()) {
           const doc = target.ownerDocument
           if (activeElement(doc) === doc.body) this.focusTabStop()
         }
@@ -868,43 +912,43 @@ export class ListboxEngine {
   leave(cause: ListboxHighlightCause = NO_CAUSE) {
     this.typeahead.sync()
     this.effects.anchor = null
-    this.pending = null
-    if (this.highlighted || this.highlightedAt !== -1) {
-      this.highlighted = null
-      this.highlightedAt = -1
-      this.reportHighlight(null, cause)
+    this.#pending = null
+    if (this.#highlighted || this.#highlightedAt !== -1) {
+      this.#highlighted = null
+      this.#highlightedAt = -1
+      this.#reportHighlight(null, cause)
     }
   }
 
   /** An item received real focus: it is the highlighted one. */
   onItemFocus(element: HTMLElement) {
-    this.pending = null
-    if (this.highlighted === element) {
+    this.#pending = null
+    if (this.#highlighted === element) {
       return
     }
     const item = this.items.get(element)
     if (!item) {
       return
     }
-    this.highlighted = element
-    this.highlightedAt = this.isData() ? this.resolveIndex(item) : -1
-    this.reportHighlight(item.getMeta().value, this.cause ?? NO_CAUSE)
+    this.#highlighted = element
+    this.#highlightedAt = this.#isData() ? this.#resolveIndex(item) : -1
+    this.#reportHighlight(item.getMeta().value, this.cause ?? NO_CAUSE)
   }
 
   /** The pointer moved over an item: in virtual focus it is highlighted, unless disabled. */
   onItemHover(element: HTMLElement, event?: Event) {
-    if (this.highlighted === element) {
+    if (this.#highlighted === element) {
       return
     }
-    const view = this.createView()
+    const view = this.#createView()
     const index = view.indexOf(element)
     if (index === -1 || view.disabled(index)) {
       return
     }
-    if (this.isVirtualFocus()) {
-      this.setHighlight(view, index, element, { reason: 'pointer', event })
-    } else if (!this.isData()) {
-      this.goTo(view, index, 'pointer', event)
+    if (this.#isVirtualFocus()) {
+      this.#setHighlight(view, index, element, { reason: 'pointer', event })
+    } else if (!this.#isData()) {
+      this.#goTo(view, index, 'pointer', event)
     }
   }
 
@@ -917,7 +961,7 @@ export class ListboxEngine {
     if (value == null) {
       return
     }
-    if (!this.isVirtualFocus()) {
+    if (!this.#isVirtualFocus()) {
       const hasFocus = Array.from(this.items.values()).some((item) =>
         contains(item.element, activeElement(item.element.ownerDocument)),
       )
@@ -925,15 +969,15 @@ export class ListboxEngine {
         return
       }
     }
-    const view = this.createView()
+    const view = this.#createView()
     for (let index = 0; index < view.count; index += 1) {
       if (
         !view.disabled(index) &&
         compareItemEquality(view.value(index), value, params.isItemEqualToValue)
       ) {
-        const current = this.isData() ? this.highlightedAt : -2
-        if (current !== index && (this.isData() || this.highlighted !== view.element(index))) {
-          this.goTo(view, index, 'none')
+        const current = this.#isData() ? this.highlightedIndex : -2
+        if (current !== index && (this.#isData() || this.#highlighted !== view.element(index))) {
+          this.#goTo(view, index, 'none')
         }
         return
       }

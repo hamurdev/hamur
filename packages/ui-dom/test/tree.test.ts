@@ -220,6 +220,49 @@ describe('TreeController', () => {
     expect(expandedCommits).toHaveLength(0)
   })
 
+  it.each(['roving', 'virtual'] as const)(
+    'Shift-click selects across %s focus changes',
+    (focusMode) => {
+      const { controller, elements, getValue } = setup({ params: { multiple: true, focusMode } })
+      function click(element: HTMLElement, shiftKey: boolean) {
+        element.addEventListener('focus', () => controller.onItemFocus(element))
+        element.addEventListener('click', (event) => controller.onItemClick(element, event))
+        element.dispatchEvent(new MouseEvent('click', { detail: 1, shiftKey }))
+      }
+      click(elements.readme, false)
+      expect(getValue()).toEqual(['readme'])
+      click(elements.docs, true)
+      expect((getValue() as string[]).toSorted()).toEqual(['docs', 'readme', 'reports'])
+    },
+  )
+
+  it('applies a replacement disabled predicate to the current rows', () => {
+    const { controller, params } = setup({ params: { isItemDisabled: () => false } })
+    expect(controller.getItemInfo('docs', 1).disabled).toBe(false)
+    params.isItemDisabled = (item) => item === 'docs'
+    expect(controller.getItemInfo('docs', 1).disabled).toBe(true)
+  })
+
+  it('refreshes labels of unmounted rows when the formatter changes', () => {
+    const { controller, params } = setup({
+      params: { items: ['offscreen'], itemToStringLabel: () => 'Previous' },
+    })
+    expect(controller.getItemText('offscreen')).toBe('Previous')
+    params.itemToStringLabel = () => 'Updated'
+    expect(controller.getItemText('offscreen')).toBe('Updated')
+  })
+
+  it.each([true, false])('handles indicator focus with disabled=%s', (disabled) => {
+    const { controller, elements, getValue } = setup({
+      params: { multiple: true, disabled },
+      value: ['readme'],
+    })
+    expect(document.activeElement).not.toBe(elements.readme)
+    controller.onIndicatorPress(elements.readme, new MouseEvent('click', { detail: 1 }))
+    expect(document.activeElement === elements.readme).toBe(!disabled)
+    expect(getValue()).toEqual(disabled ? ['readme'] : [])
+  })
+
   it('Shift+Down extends the range in multiple mode', () => {
     const { elements, key, getValue } = setup({ params: { multiple: true } })
     elements.docs.focus()
@@ -653,4 +696,89 @@ describe('props', () => {
     const plain = createTreeChangeDetails('keyboard', new KeyboardEvent('keydown'), { item: 'q3' })
     expect(plain.reason).toBe('keyboard')
   })
+})
+
+describe('Tree pending interactions', () => {
+  it.each([
+    { option: 'readOnly', change: { readOnly: true } },
+    { option: 'disabled', change: { disabled: true } },
+    { option: 'allowMove', change: { allowMove: false } },
+  ])('rechecks $option before completing a keyboard move', ({ change }) => {
+    const onItemMove = vi.fn()
+    const { controller, key, params, status } = setup({ params: { allowMove: true, onItemMove } })
+    key('readme', 'x', { ctrlKey: true })
+    expect(controller.isMoving()).toBe(true)
+    const cut = status.textContent
+
+    Object.assign(params, change)
+    expect(controller.completeMove('docs', 'inside')).toBe(false)
+    expect(onItemMove).not.toHaveBeenCalled()
+    expect(status.textContent).toBe(cut)
+  })
+
+  it('ends a drag when the tree becomes read-only before dragend', () => {
+    const { controller, elements, params } = setup({ params: { allowMove: true } })
+    const handlers = () => controller.getContentDragProps(() => elements.readme)
+    handlers().onDragStart(new Event('dragstart'))
+    expect(controller.isMoving()).toBe(true)
+    params.readOnly = true
+    handlers().onDragEnd?.()
+    expect(controller.isMoving()).toBe(false)
+  })
+
+  it('cancels drag expansion when the pointer enters a rejected part of the same row', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const { controller, elements, getExpanded } = setup({
+      params: { allowMove: true, canMove: ({ position }) => position === 'inside' },
+    })
+    const { docs, readme } = elements
+    vi.spyOn(docs, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40))
+    controller.getContentDragProps(() => readme).onDragStart(new Event('dragstart'))
+    const target = controller.getContentDragProps(() => docs)
+    const over = (clientY: number) =>
+      target.onDragOver({
+        currentTarget: docs,
+        nativeEvent: new MouseEvent('dragover', { clientY }),
+      })
+
+    over(20)
+    expect(controller.getItemInfo('docs', 1).dropTarget).toBe('inside')
+    over(1)
+    expect(controller.getItemInfo('docs', 1).dropTarget).toBeNull()
+    vi.advanceTimersByTime(800)
+    expect(getExpanded()).toEqual([])
+
+    over(20)
+    vi.advanceTimersByTime(800)
+    expect(getExpanded()).toEqual(['docs'])
+  })
+
+  it.each([
+    { open: ['docs'], expected: [] },
+    { open: [], expected: ['docs'] },
+  ])(
+    'counts only accepted sibling expansions with $open already open',
+    async ({ open, expected }) => {
+      const { params, key, status, getExpanded } = setup({
+        expanded: open,
+        params: {
+          getItemChildren: (item: string) => (item === 'reports' ? null : CHILDREN[item]),
+          loadChildren: async () => ['q3'],
+          labels: { ...DEFAULT_TREE_LABELS, expandedSiblings: 'Expanded: {count}' },
+        },
+      })
+      const commit = params.commitExpanded
+      params.commitExpanded = vi.fn<typeof commit>((next, ...args) =>
+        next.includes('reports') ? false : commit(next, ...args),
+      )
+      key('docs', '*')
+      await vi.waitFor(() =>
+        expect(params.commitExpanded).toHaveBeenCalledTimes(expected.length + 1),
+      )
+      expect(getExpanded()).toEqual([...open, ...expected])
+      if (expected.length) expect(status.textContent).toBe('Expanded: 1')
+      else expect(status.textContent).not.toContain('Expanded:')
+    },
+  )
 })

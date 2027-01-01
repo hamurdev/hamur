@@ -375,7 +375,7 @@ describe('TreeSelect: the idioms of the tree select before the primitive', () =>
     const { user, container } = await renderWithUser(() =>
       h(Field.Root, { name: 'fieldName', 'data-testid': 'field' }, () => [
         h(Field.Label, { 'data-testid': 'label' }, () => 'File'),
-        select({ name: undefined }),
+        select({ name: undefined }, { tree: { 'aria-label': undefined } }),
         h('button', { 'data-testid': 'outside' }, 'outside'),
       ]),
     )

@@ -104,31 +104,18 @@ function getLinkValue(link: Element) {
 
 interface TableOfContentsRuntime {
   readonly links: Set<Element>
-  readonly checks: Timeout
-  tracker: ActiveSectionTracker | undefined
-  releaseFocus: (() => void) | undefined
+  checks?: Timeout
+  tracker?: ActiveSectionTracker | undefined
+  releaseFocus?: (() => void) | undefined
 }
 
 const runtimes = new WeakMap<AnyInstance, TableOfContentsRuntime>()
 /** The Links and the tracker of a Root, kept across a rebuilt api (StrictMode). */
-function runtimeOf(instance: AnyInstance) {
-  let runtime = runtimes.get(instance)
-  if (!runtime) {
-    runtime = {
-      links: new Set(),
-      checks: new Timeout(),
-      tracker: undefined,
-      releaseFocus: undefined,
-    }
-    runtimes.set(instance, runtime)
-  }
-  return runtime
-}
-
 function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): TableOfContentsApi {
   const { instance, state, options } = context
-  const runtime = runtimeOf(instance)
-  const { links, checks } = runtime
+  const runtime: TableOfContentsRuntime = runtimes.get(instance) ?? { links: new Set() }
+  runtimes.set(instance, runtime)
+  const { links } = runtime
 
   const getTargets = () => {
     const targets = new Map<string, ActiveSectionTarget>()
@@ -137,12 +124,12 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
       const element = id === null || targets.has(id) ? null : findSection(link, id)
       if (id !== null && element) targets.set(id, { id, element })
     }
-    return Array.from(targets.values())
+    return [...targets.values()]
   }
 
   const check = () => {
-    if (process.env.NODE_ENV === 'production') return
-    checks.start(MISSING_TIMEOUT, () => {
+    runtime.checks ??= new Timeout()
+    runtime.checks.start(MISSING_TIMEOUT, () => {
       const seen = new Set<string>()
       for (const link of links) {
         const id = getLinkValue(link)
@@ -152,6 +139,12 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
         seen.add(id)
       }
     })
+  }
+
+  const refresh = () => {
+    if (!runtime.tracker) return
+    runtime.tracker.refreshSoon()
+    if (process.env.NODE_ENV !== 'production') check()
   }
 
   return {
@@ -180,9 +173,9 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
 
       const spy = trackActiveSection(root, {
         getTargets,
-        onChange(value, { reason, event, trigger }) {
+        onChange(value, details) {
           first.cancel()
-          if (value !== state.value) context.change('value', value, { reason, event, trigger })
+          if (value !== state.value) context.change('value', value, details)
         },
         onPinSettled() {
           // A router that takes the click over leaves the section without the focus.
@@ -204,7 +197,7 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
         spy.refresh()
         showCurrent(state.value)
       })
-      check()
+      if (process.env.NODE_ENV !== 'production') check()
 
       const stops = [
         instance.watch((reader) =>
@@ -222,24 +215,20 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
       return () => {
         for (const stop of stops) stop()
         first.cancel()
-        checks.clear()
+        if (process.env.NODE_ENV !== 'production') runtime.checks?.clear()
         spy.dispose()
         if (runtime.tracker === spy) runtime.tracker = undefined
       }
     },
     attachLink(element) {
       links.add(element)
-      runtime.tracker?.refreshSoon()
-      if (runtime.tracker) check()
+      refresh()
       return () => {
         links.delete(element)
         runtime.tracker?.refreshSoon()
       }
     },
-    refresh() {
-      runtime.tracker?.refreshSoon()
-      if (runtime.tracker) check()
-    },
+    refresh,
     pressLink(event, element) {
       const { tracker } = runtime
       if (!tracker || event.defaultPrevented || opensElsewhere(element, event)) return

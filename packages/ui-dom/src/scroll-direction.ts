@@ -25,13 +25,17 @@ export function readScroll(scroller: Element): ScrollReading {
   return { scrollTop: isReversed ? maxScroll + scrollTop : scrollTop, maxScroll }
 }
 
+export function scrollTarget(scroller: Element): EventTarget {
+  return isPageScroller(scroller) ? ownerWindow(scroller) : scroller
+}
+
 type ScrollWatcher = (event: Event) => void
 
 const sources = new WeakMap<EventTarget, [watchers: Set<ScrollWatcher>, stop: () => void]>()
 
 // Not batched: a browser fires `scroll` at most once a frame.
 export function watchScroll(scroller: Element, fn: ScrollWatcher): () => void {
-  const target: EventTarget = isPageScroller(scroller) ? ownerWindow(scroller) : scroller
+  const target = scrollTarget(scroller)
   let source = sources.get(target)
   if (!source) {
     const watchers = new Set<ScrollWatcher>()

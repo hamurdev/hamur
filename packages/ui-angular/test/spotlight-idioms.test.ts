@@ -103,6 +103,21 @@ async function open(user: { click(element: Element): Promise<void> }) {
 }
 
 describe('Spotlight idioms', () => {
+  it('stops emitting highlights when the palette is destroyed', async () => {
+    class Host extends QueryBase {}
+    Component({ imports: [Spotlight], template: palette() })(Host)
+    const { component, user, unmount } = await render(Host)
+    const root = component.root()
+    const highlight = vi.spyOn(root.itemHighlighted, 'emit')
+    await open(user)
+    await user.keyboard('[ArrowDown]')
+    expect(highlight).toHaveBeenCalled()
+    highlight.mockClear()
+    unmount()
+    await flush()
+    expect(highlight).not.toHaveBeenCalled()
+  })
+
   it('exposes the Root and the parts through exportAs, with the state of each part', async () => {
     class Host extends QueryBase {}
     Component({

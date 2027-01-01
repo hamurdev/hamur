@@ -1,4 +1,7 @@
+import { getDecimalPrecision, roundDecimal } from './decimal-precision'
 import { clampValue, formatNumber, getRangePercentage, valueToPercent } from './range'
+
+export { getDecimalPrecision }
 
 /** `-label` ids: the label of a control whose root has the given id. */
 export function getDefaultLabelId(id: string | null | undefined) {
@@ -75,29 +78,6 @@ export function getSliderValue(
   // Bound the new value to the thumb's neighbours.
   output[index] = clampValue(clamped, values[index - 1] ?? -Infinity, values[index + 1] ?? Infinity)
   return output.sort(asc)
-}
-
-export function getDecimalPrecision(num: number) {
-  if (num === 0) {
-    return 0
-  }
-
-  // This handles the case when num is very small (0.00000001), js will turn this into 1e-8.
-  // When num is bigger than 1 or less than -1 it won't get converted to this notation so it's fine.
-  if (Math.abs(num) < 1) {
-    const parts = num.toExponential().split('e-')
-    const matissaDecimalPart = parts[0].split('.')[1]
-    return (matissaDecimalPart ? matissaDecimalPart.length : 0) + parseInt(parts[1], 10)
-  }
-
-  const decimalPart = num.toString().split('.')[1]
-  return decimalPart ? decimalPart.length : 0
-}
-
-function roundDecimal(value: number, precision: number) {
-  // toFixed only supports up to 100 places. Capping precision would erase smaller steps.
-  const result = precision > 100 ? value : Number(value.toFixed(precision))
-  return result === 0 ? 0 : result
 }
 
 export function roundValueToStep(value: number, step: number, min: number) {

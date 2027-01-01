@@ -1,6 +1,7 @@
 import { DEFAULT_VALIDITY_STATE } from '@hamur/ui-core/field'
 import type { FormContextValue } from '@hamur/ui-core'
 import type { FieldContextValue, FieldScope } from './field'
+import { joinIds } from './primitive/attributes'
 import type { LabelableLike } from './primitive/fieldControl'
 
 /** What a component gives the controls inside its boundary. Read again at each use. */
@@ -30,8 +31,6 @@ const nothing = () => {}
  * them instead, with no part in any form's validation. One per component, not shared.
  */
 export function createFieldBoundary(given: FieldBoundaryGiven = {}): FieldBoundary {
-  const describe = (own: unknown) =>
-    [own, ...(given.descriptionIds ?? [])].filter(Boolean).join(' ') || undefined
   return {
     field: {
       get disabled() {
@@ -91,9 +90,14 @@ export function createFieldBoundary(given: FieldBoundaryGiven = {}): FieldBounda
       },
       setMessageIds: nothing,
       getDescriptionProps: (props: object) => {
-        if (!given.descriptionIds?.length) return props as Record<string, unknown>
+        const ids = given.descriptionIds
+        if (!ids?.length) return props as Record<string, unknown>
         const own = (props as Record<string, unknown>)['aria-describedby']
-        return { ...props, 'aria-describedby': describe(own) }
+        const list = [own || '', ...ids].join(' ')
+        return {
+          ...props,
+          'aria-describedby': joinIds(list.replace(/[\t\n\f\r]/g, ' ')),
+        }
       },
     },
     form: {

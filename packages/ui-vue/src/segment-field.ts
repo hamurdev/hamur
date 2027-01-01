@@ -24,7 +24,7 @@ import {
   segmentFieldModel,
 } from '@hamur/ui-dom/segment-field'
 import type { SegmentFieldApi, SegmentFieldInput } from '@hamur/ui-dom/segment-field'
-import { useDirection } from './direction'
+import { useDirectionContext } from './direction'
 import {
   useBaseUiId,
   useFieldContext,
@@ -75,13 +75,13 @@ export const segmentFieldRoot: RootCapability<{ inputRef?: InputRef | undefined 
   outside:
     'Base UI: DateFieldRootContext is missing. Field parts must be placed within <DateField.Root>, <TimeField.Root> or <DateTimeField.Root>.',
   before(props, attrs) {
-    const direction = useDirection()
+    const direction = useDirectionContext()
     const host = inject(SegmentFieldHostKey, undefined)
     const named = shallowRef(readNames(attrs))
     nameOptions.set(props, named)
     return () => ({
       ...named.value,
-      direction: direction.value,
+      direction: direction?.value,
       isFocusInside: host?.isFocusInside,
     })
   },

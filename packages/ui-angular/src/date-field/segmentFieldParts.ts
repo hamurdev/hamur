@@ -36,7 +36,7 @@ import type { SegmentFieldInput } from '@hamur/ui-dom/segment-field'
 import { timeFieldPrimitive } from '@hamur/ui-dom/time-field'
 import { yearFieldPrimitive } from '@hamur/ui-dom/year-field'
 import { useContent } from '../internals/content'
-import { injectDirection } from '../internals/direction'
+import { injectProvidedDirection } from '../internals/direction'
 import { injectFieldContext } from '../internals/fieldContext'
 import { injectFormContext } from '../internals/formContext'
 import { injectModel } from '../internals/instanceModel'
@@ -204,7 +204,7 @@ export function injectSegmentFieldRoot(
 ): PartHooks {
   const root = settings.root ?? injectRoot(primitive)
   const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
-  const direction = injectDirection()
+  const direction = injectProvidedDirection()
   const ariaLabel = useObservedAttribute(host, 'aria-label')
   const optimistic = injectOptimistic(root, settings.value ?? owner, 'value')
   const model = provideModel(root, settings.ready)
@@ -261,7 +261,7 @@ export function injectSegmentFieldRoot(
         ...Object.fromEntries(predicates.map((key) => [key, owner[key]()])),
       }),
       ...optimistic(),
-      direction: direction(),
+      direction: direction?.(),
       'aria-label': (settings.ariaLabel ?? ((label) => label))(ariaLabel() ?? undefined),
       'aria-labelledby': (settings.ariaLabelledBy ?? owner.ariaLabelledBy)(),
     }),

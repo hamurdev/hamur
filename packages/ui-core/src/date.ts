@@ -385,10 +385,11 @@ const weekInfoCache = new Map<string, WeekInfo>()
 
 /** The first day of the week and the weekend of a locale. */
 export function getWeekInfo(locale: string): WeekInfo {
-  const cached = weekInfoCache.get(locale)
-  if (cached) {
-    return cached
-  }
+  const info = weekInfoCache.get(locale) ?? cacheWeekInfo(locale)
+  return { ...info, weekend: info.weekend.slice() }
+}
+
+function cacheWeekInfo(locale: string): WeekInfo {
   let info: WeekInfo | undefined
   try {
     const parsed: any = new Intl.Locale(locale)
@@ -454,11 +455,16 @@ export function formatMonthName(locale: string, month: MonthString): string {
 
 // ICU builds differ on the spaces around the range dash (thin spaces in Node's, plain ones in the
 // browsers'); plain spaces keep a server-rendered heading equal to the hydrated one.
+function normalizeRangeSpaces(text: string) {
+  return text.replace(/[\u2009\u202f]/g, ' ')
+}
+
 export function formatDateRange(formatter: Intl.DateTimeFormat, start: Date, end: Date): string {
-  if (typeof formatter.formatRange === 'function') {
-    return formatter.formatRange(start, end).replace(/[\u2009\u202f]/g, ' ')
-  }
-  return `${formatter.format(start)} – ${formatter.format(end)}`
+  return normalizeRangeSpaces(
+    typeof formatter.formatRange === 'function'
+      ? formatter.formatRange(start, end)
+      : `${formatter.format(start)} – ${formatter.format(end)}`,
+  )
 }
 
 /** An inclusive day range using the same calendar and time zone as single days. */
@@ -677,11 +683,9 @@ export function formatWeekRange(
   })
   const from = toUtcDate(start)
   const until = toUtcDate(end)
+  if (options.to == null) return formatDateRange(formatter, from, until)
   if (typeof formatter.formatRangeToParts !== 'function') {
-    return `${formatter.format(from)} ${options.to ?? '–'} ${formatter.format(until)}`
-  }
-  if (options.to == null) {
-    return formatter.formatRange(from, until)
+    return `${normalizeRangeSpaces(formatter.format(from))} ${options.to} ${normalizeRangeSpaces(formatter.format(until))}`
   }
   const parts = formatter.formatRangeToParts(from, until)
   const endIndex = parts.findIndex((part) => part.source === 'endRange')
@@ -690,7 +694,7 @@ export function formatWeekRange(
     .map((part, index) =>
       index === separator && part.type === 'literal' && part.source === 'shared'
         ? ` ${options.to} `
-        : part.value,
+        : normalizeRangeSpaces(part.value),
     )
     .join('')
 }

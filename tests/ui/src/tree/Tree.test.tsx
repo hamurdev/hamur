@@ -1523,6 +1523,38 @@ describe('<Tree />', () => {
       expect(item('one')).toHaveAttribute('aria-selected', 'false')
     })
 
+    it('respects mounted restrictions on equivalent data items', async () => {
+      const onValueChange = vi.fn()
+      const { user } = await render(
+        <Tree.Root
+          aria-label="Users"
+          selectable={false}
+          items={[{ id: 1 }, { id: 2 }, { id: 3 }]}
+          isItemEqualToValue={(a: { id: number }, b: { id: number }) => a.id === b.id}
+          onValueChange={onValueChange}
+        >
+          <Tree.Item value={{ id: 1 }} disabled selectable data-testid="item-one">
+            <Tree.ItemContent data-testid="content-one">One</Tree.ItemContent>
+          </Tree.Item>
+          <Tree.Item value={{ id: 2 }} data-testid="item-two">
+            <Tree.ItemContent data-testid="content-two">Two</Tree.ItemContent>
+          </Tree.Item>
+          <Tree.Item value={{ id: 3 }} selectable>
+            <Tree.ItemContent data-testid="content-three">Three</Tree.ItemContent>
+          </Tree.Item>
+        </Tree.Root>,
+      )
+
+      await user.click(content('one'))
+      await user.click(content('two'))
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(item('one')).toHaveAttribute('aria-disabled', 'true')
+      expect(item('two')).not.toHaveAttribute('aria-selected')
+      await user.click(content('three'))
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      expect(onValueChange.mock.calls[0][0]).toEqual({ id: 3 })
+    })
+
     it('Enter selects in single mode and the navigation keys never change the selection', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(<Files rootProps={{ defaultValue: 'readme', onValueChange }} />)

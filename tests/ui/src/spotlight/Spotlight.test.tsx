@@ -532,6 +532,15 @@ describe.skipIf(!ported)('<Spotlight />', () => {
       expect(options()).toHaveLength(7)
     })
 
+    it('keeps the initial query without a change event when already open', async () => {
+      const onValueChange = vi.fn()
+      await render(<Palette rootProps={{ defaultOpen: true, defaultValue: 'go', onValueChange }} />)
+      await waitFor(() => {
+        expect(input().value).toBe('go')
+      })
+      expect(onValueChange).not.toHaveBeenCalled()
+    })
+
     it('clears a controlled query through onValueChange when it opens', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(<Palette rootProps={{ value: 'go', onValueChange }} />)

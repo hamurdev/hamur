@@ -77,6 +77,60 @@ describe('getAnnouncementBannerPrehydrationScript', () => {
     expect(run(ITEMS, { web })).toEqual({ shown: [current], hidden: false })
   })
 
+  it.each([
+    { web: false, dismissed: 'none' },
+    { web: false, dismissed: 'inner' },
+    { web: false, dismissed: 'outer' },
+    { web: true, dismissed: 'none' },
+    { web: true, dismissed: 'inner' },
+    { web: true, dismissed: 'outer' },
+  ])('preserves nested banner visibility, web $web, dismissed $dismissed', ({ web, dismissed }) => {
+    const createPart = (suffix: string) => {
+      const name = `announcement-banner${suffix}`
+      const element = document.createElement(web ? `hamur-${name}` : 'div')
+      if (!web) element.setAttribute('data-slot', name)
+      return element
+    }
+    const createBanner = (value: string) => {
+      const root = createPart('')
+      const region = createPart('-region')
+      const item = createPart('-item')
+      item.setAttribute(web ? 'value' : 'data-value', value)
+      const script = document.createElement('script')
+      region.append(item)
+      root.append(region, script)
+      return { root, region, item, script }
+    }
+    const outer = createBanner('outer')
+    const inner = createBanner('inner')
+    outer.item.append(inner.root)
+    const sibling = createPart('-item')
+    sibling.setAttribute(web ? 'value' : 'data-value', 'other')
+    outer.region.append(sibling)
+    document.body.append(outer.root)
+    localStorage.setItem('inner', dismissed === 'inner' ? '["inner"]' : '[]')
+    localStorage.setItem('outer', dismissed === 'outer' ? '["outer"]' : '[]')
+    const currentScript = vi.spyOn(document, 'currentScript', 'get')
+    const execute = (script: HTMLScriptElement, value: string) => {
+      currentScript.mockReturnValue(script)
+      const source = getAnnouncementBannerPrehydrationScript({
+        items: [{ value }],
+        storageKey: value,
+      })!
+      // eslint-disable-next-line no-new-func
+      new Function(source)()
+    }
+    execute(inner.script, 'inner')
+    expect(inner.region.hidden).toBe(dismissed === 'inner')
+    expect(inner.item.hidden).toBe(dismissed === 'inner')
+    execute(outer.script, 'outer')
+    expect(outer.region.hidden).toBe(dismissed === 'outer')
+    expect(outer.item.hidden).toBe(dismissed === 'outer')
+    expect(sibling.hidden).toBe(true)
+    expect(inner.region.hidden).toBe(dismissed === 'inner')
+    expect(inner.item.hidden).toBe(dismissed === 'inner')
+  })
+
   it('hides the region when nothing is left, and with an empty queue', () => {
     localStorage.setItem(KEY, '["a"]')
     expect(run([{ value: 'a' }])).toEqual({ shown: [], hidden: true })

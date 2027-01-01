@@ -55,13 +55,17 @@ export function getDatePickerInitialFocus(popup: Element | null): HTMLElement | 
 
 /**
  * The element focus returns to on close: the segment the popup was opened from while it is still
- * in the document, else the trigger. `null` lets the Popover decide.
+ * in the document and enabled, else the trigger. `null` lets the Popover decide.
  */
 export function getDatePickerFinalFocus(
   origin: DatePickerOrigin,
   trigger: HTMLElement | null,
 ): HTMLElement | null {
-  if (origin.from === 'segment' && origin.segment?.isConnected) {
+  if (
+    origin.from === 'segment' &&
+    origin.segment?.isConnected &&
+    !origin.segment.matches(':disabled')
+  ) {
     return origin.segment
   }
   return trigger

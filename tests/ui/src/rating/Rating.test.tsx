@@ -577,6 +577,21 @@ describe('<Rating />', () => {
       expect(checked()).toEqual(['star-1'])
     })
 
+    it('checks once per Space press and accepts a later independent activation', async () => {
+      const onValueChange = vi.fn()
+      const { user } = await render(<Stars rootProps={{ allowClear: true, onValueChange }} />)
+      await user.keyboard('{Tab}')
+      await fireEvent.keyDown(star(1), { key: ' ' })
+      await fireEvent.keyDown(star(1), { key: ' ', repeat: true })
+      await fireEvent.keyUp(star(1), { key: ' ' })
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      expect(checked()).toEqual(['star-1'])
+
+      await fireEvent.click(star(1), { detail: 0 })
+      expect(checked()).toEqual([])
+      expect(onValueChange).toHaveBeenCalledTimes(2)
+    })
+
     it('keeps the exact value with Space on the star that holds it', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(
@@ -879,6 +894,36 @@ describe('<Rating />', () => {
       expect(star(3).style.getPropertyValue('--rating-item-fill')).toBe('50%')
       expect(screen.getByTestId('value').textContent).toBe('1|2.5')
       expect(screen.getByTestId('value')).toHaveAttribute('data-previewing')
+    })
+
+    it('ends a preview on entering a disabled star', async () => {
+      const onPreviewValueChange = vi.fn()
+      await render(
+        <Stars
+          rootProps={{ defaultValue: 1, onPreviewValueChange }}
+          itemProps={{ 4: { disabled: true } }}
+        />,
+      )
+      await hover(star(3))
+      expect(root()).toHaveAttribute('data-previewing')
+      await hover(star(4))
+      expect(root()).not.toHaveAttribute('data-previewing')
+      expect(checked()).toEqual(['star-1'])
+      expect(onPreviewValueChange).toHaveBeenLastCalledWith(
+        null,
+        expect.objectContaining({ reason: 'pointer' }),
+      )
+    })
+
+    it('ends a preview on keyboard focus after a canceled press', async () => {
+      const { user } = await render(<Stars />)
+      await hover(star(4))
+      await fireEvent.pointerDown(star(4), { pointerId: 1, isPrimary: true, button: 0 })
+      await fireEvent.pointerCancel(star(4), { pointerId: 1 })
+      expect(root()).toHaveAttribute('data-previewing')
+      await user.keyboard('{Tab}')
+      expect(star(1)).toHaveFocus()
+      expect(root()).not.toHaveAttribute('data-previewing')
     })
 
     it('ends the preview when the pointer leaves', async () => {

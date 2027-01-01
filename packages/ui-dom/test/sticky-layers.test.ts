@@ -337,6 +337,47 @@ describe('sticky layers', () => {
   })
 
   describe('subscribers', () => {
+    it('skips a watcher unsubscribed by an earlier watcher in the same update', async () => {
+      const notify = vi.fn()
+      const stopFirst = watchStickyOffsets(page.scroller, () => stopSecond())
+      const stopSecond = watchStickyOffsets(page.scroller, notify)
+      try {
+        add({ height: 40 })
+        await settle()
+        expect(getStickyOffsets(page.scroller).top).toBe(40)
+        expect(notify).not.toHaveBeenCalled()
+      } finally {
+        stopFirst()
+        stopSecond()
+      }
+    })
+
+    it('skips a layer disposed by an earlier listener during measurement', async () => {
+      const listener = vi.fn<StickyLayerListener>()
+      const first = add({ height: 40 }, {}, { listener: () => second.layer.dispose() })
+      const second = add({ inset: below, height: 20 }, {}, { listener })
+      await settle()
+      expect(first.layer.facts).toBeDefined()
+      expect(listener).not.toHaveBeenCalled()
+      await settle() // Removing the layer schedules a second measurement.
+      expect(getStickyOffsets(page.scroller).top).toBe(40)
+    })
+
+    it('skips a layer disposed by an offsets watcher before listener delivery', async () => {
+      const listener = vi.fn<StickyLayerListener>()
+      add({ height: 40 })
+      const second = add({ inset: below, height: 20 }, {}, { listener })
+      const stop = watchStickyOffsets(page.scroller, () => second.layer.dispose())
+      try {
+        await settle()
+        expect(listener).not.toHaveBeenCalled()
+        await settle() // Removing the layer schedules a second measurement.
+        expect(getStickyOffsets(page.scroller).top).toBe(40)
+      } finally {
+        stop()
+      }
+    })
+
     it('are told when a total changes, for layers added after them, until they stop', async () => {
       const fn = vi.fn()
       const stop = watchStickyOffsets(page.scroller, fn)
@@ -397,6 +438,17 @@ describe('sticky layers', () => {
   })
 
   describe('scroll containers', () => {
+    it('updates both depth markers when the scroll container moves', async () => {
+      const outer = layout.container()
+      const { layer, element } = add({ height: 40 })
+      await settle()
+      expect(element.getAttribute('data-sticky-layer')).toBe('1')
+      outer.scroller.append(page.scroller)
+      layer.refresh()
+      expect(page.scroller.getAttribute('data-sticky-scroller')).toBe('2')
+      expect(element.getAttribute('data-sticky-layer')).toBe('2')
+    })
+
     it('stay apart, each marked with its depth', async () => {
       const inner = layout.container()
       page.scroller.append(inner.scroller)
@@ -515,6 +567,12 @@ describe('sticky layers', () => {
       button.focus()
       expect(variable(focus)).toBe('0px')
       expect(page.size.top).toBe(300)
+      layers[0]!.update({ scrollPadding: false })
+      await settle()
+      expect(variable(focus)).toBe('')
+      layers[0]!.update({ scrollPadding: true })
+      await settle()
+      expect(variable(focus)).toBe('0px')
     })
 
     it('gives the padding back from a click to the next input, but not to a text field', async () => {
