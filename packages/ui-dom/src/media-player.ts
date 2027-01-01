@@ -867,10 +867,12 @@ export class MediaPlayerController {
 
   private handlePlay = (event: Event) => {
     this.refresh()
-    const reason = this.#playRequests.values().next().value?.reason ?? REASONS.media
+    // The first request owns the event, but a shortcut joining it also needs feedback.
+    const requests = Array.from(this.#playRequests)
+    const reason = requests[0]?.reason ?? REASONS.media
     this.#playRequests.clear()
     this.params.onPlayingChange?.(true, createMediaPlayerReportDetails(reason, event))
-    if (reason === REASONS.keyboard) {
+    if (requests.some((request) => request.reason === REASONS.keyboard)) {
       this.announce(this.params.labels.playing)
     }
     this.scheduleIdle()

@@ -1849,6 +1849,21 @@ describe.skipIf(!ported)('<MediaPlayer />', () => {
       ])
     })
 
+    it('announces a keyboard play that joins a pending button press', async () => {
+      const onPlayingChange = vi.fn()
+      await renderLoaded(<Basic rootProps={{ onPlayingChange }} />)
+      const messages = watchRegion(region())
+      fake().holdPlay = true
+      await press(button('play'))
+      await focus(root())
+      await pressKey(root(), 'k')
+      expect(fake().callsOf('play')).toHaveLength(2)
+      expect(onPlayingChange).not.toHaveBeenCalled()
+      await fake().releasePlay()
+      expect(reasons(onPlayingChange)).toEqual(['trigger-press'])
+      expect(messages()).toEqual(['Playing'])
+    })
+
     it('keeps a pending keyboard play when a later button press rejects', async () => {
       const onPlayError = vi.fn()
       const onPlayingChange = vi.fn()

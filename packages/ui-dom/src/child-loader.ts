@@ -289,10 +289,16 @@ export class ChildLoader {
 
   /** Detach before notifying abort listeners, which can request the parent again. */
   abort(value: unknown) {
-    const load = this.#active(value)
+    let load = this.#active(value)
     if (!load) return false
-    this.#loads.delete(load)
-    load.controller.abort()
+    // A changed comparer may now identify several pending requests as the same parent.
+    const canceled = []
+    do {
+      this.#loads.delete(load)
+      canceled.push(load.controller)
+      load = this.#active(value)
+    } while (load)
+    for (const controller of canceled) controller.abort()
     this.getParams().onChange()
     return true
   }

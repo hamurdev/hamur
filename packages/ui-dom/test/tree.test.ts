@@ -359,6 +359,31 @@ describe('TreeController', () => {
     expect(getExpanded()).toEqual(['reports'])
   })
 
+  it('cancels every matching request when the item comparer changes before collapse', async () => {
+    const signals: AbortSignal[] = []
+    const { controller, params, getExpanded } = setup({
+      params: {
+        items: ['reports'],
+        getItemChildren: () => null,
+        itemToStringLabel: String,
+        loadChildren: async (_item: string, { signal }: { signal: AbortSignal }) => {
+          signals.push(signal)
+          return ['q3']
+        },
+      },
+    })
+    controller.setExpanded('reports', true, 'keyboard', undefined)
+    params.items = ['REPORTS']
+    controller.setExpanded('REPORTS', true, 'keyboard', undefined)
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false])
+    params.isItemEqualToValue = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+    controller.setExpanded('REPORTS', false, 'keyboard', undefined)
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(getExpanded()).toEqual([])
+  })
+
   it('keeps the replacement load started by an abort listener', async () => {
     const signals: AbortSignal[] = []
     const { controller, getExpanded } = setup({
