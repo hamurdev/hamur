@@ -539,10 +539,12 @@ export class ScrollAreaViewportController {
     // without dispatching any DOM events for the whole gesture (not even `touchstart`), so scrolls
     // cannot be attributed to the user through events. Treat every scroll in touch modality as
     // user-driven instead.
-    if (params.isTouchModality() || this.scrollEndTimeout.isStarted()) {
+    const touch = params.isTouchModality()
+    if (touch || this.scrollEndTimeout.isStarted()) {
       params.handleScroll({ x: viewport.scrollLeft, y: viewport.scrollTop })
-      // Continue attributing momentum until the scroll pauses.
-      this.handleUserInteraction()
+      // Touch already covers momentum. A delayed scroll must not extend it into mouse mode.
+      if (touch) this.scrollEndTimeout.clear()
+      else this.handleUserInteraction()
     }
   }
 }

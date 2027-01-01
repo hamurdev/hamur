@@ -80,8 +80,7 @@ it.each([
   stop()
 })
 
-it('expires user interaction even if it did not set off a scroll', () => {
-  vi.useFakeTimers()
+function createViewportController(isTouchModality = () => false) {
   const box = viewport()
   const handleScroll = vi.fn()
   const controller = new ScrollAreaViewportController(() => ({
@@ -101,8 +100,14 @@ it('expires user interaction even if it did not set off a scroll', () => {
     updateOverflowEdges: vi.fn(),
     setHovering: vi.fn(),
     handleScroll,
-    isTouchModality: () => false,
+    isTouchModality,
   }))
+  return { box, controller, handleScroll }
+}
+
+it('expires user interaction even if it did not set off a scroll', () => {
+  vi.useFakeTimers()
+  const { box, controller, handleScroll } = createViewportController()
   controller.handleUserInteraction()
   vi.advanceTimersByTime(1000)
   box.scrollTop = 100
@@ -112,5 +117,29 @@ it('expires user interaction even if it did not set off a scroll', () => {
   box.scrollTop = 200
   controller.handleScrollEvent()
   expect(handleScroll).toHaveBeenCalledWith({ x: 0, y: 200 })
+  controller.dispose()
+})
+
+it('does not carry a delayed touch scroll into mouse modality', () => {
+  vi.useFakeTimers()
+  let touch = true
+  const { box, controller, handleScroll } = createViewportController(() => touch)
+  box.scrollTop = 100
+  controller.handleScrollEvent()
+  expect(handleScroll).toHaveBeenCalledWith({ x: 0, y: 100 })
+
+  // A native notification for the same position can arrive after the scrolling flag expired.
+  vi.advanceTimersByTime(500)
+  controller.handleScrollEvent()
+  touch = false
+  handleScroll.mockClear()
+  box.scrollTop = 200
+  controller.handleScrollEvent()
+  expect(handleScroll).not.toHaveBeenCalled()
+
+  controller.handleUserInteraction()
+  box.scrollTop = 300
+  controller.handleScrollEvent()
+  expect(handleScroll).toHaveBeenCalledWith({ x: 0, y: 300 })
   controller.dispose()
 })
