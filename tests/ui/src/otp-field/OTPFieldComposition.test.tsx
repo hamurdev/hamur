@@ -83,6 +83,38 @@ describe('OTPField composition', () => {
     expect(second).toHaveValue('')
   })
 
+  it.each([
+    { name: 'read-only', lock: { readOnly: true } },
+    { name: 'disabled', lock: { disabled: true } },
+  ])('discards an unfinished composition when the group becomes $name', async ({ lock }) => {
+    const onValueChange = vi.fn()
+    const { setProps } = await render(
+      <OTPField.Root length={2} defaultValue="1" onValueChange={onValueChange}>
+        <OTPField.Input data-testid="first" />
+        <OTPField.Input />
+      </OTPField.Root>,
+    )
+    const slot = first()
+    await act(async () => slot.focus())
+    await fireEvent.compositionStart(slot, { data: '' })
+    await fireEvent.input(slot, { target: { value: '2' } })
+    expect(slot).toHaveValue('2')
+    expect(onValueChange).not.toHaveBeenCalled()
+
+    await setProps(lock)
+    expect(slot).toHaveValue('1')
+    await fireEvent.input(slot, { target: { value: '2' } })
+    expect(slot).toHaveValue('1')
+    await setProps({ readOnly: false, disabled: false })
+    await fireEvent.compositionEnd(slot, { data: '2' })
+    expect(slot).toHaveValue('1')
+    expect(onValueChange).not.toHaveBeenCalled()
+
+    await fireEvent.input(slot, { target: { value: '3' } })
+    expect(onValueChange.mock.calls.map(([value]) => value)).toEqual(['3'])
+    expect(slot).toHaveValue('3')
+  })
+
   it('takes what is typed in a slot that replaced the composing one', async () => {
     const onValueChange = vi.fn()
     const { setProps } = await render(<Code slot="one" onValueChange={onValueChange} />)

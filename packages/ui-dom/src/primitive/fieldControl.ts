@@ -2,6 +2,7 @@ import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import { getAriaLabelledBy } from '@hamur/ui-core/labelable'
 import type { AnyInstance, FieldControlRegistration } from '@hamur/ui-core'
 import type { FieldState } from '@hamur/ui-core/primitive/index'
+import { composingKey } from '../popups/event'
 import { Timeout } from '../popups/timeout'
 
 /** A Field as the control reads it (its renderer's context). */
@@ -144,7 +145,7 @@ export class FieldEnter {
     scope: FieldEnterScope | undefined,
     event: { key: string; defaultPrevented: boolean },
   ) {
-    if (!scope || !input || input.tagName !== 'INPUT' || event.key !== 'Enter') return
+    if (!scope || input?.tagName !== 'INPUT' || event.key !== 'Enter' || composingKey(event)) return
     const { field, form } = scope
     field.setTouched(true)
     const submits = input.form && input.form === form.elementRef?.current

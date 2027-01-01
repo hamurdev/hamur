@@ -569,6 +569,31 @@ describe('<TagsInput />', () => {
       expect(input().value).toBe('')
     })
 
+    it.each([
+      { type: 'paste', value: 'react,vue', send: pasteInto },
+      { type: 'paste', value: 'react', send: pasteInto },
+      { type: 'drop', value: 'react,vue', send: dropOnto },
+    ])('ignores a canceled $type of "$value"', async ({ type, value, send }) => {
+      const onValueChange = vi.fn()
+      const onInputValueChange = vi.fn()
+      const { user } = await render(
+        <Topics tags={[]} rootProps={{ onValueChange, onInputValueChange }} />,
+      )
+      await focus(input())
+      input().addEventListener(type, (event) => event.preventDefault(), {
+        capture: true,
+        once: true,
+      })
+      expect(await send(input(), value)).toBe(false)
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(onInputValueChange).not.toHaveBeenCalled()
+      expect(tags()).toEqual([])
+
+      await user.keyboard('x')
+      expect(input().value).toBe('x')
+      expect(details(onInputValueChange).reason).toBe('input-change')
+    })
+
     it('a paste ending without a delimiter adds its last segment too', async () => {
       const onValueChange = vi.fn()
       await render(<Topics tags={[]} rootProps={{ onValueChange }} />)
@@ -592,12 +617,16 @@ describe('<TagsInput />', () => {
 
     it('a paste with no delimiter and no line break stays text', async () => {
       const onValueChange = vi.fn()
-      const { user } = await render(<Topics tags={[]} rootProps={{ onValueChange }} />)
+      const onInputValueChange = vi.fn()
+      const { user } = await render(
+        <Topics tags={[]} rootProps={{ onValueChange, onInputValueChange }} />,
+      )
 
       await user.click(input())
       await user.paste('react')
       expect(onValueChange).not.toHaveBeenCalled()
       expect(input().value).toBe('react')
+      expect(details(onInputValueChange).reason).toBe('input-paste')
     })
 
     it('a drop with delimiters adds every segment in one change, reason drop', async () => {
@@ -1462,6 +1491,50 @@ describe('<TagsInput />', () => {
       expect(edit('vue').selectionEnd).toBe(3)
     })
 
+    it.each([
+      { name: 'read-only', lock: { readOnly: true } },
+      { name: 'disabled', lock: { disabled: true } },
+      { name: 'individually disabled', lock: {}, tagDisabled: true },
+    ])('discards pasted tag text when $name', async ({ lock, tagDisabled }) => {
+      const onValueChange = vi.fn()
+      function Lockable() {
+        const [locked, setLocked] = React.useState(false)
+        return (
+          <>
+            <Topics
+              rootProps={{ ...EDITABLE, onValueChange, ...(locked ? lock : {}) }}
+              options={{ edit: true, tagProps: { vue: { disabled: locked && tagDisabled } } }}
+            />
+            <button
+              onMouseDown={(event) => {
+                event.preventDefault()
+                setLocked(!locked)
+              }}
+            >
+              Toggle lock
+            </button>
+          </>
+        )
+      }
+      const { user } = await render(<Lockable />)
+      await focus(tag('vue'))
+      await user.keyboard('{Enter}')
+      await user.paste('nuxt')
+      expect(edit('vue').value).toBe('nuxt')
+
+      await user.click(button('Toggle lock'))
+      await user.click(button('After'))
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(queryEdit('vue')?.hidden ?? true).toBe(true)
+      expect(tags()).toEqual([...TOPICS])
+
+      await user.click(button('Toggle lock'))
+      expect(queryEdit('vue')?.hidden ?? true).toBe(true)
+      await focus(tag('vue'))
+      await user.keyboard('{Enter}')
+      expect(edit('vue').value).toBe('vue')
+    })
+
     it('Enter saves the new text, reason keyboard, and focuses the row', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(
@@ -1896,6 +1969,25 @@ describe('<TagsInput />', () => {
 
       expect(input()).toBeDisabled()
       expect(root()).toHaveAttribute('data-disabled')
+    })
+
+    it.each([
+      { name: 'read-only', lock: { readOnly: true } },
+      { name: 'disabled', lock: { disabled: true } },
+    ])('ignores a late composition input after becoming $name', async ({ lock }) => {
+      const onInputValueChange = vi.fn()
+      const rootProps = { defaultInputValue: 'a', onInputValueChange }
+      const { setProps } = await render(<Topics rootProps={rootProps} />)
+      await fireEvent.compositionStart(input(), { data: '' })
+      await setProps({ rootProps: { ...rootProps, ...lock } })
+      await inputText(input(), 'ab', { isComposing: true })
+      expect(onInputValueChange).not.toHaveBeenCalled()
+      expect(input()).toHaveValue('a')
+
+      // Locking the control can interrupt composition without a compositionend event.
+      await setProps({ rootProps })
+      await inputText(input(), 'ab,')
+      expect(tags()).toEqual([...TOPICS, 'ab'])
     })
 
     it('readOnly: Enter on text in the Input adds nothing and is not prevented', async () => {

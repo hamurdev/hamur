@@ -144,13 +144,12 @@ export class TagsInputController {
   readonly list: TagListController
   private root: HTMLElement | null = null
   private input: HTMLInputElement | null = null
-  private editInput: HTMLInputElement | null = null
+  #editInput: HTMLInputElement | null = null
   private readonly formReset = new DynamicFormReset(() => this.handleReset())
-  private editing: EditSession | null = null
+  #editing: EditSession | null = null
   private rejected: TagsInputError | null = null
   /** The input a composition runs in: a removed one ends without `compositionend` in Chromium. */
-  private composingInput: HTMLInputElement | null = null
-  private pasting = false
+  #composingInput: HTMLInputElement | null = null
   private focused = false
   private stateRevision = 0
   /** The tag that had focus when a failed action rolled the tags back. */
@@ -238,7 +237,7 @@ export class TagsInputController {
   }
 
   private get composing() {
-    return this.composingInput !== null && this.composingInput === this.input
+    return this.#composingInput !== null && this.#composingInput === this.input
   }
 
   setInputElement(element: HTMLInputElement | null) {
@@ -250,7 +249,14 @@ export class TagsInputController {
   }
 
   setEditInputElement(element: HTMLInputElement | null) {
-    this.editInput = element
+    this.#editInput = element
+    // A lock removes the editor without necessarily firing blur. Never resume its draft.
+    if (!element && this.#editing) {
+      // A framework may detach the same ref and immediately bind it again.
+      queueMicrotask(() => {
+        if (!this.#editInput) this.#editing = null
+      })
+    }
   }
 
   setStatusElement(element: HTMLElement | null) {
@@ -263,7 +269,7 @@ export class TagsInputController {
 
   private handleReset() {
     const params = this.getParams()
-    this.editing = null
+    this.#editing = null
     this.rejected = null
     if (!areTagsEqual(params.value, params.defaultValue)) {
       this.change(
@@ -298,7 +304,7 @@ export class TagsInputController {
 
   /** Whether the tag with this key is being edited. */
   isEditing(key: unknown) {
-    return this.editing != null && Object.is(this.editing.key, key)
+    return this.#editing != null && Object.is(this.#editing.key, key)
   }
 
   /** What a tag renders. */
@@ -309,7 +315,7 @@ export class TagsInputController {
   ): TagListTagInfo & { editing: boolean } {
     return {
       ...this.list.getTagInfo(key, { ...own, selectable: false }, initialTabStop),
-      editing: this.isEditing(key),
+      editing: !own.disabled && this.isEditing(key) && this.#canEdit(),
     }
   }
 
@@ -486,14 +492,13 @@ export class TagsInputController {
     }
   }
 
-  private canAdd() {
-    const params = this.getParams()
+  #canAdd(params = this.getParams()) {
     return !params.disabled && !params.readOnly
   }
 
   /** `actionsRef.add`: runs `text` through the rules as a list; returns whether a tag was added. */
   add = (text: string) => {
-    if (!this.canAdd()) {
+    if (!this.#canAdd()) {
       return false
     }
     const params = this.getParams()
@@ -520,22 +525,23 @@ export class TagsInputController {
     const event = toNativeEvent(rawEvent) as InputEvent
     const params = this.getParams()
     const target = (rawEvent.currentTarget ?? rawEvent.target) as HTMLInputElement
+    if (!this.#canAdd(params)) {
+      target.value = params.inputValue
+      return
+    }
     const text = target.value
-    const inputReason: TagsInputInputValueChangeReason = this.pasting
-      ? 'input-paste'
-      : 'input-change'
-    this.pasting = false
+    const inputReason = event.inputType === 'insertFromPaste' ? 'input-paste' : 'input-change'
     if (this.rejected) {
       this.setRejected(null)
     }
-    if (this.composing || event.isComposing || !this.canAdd()) {
+    if (this.composing || event.isComposing) {
       params.setInputValue(text, createChangeEventDetails(inputReason, event))
       return
     }
-    this.scan(text, inputReason, event)
+    this.#scan(text, inputReason, event)
   }
 
-  private scan(text: string, inputReason: TagsInputInputValueChangeReason, event: Event) {
+  #scan(text: string, inputReason: TagsInputInputValueChangeReason, event: Event) {
     const params = this.getParams()
     const { segments, rest } = splitTagText(text, params.delimiters, { list: false })
     if (segments.length === 0) {
@@ -555,57 +561,53 @@ export class TagsInputController {
   }
 
   onCompositionStart = () => {
-    this.composingInput = this.input
+    if (this.#canAdd()) this.#composingInput = this.input
+  }
+
+  cancelComposition() {
+    this.#composingInput = null
   }
 
   onCompositionEnd = (rawEvent: any) => {
-    this.composingInput = null
+    this.cancelComposition()
     const event = toNativeEvent(rawEvent)
     const target = (rawEvent.currentTarget ?? rawEvent.target) as HTMLInputElement | null
-    if (!target || !this.canAdd()) {
+    if (!target || !this.#canAdd()) {
       return
     }
     // The `input` event of the commit may come before `compositionend` (scanned here) or after it.
     if (target.value === this.getParams().inputValue) {
-      this.scan(target.value, 'input-change', event)
+      this.#scan(target.value, 'input-change', event)
     }
   }
 
-  /** A paste holding a delimiter or a line break is a list: every segment is complete. */
-  onPaste = (rawEvent: any) => {
-    const event = toNativeEvent(rawEvent) as ClipboardEvent
+  onPaste = (rawEvent: any) => this.#transfer(rawEvent, true)
+  onDrop = (rawEvent: any) => this.#transfer(rawEvent, false)
+
+  /** Paste replaces the selection, while drop appends to the current text. */
+  #transfer(rawEvent: any, paste: boolean) {
+    const event = toNativeEvent(rawEvent)
     const params = this.getParams()
-    const data = event.clipboardData?.getData('text/plain') ?? event.clipboardData?.getData('text')
-    if (!data || !this.canAdd()) {
-      return
-    }
-    if (!isTagList(data, params.delimiters)) {
-      this.pasting = true
-      return
-    }
+    if (event.defaultPrevented || !this.#canAdd(params)) return
+    const transfer = paste
+      ? (event as ClipboardEvent).clipboardData
+      : (event as DragEvent).dataTransfer
+    const data = transfer?.getData('text/plain') || transfer?.getData('text')
+    if (!data || !isTagList(data, params.delimiters)) return
     rawEvent.preventDefault()
     const input = this.input
     const current = input?.value ?? params.inputValue
+    if (!paste) {
+      this.#addList(current + data, 'drop', 'input-change', event, current)
+      return
+    }
     const start = input?.selectionStart ?? current.length
     const end = input?.selectionEnd ?? current.length
     const text = current.slice(0, start) + data + current.slice(end)
-    this.addList(text, 'input-paste', 'input-paste', event, current)
+    this.#addList(text, 'input-paste', 'input-paste', event, current)
   }
 
-  /** A drop of text holding a delimiter or a line break is a list. */
-  onDrop = (rawEvent: any) => {
-    const event = toNativeEvent(rawEvent) as DragEvent
-    const params = this.getParams()
-    const data = event.dataTransfer?.getData('text/plain') ?? event.dataTransfer?.getData('text')
-    if (!data || !this.canAdd() || !isTagList(data, params.delimiters)) {
-      return
-    }
-    rawEvent.preventDefault()
-    const current = this.input?.value ?? params.inputValue
-    this.addList(current + data, 'drop', 'input-change', event, current)
-  }
-
-  private addList(
+  #addList(
     text: string,
     reason: TagsInputChangeReason,
     inputReason: TagsInputInputValueChangeReason,
@@ -753,7 +755,7 @@ export class TagsInputController {
     const params = this.getParams()
     let value = params.value
     const text = this.input?.value ?? params.inputValue
-    if (params.addOnBlur && this.canAdd() && text.trim() !== '' && !this.composing) {
+    if (params.addOnBlur && this.#canAdd() && text.trim() !== '' && !this.composing) {
       const { segments } = splitTagText(text, params.delimiters, { list: true })
       value =
         this.runGesture({
@@ -802,15 +804,15 @@ export class TagsInputController {
     return applied
   }
 
-  private indexOfKey(key: unknown) {
+  #indexOfKey(key: unknown) {
     return this.list.getOrdered().findIndex((entry) => Object.is(entry.getMeta().key, key))
   }
 
   private toValueDetails(details: GridListMoveDetails): GridListMoveDetails<string> {
     const params = this.getParams()
     return {
-      items: details.items.map((key) => params.value[this.indexOfKey(key)]),
-      target: params.value[this.indexOfKey(details.target)],
+      items: details.items.map((key) => params.value[this.#indexOfKey(key)]),
+      target: params.value[this.#indexOfKey(details.target)],
       position: details.position,
     }
   }
@@ -825,8 +827,8 @@ export class TagsInputController {
     eventDetails: ChangeEventDetails<GridListMoveReason>,
   ) => {
     const params = this.getParams()
-    const indices = details.items.map((key) => this.indexOfKey(key))
-    const target = this.indexOfKey(details.target)
+    const indices = details.items.map((key) => this.#indexOfKey(key))
+    const target = this.#indexOfKey(details.target)
     if (indices.includes(-1) || target === -1) {
       eventDetails.cancel()
       return
@@ -885,10 +887,14 @@ export class TagsInputController {
   // Editing
   // -------------------------------------------------------------------------------------------
 
+  #canEdit(params = this.getParams()) {
+    return params.editable && this.#canAdd(params)
+  }
+
   /** Opens TagEditInput on the tag at `index`, focused with its text selected. */
   startEdit(index: number) {
     const params = this.getParams()
-    if (!params.editable || params.disabled || params.readOnly) {
+    if (!this.#canEdit(params)) {
       return
     }
     const entry = this.list.getOrdered()[index]
@@ -899,9 +905,9 @@ export class TagsInputController {
     if (meta.disabled) {
       return
     }
-    this.editing = { key: meta.key, previous: params.value[index] ?? String(meta.value) }
+    this.#editing = { key: meta.key, previous: params.value[index] ?? String(meta.value) }
     params.flush(() => this.notify())
-    const input = this.editInput
+    const input = this.#editInput
     if (input) {
       input.focus()
       input.select()
@@ -933,26 +939,34 @@ export class TagsInputController {
     rawEvent.preventDefault()
     rawEvent.stopPropagation()
     if (action === 'commit') {
-      this.saveEdit('keyboard', event, true)
+      this.#saveEdit('keyboard', event, true)
     } else {
-      this.finishEdit(true)
+      this.#finishEdit(true)
     }
   }
 
   onEditBlur = (rawEvent: any) => {
-    if (this.editing && !this.lostFocus) {
-      this.saveEdit('input-blur', toNativeEvent(rawEvent), false)
+    if (!this.#editing || this.lostFocus) return
+    const event = toNativeEvent(rawEvent) as FocusEvent
+    // Chromium can blur a focused editor just before Angular removes it on lock.
+    if (!event.relatedTarget) {
+      const input = this.#editInput
+      queueMicrotask(() => {
+        if (input && input === this.#editInput) this.#saveEdit('input-blur', event, false)
+      })
+      return
     }
+    this.#saveEdit('input-blur', event, false)
   }
 
   /** Closes the edit; with `focusRow`, focus goes back to the tag first. */
-  private finishEdit(focusRow: boolean) {
-    const edit = this.editing
+  #finishEdit(focusRow: boolean) {
+    const edit = this.#editing
     if (!edit) {
       return -1
     }
-    const index = this.indexOfKey(edit.key)
-    this.editing = null
+    const index = this.#indexOfKey(edit.key)
+    this.#editing = null
     if (focusRow && index !== -1) {
       this.list.getOrdered()[index].element.focus()
     }
@@ -960,22 +974,26 @@ export class TagsInputController {
     return index
   }
 
-  private saveEdit(reason: TagsInputChangeReason, event: Event, fromEnter: boolean) {
-    const edit = this.editing
-    const input = this.editInput
+  #saveEdit(reason: TagsInputChangeReason, event: Event, fromEnter: boolean) {
+    const edit = this.#editing
+    const input = this.#editInput
     const params = this.getParams()
     if (!edit) {
       return
     }
-    const index = this.indexOfKey(edit.key)
+    const index = this.#indexOfKey(edit.key)
+    if (!this.#canEdit(params) || this.list.getOrdered()[index]?.getMeta().disabled) {
+      this.#finishEdit(false)
+      return
+    }
     const text = (input?.value ?? edit.previous).trim()
     if (index === -1 || text === edit.previous) {
-      this.finishEdit(fromEnter)
+      this.#finishEdit(fromEnter)
       return
     }
     const count = this.list.size
     if (text === '') {
-      this.finishEdit(fromEnter)
+      this.#finishEdit(fromEnter)
       const focus = getFocusAfterTagRemoval({ index, removed: [index], count })
       this.list.removeTags([index], reason, event, fromEnter ? focus : null)
       return
@@ -1001,11 +1019,11 @@ export class TagsInputController {
       if (fromEnter) {
         input?.select()
       } else {
-        this.finishEdit(false)
+        this.#finishEdit(false)
       }
       return
     }
-    this.finishEdit(fromEnter)
+    this.#finishEdit(fromEnter)
     const applied = this.change(
       result.value,
       createTagsInputChangeDetails(reason, event, {
@@ -1429,6 +1447,7 @@ function createApi(context: {
           if (actions) actions.current = { add: (text) => controller.add(text) }
         }
         const next = isDisabled(view(), current)
+        if (next || current.readOnly) controller.cancelComposition()
         if (next !== disabled) {
           disabled = next
           track(false)
