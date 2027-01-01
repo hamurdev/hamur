@@ -451,15 +451,23 @@ describe('<DatePicker />', () => {
       expect(seg('day')).toHaveFocus()
     })
 
-    it('returns focus to the trigger if the opening segment becomes disabled', async () => {
+    it.each([
+      { target: 'segment', attribute: 'disabled', fallback: true },
+      { target: 'segment', attribute: 'inert', fallback: true },
+      { target: 'parent', attribute: 'inert', fallback: true },
+      { target: 'segment', attribute: 'readonly', fallback: false },
+    ])('restores focus when the opening $target becomes $attribute', async (entry) => {
+      const { target, attribute, fallback } = entry
       const { user } = await render(<Picker />)
       await focus('day')
       await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
       await waitFor(() => expect(cell(TODAY)).toHaveFocus())
-      seg('day').disabled = true
+      const segment = seg('day')
+      const element = target === 'parent' ? segment.parentElement! : segment
+      element.setAttribute(attribute, '')
       await user.keyboard('{Escape}')
       await waitFor(() => expect(dialog()).toBe(null))
-      expect(trigger()).toHaveFocus()
+      expect(fallback ? trigger() : segment).toHaveFocus()
     })
 
     it('returns focus to the trigger when it was opened from the trigger even if a segment had focus before', async () => {
