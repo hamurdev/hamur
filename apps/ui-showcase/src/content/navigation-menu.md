@@ -4,6 +4,8 @@
 
 A collection of links and menus for website navigation. Triggers open panels of links that share one popup, which resizes and animates between them.
 
+Set the Root's `value` to an item's value to open it, or to `null` to keep the menu closed. The Root uses `defaultValue` only when `value` is omitted or `undefined`.
+
 ## Pattern
 
 Disclosure navigation (a list of links and buttons that show panels)

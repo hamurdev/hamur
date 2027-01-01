@@ -66,7 +66,7 @@ export function injectCompositeItem(owner: { index(): number | undefined }): Par
     replaced: ['tabindex'],
     props: () => ({
       key,
-      guess: owner.index() === undefined ? guessCompositeIndex(instanceOf(root), key) : undefined,
+      guess: guessCompositeIndex(instanceOf(root), key, owner.index()),
     }),
   }
 }

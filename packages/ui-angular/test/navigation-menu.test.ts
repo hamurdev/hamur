@@ -1,14 +1,15 @@
 import { Component, signal } from '@angular/core'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { NavigationMenu } from '../src/navigation-menu'
 import type {
+  NavigationMenuRoot,
   NavigationMenuRootActions,
   NavigationMenuValueChangeEvent,
 } from '../src/navigation-menu'
 import { fireEvent, isJSDOM, render, screen, waitFor } from './helpers'
 
 const TEMPLATE = `
-  <nav hamurNavigationMenuRoot data-testid="root" [value]="value()!" [defaultValue]="defaultValue!"
+  <nav hamurNavigationMenuRoot data-testid="root" [value]="value()" [defaultValue]="defaultValue"
     [delay]="0" [closeDelay]="0" [actionsRef]="actionsRef" (valueChange)="onValueChange($event)">
     <ul hamurNavigationMenuList data-testid="list">
       <li hamurNavigationMenuItem value="one">
@@ -179,9 +180,13 @@ describe('NavigationMenu smoke', () => {
     )
   })
 
-  it('follows the controlled value', async () => {
-    const { Host, onValueChange } = create({ controlled: true })
+  it('follows a nullable controlled value even with a default item', async () => {
+    expectTypeOf<string | null>().toMatchTypeOf<ReturnType<NavigationMenuRoot['value']>>()
+    expectTypeOf<string | null>().toMatchTypeOf<ReturnType<NavigationMenuRoot['defaultValue']>>()
+    const { Host, onValueChange } = create({ controlled: true, defaultValue: 'one' })
     const { component, flush } = await render(Host)
+    expect(screen.getByTestId('trigger-1')).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByTestId('content-1')).toBeNull()
     component.value.set('two')
     await flush()
     await waitFor(() => expect(screen.getByTestId('content-2')).toBeInTheDocument())

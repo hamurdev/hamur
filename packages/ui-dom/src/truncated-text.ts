@@ -208,8 +208,9 @@ const SEPARATOR = ' · '
 interface OwnedText {
   element(): Element | null
   measure(): void
-  /** The whole string while its tooltip may open, else null. */
+  /** The string contributed to the shared tooltip, even when controlled closed. */
   shown(): string | null
+  canLead(): boolean
   open(): boolean
   /** Whether its tooltip is open with the strings of its owner. */
   leads(): boolean
@@ -243,7 +244,9 @@ function createOwner(owner: Element) {
       .map((text) => text.shown())
       .join(SEPARATOR)
   const show = () => {
-    lead = cut().at(0) ?? null
+    const candidates = cut()
+    // If all are controlled closed, still let the first request an open from its owner.
+    lead = candidates.find((text) => text.canLead()) ?? candidates.at(0) ?? null
     if (!lead) return
     reached = true
     handOver = false
@@ -414,6 +417,7 @@ function createTruncatedTextRuntime(kernel: PopupKernel) {
     element: () => text.element,
     measure: () => text.observation?.measure(),
     shown: () => (state.truncated && !options().disabled ? text.whole : null),
+    canLead: () => options().open !== false,
     open: () => Boolean(state.open),
     leads: () => Boolean(state.open && text.shared),
     refresh() {
@@ -453,6 +457,8 @@ function createTruncatedTextRuntime(kernel: PopupKernel) {
       if (shown) text.measured = true
       setOwner(owner === element ? null : owner)
       const led = owned.leads()
+      // Only a tooltip closed by fitting may reopen during this focus. Respect Escape.
+      if (!truncated && state.open) text.focused = false
       instance.batch(() => {
         kernel.set('truncated', truncated)
         if (truncated) {

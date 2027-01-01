@@ -72,6 +72,24 @@ describe('NavigationMenu through bindPart', () => {
   }
 
   describe('asleep', () => {
+    it('keeps a controlled null closed despite a default item until the owner opens it', () => {
+      const { instance, triggers, popup } = setup({ value: null, defaultValue: 'one' })
+      expect(instance.awake).toBe(false)
+      expect(instance.state.open).toBe(false)
+      expect(instance.state.value.value).toBeNull()
+      expect(instance.state.contentMounted.has('one')).toBe(false)
+      expect(instance.state.contentStarting.has('one')).toBe(false)
+      expect(triggers.map((trigger) => trigger.getAttribute('aria-expanded'))).toEqual([
+        'false',
+        'false',
+      ])
+      expect(popup.isConnected).toBe(false)
+
+      instance.update({ value: 'two', defaultValue: 'one' })
+      expect(instance.awake).toBe(true)
+      expect(triggers[1].getAttribute('aria-expanded')).toBe('true')
+    })
+
     it('adds no document listener for 100 closed menus, and the first press opens one', () => {
       const added = vi.spyOn(document, 'addEventListener')
       const menus = Array.from({ length: 100 }, () => setup())

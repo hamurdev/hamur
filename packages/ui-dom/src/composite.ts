@@ -93,18 +93,31 @@ function gridOf(options: CompositeOptions) {
 const sameIndices = (a: number[], b: number[]) =>
   a.length === b.length && a.every((index, at) => b[at] === index)
 
-const guesses = new WeakMap<AnyInstance, Map<unknown, number>>()
+const guesses = new WeakMap<
+  AnyInstance,
+  { indices: Map<unknown, number>; used: Set<number>; next: number }
+>()
 
 /**
- * An item's index from the order its renderer first renders it in, until the first map applies:
- * so the server and the first client render put the tab stop on the item at the default index.
+ * Reserve each index on the first render. A later explicit item cannot change markup already
+ * emitted for an earlier item, so the first map gives explicit indices their final priority.
  */
-export function guessCompositeIndex(instance: AnyInstance, key: unknown) {
+export function guessCompositeIndex(instance: AnyInstance, key: unknown, index?: number) {
   if ((instance.state as { mapped?: boolean }).mapped) return undefined
   let order = guesses.get(instance)
-  if (!order) guesses.set(instance, (order = new Map()))
-  if (!order.has(key)) order.set(key, order.size)
-  return order.get(key)
+  if (!order) {
+    order = { indices: new Map(), used: new Set(), next: 0 }
+    guesses.set(instance, order)
+  }
+  const { indices, used } = order
+  if (indices.has(key)) return indices.get(key)
+  if (index === undefined || used.has(index)) {
+    while (used.has(order.next)) order.next += 1
+    index = order.next
+  }
+  used.add(index)
+  indices.set(key, index)
+  return index
 }
 
 /** The item's own props with their defaults: `part.props` in `on` and `bind` are as rendered. */
@@ -119,9 +132,9 @@ const on = (value: boolean) => (value ? '' : undefined)
 function itemTabIndex(state: View, options: CompositeOptions, props: CompositeItemPartProps) {
   if (isCompositeItemSkipped(props)) return '-1'
   if (state.mapped) return state.tabStop.is(props.key) ? '0' : '-1'
-  const index = props.index ?? props.guess
+  const index = props.guess ?? props.index
   const highlighted = options.highlightedIndex ?? options.defaultHighlightedIndex
-  return index === highlighted ? '0' : '-1'
+  return index === highlighted && !options.disabledIndices?.includes(highlighted) ? '0' : '-1'
 }
 
 /**
@@ -166,7 +179,8 @@ export const compositePrimitive = /* @__PURE__ */ definePrimitive({
   api: (context): Pick<CompositeApi, 'mapChanged'> => ({
     mapChanged(map) {
       const options = context.options as CompositeOptions
-      options.onMapChange?.(map as Map<Element, CompositeMapEntry<any>>)
+      // The public map is mutable. Keep the registry and its entry fields private.
+      options.onMapChange?.(new Map(Array.from(map, ([element, entry]) => [element, { ...entry }])))
       if (gridOf(options)) checkCompositeItemSizes(options.itemSizes, map.size)
       const next = getCompositeDisabledIndices(map.values())
       if (!sameIndices(next, context.state.derivedDisabledIndices)) {

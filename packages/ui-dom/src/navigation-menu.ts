@@ -37,30 +37,35 @@ const navigationMenuOptions = /* @__PURE__ */ defineOptions({
 
 type Options = ResolvedOptions<typeof navigationMenuOptions>
 
-const initialValue = (options: Options) => options.value ?? options.defaultValue ?? null
+const initialValue = (options: { value?: unknown; defaultValue?: unknown }) =>
+  options.value === undefined ? (options.defaultValue ?? null) : options.value
 
-export const navigationMenuState = (options: Options) => ({
-  ...popupRuntimeState(initialValue(options) != null, {}),
-  // A menu open from the start shows without its transition (the runtime's `instant`), on the
-  // server too, where an in-place Positioner is written.
-  instant: initialValue(options) != null ? '' : undefined,
-  /** The value of the open item, read per item as `.is(key)`. */
-  value: keyed<unknown>(initialValue(options)),
-  /** Whether this root is nested in another navigation menu's content. */
-  nested: options.renderer?.parent != null,
-  activationDirection: null as string | null,
-  viewportInert: false,
-  /** Whether a positioner is rendered: a viewport without one is inline in a parent's content. */
-  positioned: false,
-  /**
-   * The items whose content is mounted, entering, leaving or holds focus. An item open from the
-   * start is mounted and entering in the first render, as the runtime writes it on building.
-   */
-  contentMounted: keyed<unknown>(initialValue(options) != null ? [initialValue(options)] : []),
-  contentStarting: keyed<unknown>(initialValue(options) != null ? [initialValue(options)] : []),
-  contentEnding: keyed<unknown>([]),
-  contentFocused: keyed<unknown>([]),
-})
+export const navigationMenuState = (options: Options) => {
+  const initial = initialValue(options)
+  const open = initial != null
+  return {
+    ...popupRuntimeState(open, {}),
+    // A menu open from the start shows without its transition (the runtime's `instant`), on the
+    // server too, where an in-place Positioner is written.
+    instant: open ? '' : undefined,
+    /** The value of the open item, read per item as `.is(key)`. */
+    value: keyed<unknown>(initial),
+    /** Whether this root is nested in another navigation menu's content. */
+    nested: options.renderer?.parent != null,
+    activationDirection: null as string | null,
+    viewportInert: false,
+    /** Whether a positioner is rendered: a viewport without one is inline in a parent's content. */
+    positioned: false,
+    /**
+     * The items whose content is mounted, entering, leaving or holds focus. An item open from the
+     * start is mounted and entering in the first render, as the runtime writes it on building.
+     */
+    contentMounted: keyed<unknown>(open ? [initial] : []),
+    contentStarting: keyed<unknown>(open ? [initial] : []),
+    contentEnding: keyed<unknown>([]),
+    contentFocused: keyed<unknown>([]),
+  }
+}
 
 type View = StateView<ReturnType<typeof navigationMenuState>>
 
@@ -121,7 +126,7 @@ export const navigationMenuPrimitive = /* @__PURE__ */ definePrimitive({
   ],
   state: navigationMenuState,
   asleep: (options: { value?: unknown; defaultValue?: unknown; actionsRef?: unknown }) =>
-    (options.value ?? options.defaultValue) == null && options.actionsRef == null,
+    initialValue(options) == null && options.actionsRef == null,
   api: /* @__PURE__ */ retainedRuntime(createNavigationMenuRuntime),
   slots: (slot) => ({
     root: slot({
