@@ -408,10 +408,13 @@ export class ComboboxInputController {
     }
 
     if (params.chips) {
+      // An empty custom input can only be at the start, even without selection APIs.
+      const empty = input.value === ''
       const chipFocus = getInputChipFocusIndex({
         key: event.key,
         direction: params.direction,
-        selectionStart: input.selectionStart,
+        selectionStart: empty ? 0 : input.selectionStart,
+        selectionEnd: empty ? 0 : input.selectionEnd,
         selectedCount: selectedValue.length,
         renderedChipsCount: params.chips.length,
       })

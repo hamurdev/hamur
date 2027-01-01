@@ -113,7 +113,8 @@ export function orderSources<Source extends CitationSource>(
   sources: readonly Source[],
   references: CitationReferences,
 ): Source[] {
-  const byId = new Map(sources.map((source) => [source.id, source]))
+  const byId = new Map<string, Source>()
+  for (const source of sources) if (!byId.has(source.id)) byId.set(source.id, source)
   const ordered = new Set<Source>()
   for (const id of references.flatMap((reference) => readReference(reference).sources ?? [])) {
     const source = byId.get(id)

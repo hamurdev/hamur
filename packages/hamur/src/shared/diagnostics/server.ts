@@ -3203,6 +3203,14 @@ export const DIAGNOSTICS = {
     cause: "A server plugin is still starting. An in-process request to a route must wait until all plugins finish.",
     fix: "Share a server function with the route or call $fetch after setup. Without async context, this applies to every local call that would wait for the plugin.",
   },
+  HAMUR_E2495: {
+    title: "links of defineEntities read the resource of a single check",
+    message:
+      'links of defineEntities read "resource", which is now "resources", the list of the resources this call checks',
+    cause:
+      "`links` of `defineEntities` read, destructured or spread `resource` of its request. One call of `links` now serves every resource a check asks about.",
+    fix: "Filter the links of a template with `resource == ?resource` by the ids of `resources`, and return all of them when `resources` is absent. Never filter those of a template with `resource in ?resource`: they name a folder, for example, not the checked resource. Return a link without a `resource` only when it holds for all of them.",
+  },
   HAMUR_E2496: {
     title: "A storage did not answer the cache",
     message: "storage {name} did not answer the cache within 3 s",

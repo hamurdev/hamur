@@ -15,7 +15,7 @@ import type {
   ColorModeState,
   ColorModeValue,
 } from '@hamur/ui-core'
-import { createMediaQuerySource } from './media-query'
+import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { createStoredValue } from './stored-value'
 
 export interface ColorMode {
@@ -31,42 +31,36 @@ export interface ColorMode {
   destroy: () => void
 }
 
-const isSameState = (a: ColorModeState, b: ColorModeState) =>
-  a.preference === b.preference && a.mode === b.mode && a.systemMode === b.systemMode
+function setAttribute(element: Element, name: string, value: string) {
+  if (element.getAttribute(name) !== value) element.setAttribute(name, value)
+}
 
 function writeRoot(settings: ColorModeSettings, state: ColorModeState) {
   const doc = document
   const mode = state.mode as ColorModeValue
   const root = doc.documentElement
-  root.setAttribute('data-color-mode', mode)
-  root.setAttribute('data-color-mode-preference', state.preference)
+  setAttribute(root, 'data-color-mode', mode)
+  setAttribute(root, 'data-color-mode-preference', state.preference)
   for (const name of settings.darkClasses) root.classList.toggle(name, mode === 'dark')
-  root.style.colorScheme = mode
+  if (root.style.colorScheme !== mode) root.style.colorScheme = mode
   if (!settings.themeColor) return
-  let metas: ArrayLike<HTMLMetaElement> = doc.querySelectorAll<HTMLMetaElement>(
-    'meta[name="theme-color"]',
-  )
+  const metas = [...doc.querySelectorAll('meta[name="theme-color"]')]
   if (metas.length === 0) {
     const meta = doc.createElement('meta')
     meta.name = 'theme-color'
     doc.head.append(meta)
-    metas = [meta]
+    metas.push(meta)
   }
-  for (const meta of Array.from(metas)) meta.content = settings.themeColor[mode]
+  for (const meta of metas) setAttribute(meta, 'content', settings.themeColor[mode])
 }
 
 /** The document's color mode: the reader's choice, kept, and in step with the system and other tabs. */
 export function createColorMode(options: ColorModeOptions = {}): ColorMode {
   const settings = getColorModeSettings(options)
-  const serverSnapshots = new Map<ColorModePreference, ColorModeState>()
+  const serverSnapshots: Partial<Record<ColorModePreference, ColorModeState>> = {}
   const getServerSnapshot = (serverPreference?: ColorModePreference | null) => {
     const preference = parseColorModePreference(serverPreference) ?? settings.defaultPreference
-    let snapshot = serverSnapshots.get(preference)
-    if (!snapshot) {
-      snapshot = resolveColorMode(settings, preference, undefined)
-      serverSnapshots.set(preference, snapshot)
-    }
-    return snapshot
+    return (serverSnapshots[preference] ??= resolveColorMode(settings, preference, undefined))
   }
 
   if (typeof document === 'undefined') {
@@ -81,9 +75,9 @@ export function createColorMode(options: ColorModeOptions = {}): ColorMode {
   }
 
   const stored = createStoredValue(window, settings, parseColorModePreference)
-  const system = createMediaQuerySource(COLOR_MODE_QUERY)
+  const system = window.matchMedia?.(COLOR_MODE_QUERY)
   const resolve = (preference: ColorModePreference | null) =>
-    resolveColorMode(settings, preference, system.getSnapshot() ? 'dark' : 'light')
+    resolveColorMode(settings, preference, system?.matches ? 'dark' : 'light')
   const store = new Store(resolve(stored.read()))
   writeRoot(settings, store.state)
 
@@ -96,7 +90,10 @@ export function createColorMode(options: ColorModeOptions = {}): ColorMode {
   ) => {
     const next = resolve(preference)
     writeRoot(settings, next)
-    if (isSameState(next, store.state)) return
+    // The preference and system mode determine the mode for this store's fixed settings.
+    if (next.preference === store.state.preference && next.systemMode === store.state.systemMode) {
+      return
+    }
     store.setState(next)
     if (store.state !== next) return
     options.onColorModeChange?.(
@@ -105,9 +102,11 @@ export function createColorMode(options: ColorModeOptions = {}): ColorMode {
     )
   }
 
-  const stopSystem = system.subscribe((event?: Event) =>
-    show(store.state.preference, REASONS.media, event),
-  )
+  const stopSystem =
+    system &&
+    addEventListener(system, 'change', (event) =>
+      show(store.state.preference, REASONS.media, event),
+    )
   const stopStored = stored.watch((preference, event) => show(preference, REASONS.storage, event))
 
   return {
@@ -123,7 +122,7 @@ export function createColorMode(options: ColorModeOptions = {}): ColorMode {
     },
     destroy() {
       active = false
-      stopSystem()
+      stopSystem?.()
       stopStored()
     },
   }

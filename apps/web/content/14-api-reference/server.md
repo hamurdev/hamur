@@ -1760,7 +1760,7 @@ class JWTError extends Error {
 
 Then come `exp`, `nbf` (both with `clockTolerance` seconds, default 0), `maxAge` against `iat`, `issuer`, `audience` (a token without `aud` fails when `audience` is given, and a token with `aud` fails when it is not), `subject`, `requiredClaims` and the header `typ` (case-insensitive, an `application/` prefix ignored). Every failure throws a `JWTError` whose message is `JWT <code>: <detail>`.
 
-With `{ jwksUri }` the set is fetched over https (or http on `localhost`, `127.0.0.1`, `[::1]`; else `TypeError: jwksUri must be an https URL`), within 5 s and 64 KB, without following a redirect, and kept in the `cache` storage mount for `cacheTtl` seconds (default 600). A token with a `kid` the set does not have fetches the set again at most once per URL per 60 s, then fails with `key`. A failed fetch is also retried at most once per 60 s, and the last set fetched keeps serving for up to an hour past `cacheTtl` while the URL fails. Symmetric (`oct`) keys in a set are ignored.
+With `{ jwksUri }` the set is fetched over https (or http on `localhost`, `127.0.0.1`, `[::1]`; else `TypeError: jwksUri must be an https URL`), within 5 s and 64 KB, without following a redirect, and kept in the `cache` storage mount for `cacheTtl` seconds (default 600). Once 80% of `cacheTtl` has passed, and at least 60 s since the last fetch, the next verification fetches the set again in the background and uses the set in hand. A token with a `kid` the set does not have fetches the set again at most once per URL per 60 s, then fails with `key`. A failed fetch is also retried at most once per 60 s, and the last set fetched keeps serving for up to an hour past `cacheTtl` while the URL fails. A verification past `cacheTtl` waits for the fetch, except within 65 s of the end of the last fetch, when it uses the last set. On `aws-lambda`, `lambda-edge`, `azure-functions`, `azure-swa`, `stormkit` and `edgeone-pages`, which finish the work of `waitUntil` before the answer ends, outside a request and with `server.asyncContext: false` and tracing off, nothing is fetched in the background: a verification past `cacheTtl` waits for the fetch, except in the 60 s after the last one. A fetch counts as ended 5 s after its start at the latest. Symmetric (`oct`) keys in a set are ignored.
 
 ### `requireJWT`
 
@@ -2107,7 +2107,7 @@ interface EntityData<T extends EntityTypeName> {
 }
 type LinkSource = (request: {
   principal: EntityRef
-  resource?: EntityRef
+  resources?: readonly EntityRef[]
   resourceType: string
   event: HamurEvent
 }) => Promise<Iterable<{ template: string; principal?: EntityRef; resource?: EntityRef }>>
@@ -2127,14 +2127,21 @@ permit (principal == ?principal, action == Action::"view", resource == ?resource
 ```
 
 ```ts
-async links({ principal, resource, resourceType }) {
+async links({ principal, resources, resourceType }) {
   if (resourceType !== "Document") return []
-  const rows = await sharesOf(principal.id, resource?.id) // every share of the person when there is no resource
+  const ids = resources?.map((resource) => resource.id)
+  const rows = await sharesOf(principal.id, ids) // every share of the person when there are no ids
   return rows.map((row) => ({ template: "doc-share", principal, resource: { type: "Document", id: row.document_id } }))
 }
 ```
 
-It runs once per check. [`authorizedWhere`](#authorizedwhere) calls it once for the whole list, without `resource`, so it must then return the links of every resource of `resourceType`; only then does the list hold the rows `canEach` allows. `template` is the template's id, its `@id` or `<file>:<line>`, and a link gives exactly the slots its template has. Anything else fails the check with a 500, for example `template link names "doc-owner", which is not a template`; so does a `links` that throws. `explain` and the log name a linked policy by its template.
+It runs once per call for each principal and resource type: `resources` holds the distinct resources of `resourceType` the call still has to decide, one for `can` and `authorize`, all of them for `canEach` and for `exposeDecisions` with all its actions. Two calls never share an answer, and a call whose decisions the request has already made does not ask. [`authorizedWhere`](#authorizedwhere) calls it once for the whole list, without `resources`, so it must then return the links of every resource of `resourceType`; only then does the list hold the rows `canEach` allows.
+
+A link holds for every resource of the call that its slots fit, so a link of a template without `?resource` holds for every one its policy covers. A link of a template with `resource == ?resource` to a resource that was not asked about changes nothing; with `resource in ?resource`, a link to a folder holds for the documents in it, whether or not the folder was asked about.
+
+Reading `resource`, the single resource of Hamur 0.8, fails the check with [HAMUR_E2495](/errors/HAMUR_E2495): `links of defineEntities read "resource", which is now "resources", the list of the resources this call checks`. Destructuring it or spreading the request reads it too.
+
+`template` is the template's id, its `@id` or `<file>:<line>`, and a link gives exactly the slots its template has. Anything else fails the check with a 500, for example `template link names "doc-owner", which is not a template`; so does a `links` that throws. `explain` and the log name a linked policy by its template.
 
 ### `getPrincipal`
 

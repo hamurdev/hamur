@@ -129,8 +129,8 @@ export class JsonTreeViewController {
   private warned = new Set<JsonTreeViewWarningKind>()
   private root: HTMLElement | null = null
   private matchTimeout = new Timeout()
-  private lastQuery = ''
-  private lastQueryTarget: JsonTreeViewQueryTarget | null = null
+  #lastSearch: unknown[] = []
+  #attachment = 0
   private highlighted: JsonTreeViewNode | null = null
   private disposed = false
 
@@ -319,6 +319,7 @@ export class JsonTreeViewController {
       return
     }
     this.root?.removeEventListener('keydown', this.handleKeyDown)
+    this.#attachment += 1
     this.root = element
     if (element) {
       this.disposed = false
@@ -380,30 +381,24 @@ export class JsonTreeViewController {
 
   private copy(node: JsonTreeViewNode, win: Window) {
     const params = this.getParams()
-    let text: string
+    const attachment = this.#attachment
+    let text = ''
+    const settle = (failure: ClipboardFailure | null) => {
+      if (attachment !== this.#attachment) return
+      const current = this.getParams()
+      current.announce(failure ? current.labels.copyFailed : current.labels.copied)
+      current.onItemCopy?.({ node, text, failure })
+    }
     try {
       text = params.getCopyText ? params.getCopyText(node) : getJsonTreeViewCopyText(node)
     } catch {
-      this.settle(node, '', 'value-error')
-      return
+      return settle('value-error')
     }
-    if (!isClipboardWriteSupported(win)) {
-      this.settle(node, text, 'unsupported')
-      return
-    }
+    if (!isClipboardWriteSupported(win)) return settle('unsupported')
     writeClipboardValue(win, text).then(
-      () => this.settle(node, text, null),
-      (rejection) => this.settle(node, text, getClipboardWriteFailure(rejection).failure),
+      () => settle(null),
+      (rejection) => settle(getClipboardWriteFailure(rejection).failure),
     )
-  }
-
-  private settle(node: JsonTreeViewNode, text: string, failure: ClipboardFailure | null) {
-    if (this.disposed) {
-      return
-    }
-    const params = this.getParams()
-    params.announce(failure ? params.labels.copyFailed : params.labels.copied)
-    params.onItemCopy?.({ node, text, failure })
   }
 
   // -------------------------------------------------------------------------------------------
@@ -447,24 +442,25 @@ export class JsonTreeViewController {
 
   /**
    * Call after every render: the highlighted node is reported `null` once it is no longer
-   * rendered, or again when a new value rebuilt it; a changed query or `queryTarget` restarts the count, which is
+   * rendered, or again when a new value rebuilt it; a changed query, target or match count restarts the delay. The count is
    * announced and reported `JSON_TREE_VIEW_MATCH_DELAY` after the last change; a cleared query empties the status.
    */
   sync() {
-    if (!this.disposed) {
-      this.syncHighlight()
-    }
-    const { query, queryTarget } = this.getParams()
-    const previousTarget = this.lastQueryTarget
-    this.lastQueryTarget = queryTarget
-    const targetChanged = previousTarget !== null && previousTarget !== queryTarget
-    if (query === this.lastQuery && !(targetChanged && query !== '')) {
+    if (this.disposed) return
+    this.syncHighlight()
+    const params = this.getParams()
+    const { query, queryTarget } = params
+    const search = query ? [query, queryTarget, params.getMatchCount()] : []
+    if (
+      search.length === this.#lastSearch.length &&
+      search.every((entry, index) => entry === this.#lastSearch[index])
+    ) {
       return
     }
-    this.lastQuery = query
+    this.#lastSearch = search
     this.matchTimeout.clear()
-    if (query === '') {
-      this.getParams().clearStatus?.()
+    if (!query) {
+      params.clearStatus?.()
       return
     }
     this.matchTimeout.start(JSON_TREE_VIEW_MATCH_DELAY, () => {
@@ -481,6 +477,7 @@ export class JsonTreeViewController {
   /** Removes the `keydown` listener and the timer; a pending copy no longer reports. */
   dispose() {
     this.disposed = true
+    this.#lastSearch = []
     this.matchTimeout.clear()
     this.setRootElement(null)
   }

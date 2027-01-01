@@ -544,7 +544,8 @@ export function mapColorToGamut(color: Color, gamut: ColorGamut): Color {
     return clipped
   }
   let low = 0
-  let high = chroma
+  // Non-finite chroma (including conversion overflow) cannot shrink by bisection.
+  let high = Number.isFinite(chroma) ? chroma : 1
   let lowInGamut = true
   while (high - low > GAMUT_EPSILON) {
     const middle = (low + high) / 2
@@ -794,6 +795,11 @@ type Accepts = { number?: number; percentage?: number; angle?: boolean }
 
 /** A component's value: a number times `number`, a percentage times `percentage` / 100. */
 function read(component: Component, accepts: Accepts): number | null {
+  const value = readComponent(component, accepts)
+  return Number.isFinite(value) ? value : null
+}
+
+function readComponent(component: Component, accepts: Accepts) {
   switch (component.type) {
     case 'none':
       return 0
@@ -1021,7 +1027,8 @@ function hexByte(value: number) {
 }
 
 function withAlpha(body: string, alpha: number) {
-  return alpha < 1 ? `${body} / ${round(alpha, 2)}` : body
+  const rounded = round(alpha, 2)
+  return rounded < 1 ? `${body} / ${rounded}` : body
 }
 
 const FORMAT_SPACES: Record<ColorFormat, ColorSpaceName> = {
@@ -1105,7 +1112,8 @@ export function formatColor(
   switch (format) {
     case 'hex': {
       const body = `#${hexByte(c[0])}${hexByte(c[1])}${hexByte(c[2])}`
-      return alpha < 1 ? `${body}${hexByte(alpha)}` : body
+      const opacity = hexByte(alpha)
+      return opacity === 'ff' ? body : body + opacity
     }
     case 'rgb':
       return `rgb(${withAlpha(`${toByte(c[0])} ${toByte(c[1])} ${toByte(c[2])}`, alpha)})`
@@ -1575,12 +1583,22 @@ export function getColorDescription(
     chroma: parts.chroma ? words[parts.chroma] : '',
     hue: words[parts.hue],
   })
-  if (color.alpha >= 1) {
-    return name
-  }
-  return fillTemplate(words.transparentColorName, {
+  return withTransparency(name, color.alpha, words.transparentColorName, locale)
+}
+
+function withTransparency(
+  name: string,
+  alpha: number,
+  template: string,
+  locale?: Intl.LocalesArgument,
+) {
+  if (alpha >= 1) return name
+  return fillTemplate(template, {
     color: name,
-    percent: formatNumber(1 - color.alpha, locale, { style: 'percent', maximumFractionDigits: 0 }),
+    percent: formatNumber(1 - alpha, locale, {
+      style: 'percent',
+      maximumFractionDigits: alpha <= 0.005 || alpha >= 0.995 ? 1 : 0,
+    }),
   })
 }
 
@@ -1600,19 +1618,11 @@ export function getColorNameWithTransparency(
   if (!options.getColorName) {
     return getColorDescription(color, options.labels, options.locale)
   }
-  const name = options.getColorName(color)
-  if (color.alpha >= 1) {
-    return name
-  }
-  return fillTemplate(
+  return withTransparency(
+    options.getColorName(color),
+    color.alpha,
     options.labels?.transparentColorName ?? DEFAULT_COLOR_NAME_LABELS.transparentColorName,
-    {
-      color: name,
-      percent: formatNumber(1 - color.alpha, options.locale, {
-        style: 'percent',
-        maximumFractionDigits: 0,
-      }),
-    },
+    options.locale,
   )
 }
 

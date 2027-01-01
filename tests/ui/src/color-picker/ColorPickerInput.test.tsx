@@ -207,6 +207,24 @@ describe('<ColorPicker.Input />', () => {
       expect(values(onValueChange)).toEqual(['#ff000080', '#00ff0040'])
     })
 
+    it('discards an uncommitted clear if the picker becomes read only before blur', async () => {
+      const onValueChange = vi.fn()
+      const onValueCommitted = vi.fn()
+      const rootProps = { defaultValue: BLUE, onValueChange, onValueCommitted }
+      const { user, setProps } = await render(
+        <Inline around parts={['input']} rootProps={rootProps} />,
+      )
+      await user.click(textInput())
+      await user.clear(textInput())
+      expect(textInput().value).toBe('')
+      await setProps({ rootProps: { ...rootProps, readOnly: true } })
+      expect(textInput()).toHaveAttribute('readonly')
+      await user.click(screen.getByText('after'))
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(onValueCommitted).not.toHaveBeenCalled()
+      expect(textInput().value).toBe(BLUE)
+    })
+
     it('is read only and changes nothing when the picker is read only', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(

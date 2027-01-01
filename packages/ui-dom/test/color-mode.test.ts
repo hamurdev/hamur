@@ -4,6 +4,7 @@ import type { ColorModeOptions, ColorModePreference } from '@hamur/ui-core'
 import { createColorMode } from '../src/color-mode'
 import type { ColorMode } from '../src/color-mode'
 import { getColorModePrehydrationScript } from '../src/color-mode-prehydration'
+import { Channel } from './stored-value-fixture'
 
 const KEY = 'color-mode'
 const root = document.documentElement
@@ -20,27 +21,6 @@ function stubSystem(dark: boolean) {
   return (next: boolean) => {
     list.matches = next
     list.dispatchEvent(new Event('change'))
-  }
-}
-
-class Channel {
-  static open: Channel[] = []
-  static sent: unknown[] = []
-  onmessage: ((event: MessageEvent) => void) | null = null
-  constructor(readonly name: string) {
-    Channel.open.push(this)
-  }
-  postMessage(data: unknown) {
-    if (!Channel.open.includes(this)) throw new Error('closed')
-    Channel.sent.push(data)
-    for (const other of Channel.open) {
-      if (other !== this && other.name === this.name) {
-        other.onmessage?.(new MessageEvent('message', { data }))
-      }
-    }
-  }
-  close() {
-    Channel.open = Channel.open.filter((each) => each !== this)
   }
 }
 
@@ -149,6 +129,70 @@ describe('createColorMode', () => {
     unsubscribe()
     colorMode.setPreference('light')
     expect(calls).toHaveLength(3)
+  })
+
+  it('skips DOM writes and notifications for repeated choices and equivalent storage events', () => {
+    const onColorModeChange = vi.fn()
+    const colorMode = make({
+      themeColor: { light: '#fff', dark: '#000' },
+      onColorModeChange,
+    })
+    colorMode.setPreference('dark')
+    const snapshot = colorMode.getSnapshot()
+    const listener = vi.fn()
+    colorMode.subscribe(listener)
+    onColorModeChange.mockClear()
+    const observer = new MutationObserver(() => {})
+    observer.observe(root, { attributes: true, childList: true, subtree: true })
+    try {
+      colorMode.setPreference('dark')
+      expect(observer.takeRecords()).toHaveLength(0)
+      fromOtherTab(KEY, 'dark')
+      expect(observer.takeRecords()).toHaveLength(0)
+      root.removeAttribute('data-color-mode')
+      observer.takeRecords()
+      colorMode.setPreference('dark')
+      expect(observer.takeRecords().map((record) => record.attributeName)).toEqual([
+        'data-color-mode',
+      ])
+      expect(colorMode.getSnapshot()).toBe(snapshot)
+      expect(shown()).toEqual(as('dark', 'dark'))
+      expect(listener).not.toHaveBeenCalled()
+      expect(onColorModeChange).not.toHaveBeenCalled()
+    } finally {
+      observer.disconnect()
+    }
+  })
+
+  it('repairs external changes without publishing a new snapshot', () => {
+    const onColorModeChange = vi.fn()
+    const colorMode = make({
+      themeColor: { light: '#fff', dark: '#000' },
+      onColorModeChange,
+    })
+    colorMode.setPreference('dark')
+    const snapshot = colorMode.getSnapshot()
+    const listener = vi.fn()
+    colorMode.subscribe(listener)
+    onColorModeChange.mockClear()
+
+    root.classList.remove('dark')
+    root.removeAttribute('data-color-mode')
+    root.setAttribute('data-color-mode-preference', 'system')
+    root.style.colorScheme = 'light'
+    colorMode.setPreference('dark')
+    expect(shown()).toEqual(as('dark', 'dark'))
+
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!
+    meta.content = '#abc'
+    fromOtherTab(KEY, 'dark')
+    expect(meta.content).toBe('#000')
+    meta.remove()
+    fromOtherTab(KEY, 'dark')
+    expect(document.head.innerHTML).toBe('<meta name="theme-color" content="#000">')
+    expect(colorMode.getSnapshot()).toBe(snapshot)
+    expect(listener).not.toHaveBeenCalled()
+    expect(onColorModeChange).not.toHaveBeenCalled()
   })
 
   it('keeps the same snapshot until the state changes', () => {

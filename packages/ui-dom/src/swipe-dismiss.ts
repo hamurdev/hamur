@@ -477,7 +477,14 @@ export class SwipeDismissController {
     this.pendingSwipeStartPos = null
   }
 
-  private cancelSwipeInteraction(event: PointerEvent) {
+  /** Once a pinch starts, the remaining finger must not resume the old swipe. */
+  cancelMultiTouch(event: SwipeDismissNativeEvent) {
+    if (!isTouchEvent(event) || event.touches.length < 2) return false
+    this.cancelSwipeInteraction(event)
+    return true
+  }
+
+  private cancelSwipeInteraction(event: SwipeDismissNativeEvent) {
     this.resetPendingSwipeState()
 
     if (!this.state.swiping) {
@@ -492,7 +499,7 @@ export class SwipeDismissController {
     this.syncDragStyles(false)
 
     const element = this.getParams().getElement()
-    if (element) {
+    if (element && !isTouchEvent(event)) {
       safelyChangePointerCapture(element, event.pointerId, 'releasePointerCapture')
     }
 
@@ -512,6 +519,7 @@ export class SwipeDismissController {
       return
     }
 
+    if (this.cancelMultiTouch(event)) return
     if (this.pointerId != null || (!isTouchEvent(event) && event.button !== 0)) {
       return
     }
@@ -672,6 +680,14 @@ export class SwipeDismissController {
 
     const { event } = input
     if (!isTouchEvent(event) && this.pointerId != null && this.pointerId !== event.pointerId) return
+    if (
+      event.type === 'pointercancel' ||
+      event.type === 'touchcancel' ||
+      (isTouchEvent(event) && event.touches.length > 0)
+    ) {
+      this.cancelSwipeInteraction(event)
+      return
+    }
     const resolvedDragOffset = this.dragOffset
     const resolvedInitialTransform = this.initialTransform
     const releaseDeltaX = resolvedDragOffset.x - resolvedInitialTransform.x
@@ -758,6 +774,7 @@ export class SwipeDismissController {
     const params = this.getParams()
     const { event } = input
     if (!isTouchEvent(event) && this.pointerId != null && this.pointerId !== event.pointerId) return
+    if (this.cancelMultiTouch(event)) return
     const currentPos = getPrimaryPointerPosition(event)
     if (!currentPos) {
       return

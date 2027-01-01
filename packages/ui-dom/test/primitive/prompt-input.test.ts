@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { mount } from './mount'
+import type { PromptInputActions } from '../../src/prompt-input'
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 const key = (target: Element, name: string, init: KeyboardEventInit = {}) =>
@@ -414,6 +415,35 @@ describe('the prompt input primitive in the DOM', () => {
     field.focus()
     const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
     expect(submit.dispatchEvent(event)).toBe(false)
+  })
+
+  it('respects a disabled fieldset when inserting through actionsRef', async () => {
+    const actionsRef: { current: PromptInputActions | null } = { current: null }
+    const { field, form } = render({ actionsRef })
+    const group = document.createElement('fieldset')
+    form.before(group)
+    group.append(form)
+    unmounts.push(() => group.remove())
+    group.disabled = true
+    await flush()
+    expect(field.disabled).toBe(false)
+    actionsRef.current!.insertText('Hi')
+    expect(field.value).toBe('')
+    group.disabled = false
+    actionsRef.current!.insertText('Hi')
+    expect(field.value).toBe('Hi')
+  })
+
+  it('replaces only matching text before the selection through actionsRef', async () => {
+    const actionsRef: { current: PromptInputActions | null } = { current: null }
+    const { field } = render({ actionsRef })
+    await flush()
+    type(field, 'Use @me now')
+    field.setSelectionRange(7, 11)
+    actionsRef.current!.insertText('you', { replace: 'me' })
+    expect(field.value).toBe('Use @you now')
+    actionsRef.current!.insertText('me', { replace: 'missing' })
+    expect(field.value).toBe('Use @you now')
   })
 
   it('sends and stops through actionsRef', async () => {

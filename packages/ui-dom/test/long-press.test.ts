@@ -20,6 +20,11 @@ const pointer = (type: string, target: EventTarget, init: PointerInit = {}) => {
   target.dispatchEvent(event)
   return event
 }
+const touch = (type: string, target: Element, identifier: number) => {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'changedTouches', { value: [{ identifier, target }] })
+  return target.dispatchEvent(event)
+}
 const fire = (target: EventTarget, type: string, init: EventInit = {}) => {
   const event = new Event(type, { bubbles: true, cancelable: true, ...init })
   target.dispatchEvent(event)
@@ -355,6 +360,22 @@ describe('LongPressController', () => {
       expect(contextMenu(element, { pointerType: '' }).defaultPrevented).toBe(false)
     })
 
+    it.each(['ContextMenu', 'F10'])('lets a legacy menu requested by %s through', (key) => {
+      const { element } = setup()
+      pointer('pointerdown', element)
+      pointer('pointermove', element, { clientX: 112 })
+      keydown(key, { shiftKey: key === 'F10' })
+      expect(contextMenu(element).defaultPrevented).toBe(false)
+      expect(contextMenu(element).defaultPrevented).toBe(true)
+    })
+
+    it.each([130, 131])('uses the configured tolerance for a legacy menu at %s', (clientX) => {
+      const { element, onLongPress } = setup({ moveTolerance: 30 })
+      pointer('pointerdown', element)
+      expect(contextMenu(element, { clientX }).defaultPrevented).toBe(clientX === 130)
+      expect(onLongPress).toHaveBeenCalledTimes(clientX === 130 ? 1 : 0)
+    })
+
     it('is let through a while after the pointer of a canceled press went up', () => {
       const { element } = setup()
       pointer('pointerdown', element)
@@ -402,6 +423,20 @@ describe('LongPressController', () => {
       pointer('pointerup', child)
       return { ...result, child, onClick }
     }
+
+    it('lets a second finger keep its own menu and click', () => {
+      const { element } = setup()
+      pointer('pointerdown', element)
+      vi.advanceTimersByTime(500)
+      const other = { pointerId: 2, isPrimary: false }
+      pointer('pointerdown', document.body, other)
+      pointer('pointerup', document.body, other)
+      expect(pointer('contextmenu', document.body, other).defaultPrevented).toBe(false)
+      expect(pointer('click', document.body, { ...other, detail: 1 }).defaultPrevented).toBe(false)
+      pointer('pointerup', element)
+      expect(pointer('contextmenu', element).defaultPrevented).toBe(true)
+      expect(pointer('click', element, { detail: 1 }).defaultPrevented).toBe(true)
+    })
 
     it('is swallowed once', () => {
       const { child, onClick } = hold()
@@ -468,6 +503,18 @@ describe('LongPressController', () => {
       click(element, 1)
       expect(onClick).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('blocks only movement of the held touch', () => {
+    const { element } = setup()
+    pointer('pointerdown', element)
+    touch('touchstart', element, 7)
+    vi.advanceTimersByTime(500)
+    pointer('pointerdown', document.body, { pointerId: 2, isPrimary: false })
+    touch('touchstart', document.body, 8)
+    expect(touch('touchmove', document.body, 8)).toBe(true)
+    expect(touch('touchmove', element, 8)).toBe(true)
+    expect(touch('touchmove', element, 7)).toBe(false)
   })
 
   it('stops the scroll and the text selection of a touch', () => {

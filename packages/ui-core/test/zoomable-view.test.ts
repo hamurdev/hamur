@@ -33,6 +33,15 @@ describe('getZoomableViewStepZoom', () => {
     expect(getZoomableViewStepZoom(1.2, -1, limits)).toBe(1)
   })
 
+  it.each([
+    { minZoom: 1, zoomStep: 0.00001, next: 1.00001 },
+    { minZoom: 1e-101, zoomStep: 1e-101, next: 2e-101 },
+  ])('steps in and out by $zoomStep', ({ minZoom, zoomStep, next }) => {
+    const fine = { ...limits, minZoom, zoomStep }
+    expect(getZoomableViewStepZoom(minZoom, 1, fine)).toBe(next)
+    expect(getZoomableViewStepZoom(next, -1, fine)).toBe(minZoom)
+  })
+
   it('collects no rounding errors', () => {
     let zoom = 1
     for (let count = 0; count < 10; count += 1) {

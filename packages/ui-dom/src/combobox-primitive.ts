@@ -518,9 +518,13 @@ const outsideField =
 const outsideFlag = (key: 'touched' | 'dirty' | 'filled' | 'focused') =>
   outsideField((field) => Boolean(field[key]))
 
-const selectedOf = (kind: ComboboxKind, state: ComboboxView, options: Flags, value: unknown) =>
-  kind.selectionMode(options) !== 'none' &&
-  isComboboxItemSelected(kind.selected(state, options), value ?? null, comparerOf(options))
+const selectedOf = (kind: ComboboxKind, state: ComboboxView, options: Flags, value: unknown) => {
+  const mode = kind.selectionMode(options)
+  return (
+    mode !== 'none' &&
+    isComboboxItemSelected(kind.selected(state, options), value ?? null, comparerOf(options), mode)
+  )
+}
 
 /** An item's position in the filtered values while the root has `items` or `filteredItems`. */
 const dataIndexOf = (state: ComboboxView, options: Flags, value: unknown) =>

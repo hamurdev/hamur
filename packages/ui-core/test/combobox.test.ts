@@ -543,6 +543,14 @@ describe('combobox close', () => {
   })
 })
 
+it('treats a single array-valued option as one item for selection, submission and clearing', () => {
+  const pair = ['a', 'b']
+  expect(getComboboxFieldStringValue('single', '', pair, JSON.stringify)).toBe('["a","b"]')
+  expect(isComboboxItemSelected(pair, pair, defaultItemEquality, 'single')).toBe(true)
+  expect(isComboboxItemSelected(pair, 'a', defaultItemEquality, 'single')).toBe(false)
+  expect(getClearedSelection(pair, 'single')).toBeNull()
+})
+
 describe('combobox chips', () => {
   const key = (name: string, extra = {}) => ({
     key: name,
@@ -627,6 +635,26 @@ describe('combobox chips', () => {
       nextIndex: 1,
       preventDefault: false,
     })
+  })
+
+  it('uses the rendered chip count to place focus after deletion', () => {
+    expect(getChipKeyAction(key('Delete', { selectedCount: 5, chipCount: 2 }))).toEqual({
+      kind: 'remove',
+      nextIndex: 0,
+    })
+  })
+
+  it.each([
+    { direction: 'ltr', key: 'ArrowLeft' },
+    { direction: 'rtl', key: 'ArrowRight' },
+  ] as const)('leaves text selection and unknown carets alone in $direction', (keys) => {
+    const base = { ...keys, selectedCount: 2, renderedChipsCount: 2 }
+    expect(getInputChipFocusIndex({ ...base, selectionStart: 0, selectionEnd: 2 }).handled).toBe(
+      false,
+    )
+    expect(
+      getInputChipFocusIndex({ ...base, selectionStart: null, selectionEnd: null }).handled,
+    ).toBe(false)
   })
 
   it('hands the last chip focus from an empty caret', () => {

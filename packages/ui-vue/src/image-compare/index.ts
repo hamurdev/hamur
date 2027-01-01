@@ -127,8 +127,6 @@ const handleLife: PartLife = (instance, props, attrs) => {
             guarded(attrs.onFocus),
             guarded(attrs.onBlur),
           ),
-          // A range input reports a changing value as `input`; its `change` waits for the release.
-          onInput: (event: Event) => event.target?.dispatchEvent(new Event('change')),
           ref: setInput,
         }),
       ] as VNode[],

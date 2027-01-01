@@ -459,15 +459,16 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   const single = () => aria().selectionMode === 'single'
   const stringifyValueLabel = (value: unknown) =>
     stringifyAsLabel(value, derived().itemToStringLabel)
-  /** The visible values in list order: the derived items, else the mounted items. */
-  const values = (): readonly unknown[] => {
-    if (derived().hasItems || aria().filteredItems !== undefined) {
-      return derived().flatFilteredValues
-    }
-    return listbox()
+  const derivedValues = () => {
+    const d = derived()
+    return d.hasItems || aria().filteredItems !== undefined ? d.flatFilteredValues : undefined
+  }
+  const mountedValues = () =>
+    listbox()
       .getOrderedItems()
       .map((item) => item.getMeta().value)
-  }
+  /** The visible values in list order: the derived items, else the mounted items. */
+  const values = (): readonly unknown[] => derivedValues() ?? mountedValues()
   const valuesRef = {
     get current() {
       return values() as any[]
@@ -627,6 +628,8 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       },
       pendingQueryHighlight: () => local.pendingQueryHighlight,
       onItemHighlighted: (value, details) => {
+        // The list can unbind and reconcile its items while the runtime awaits disposal.
+        if (kernel.instance.destroyed) return
         a.onItemHighlighted?.(value, details)
         host.itemHighlighted?.(value, details)
       },
@@ -674,7 +677,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
 
   function serializedValue() {
     const a = aria()
-    if (Array.isArray(a.selectedValue)) return ''
+    if (a.selectionMode === 'multiple') return ''
     return String(
       getComboboxFieldStringValue(a.selectionMode, a.inputValue, a.selectedValue, (item) =>
         stringifyAsValue(item, a.itemToStringValue),
@@ -1026,13 +1029,12 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   function syncHighlight() {
     const a = aria()
     if (local.pressing && a.inline) return
-    const d = derived()
-    const hasDerived = d.hasItems || a.filteredItems !== undefined
+    const filtered = derivedValues()
     if (!open() && a.inline && inDialog()) {
       local.pendingQueryHighlight = null
       return
     }
-    const candidates = hasDerived ? d.flatFilteredValues : values()
+    const candidates = filtered ?? mountedValues()
     const pending = local.pendingQueryHighlight
     if (pending) {
       const navigable = open() || a.inline || store.state.positionerElement?.hidden === false
@@ -1045,7 +1047,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
           inputFocused: Boolean(input) && activeElement(input!.ownerDocument) === input,
           listIsNavigable: navigable,
           firstItemRegistered: candidates[0] !== undefined,
-          itemsAreDerived: hasDerived,
+          itemsAreDerived: filtered !== undefined,
         })
         if (outcome === 'discard') local.pendingQueryHighlight = null
         else if (outcome === 'apply') {
@@ -1055,8 +1057,11 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       } else if (String(a.inputValue ?? '').trim() === '') {
         local.pendingQueryHighlight = null
         if (navigable) {
-          if (a.autoHighlight === 'always' && !pending.selection && a.selectionMode === 'none') {
-            setActive(0)
+          if (a.autoHighlight && !pending.selection && a.selectionMode === 'none') {
+            // Clearing an autocomplete query keeps the highlighted position as results return.
+            const held = local.heldIndex
+            if (a.autoHighlight === 'always') setActive(0)
+            else if (filtered && held != null && held < candidates.length) setActive(held)
           }
           // The items the cleared query brings back are mounted: the restored one scrolls into view.
           const restore = (waits: number) => {
@@ -1102,16 +1107,16 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
 
   function report() {
     const a = aria()
-    const d = derived()
-    const hasDerived = d.hasItems || a.filteredItems !== undefined
-    const candidates = hasDerived ? d.flatFilteredValues : values()
-    // The highlight is a position: a list that changed under it highlights the item now there.
-    const index = activeIndex()
+    const filtered = derivedValues()
+    const candidates = filtered ?? mountedValues()
+    // External results can arrive after the input change. Keep the auto-highlighted position
+    // instead of following the old value to its new index in the reordered results.
+    const index = a.autoHighlight && a.filteredItems !== undefined ? local.heldIndex : activeIndex()
     if (index != null && index < candidates.length) {
       const highlighted = (kernel.instance.state as { highlighted?: { value: unknown } })
         .highlighted
       if (!Object.is(highlighted?.value, candidates[index])) {
-        if (hasDerived) setActive(index)
+        if (filtered) setActive(index)
         kernel.set('highlighted', candidates[index] ?? undefined)
       }
     }
@@ -1845,7 +1850,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
     rootController.setInputValue('', createChangeEventDetails(REASONS.clearPress, event))
     if (a.selectionMode !== 'none') {
       rootController.setSelectedValue(
-        getClearedSelection(a.selectedValue),
+        getClearedSelection(a.selectedValue, a.selectionMode),
         createChangeEventDetails(REASONS.clearPress, event),
       )
       rootController.setIndices({ activeIndex: null, selectedIndex: null, type: reason, event })
@@ -2214,7 +2219,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
     if (listbox().highlightedElement?.isConnected) return
     const held = activeIndex() ?? local.heldIndex
     if (held == null || !interactionOpen()) return
-    if (derived().hasItems || aria().filteredItems !== undefined) return
+    if (derivedValues()) return
     if (held < listbox().getOrderedItems().length) setActive(held)
   }
 
@@ -2222,7 +2227,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   const positionedIds = new WeakSet<Element>()
   function syncItemIds() {
     const a = aria()
-    if (derived().hasItems || a.filteredItems !== undefined || a.id == null) return
+    if (derivedValues() || a.id == null) return
     listbox()
       .getOrderedItems()
       .forEach((item, index) => {

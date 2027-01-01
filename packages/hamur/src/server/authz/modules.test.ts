@@ -69,6 +69,7 @@ let user: string | null
 let editor: string | null
 let shared: boolean
 let resolved: string[]
+let asked: Array<[principal: string, resources: string[] | undefined]>
 
 const app = defineEntities({
   principal: () => (resolved.push("app"), user === null ? null : { type: "User", id: user }),
@@ -76,8 +77,11 @@ const app = defineEntities({
     User: (ids) => ids.map((id) => ({ id, attrs: { level: 2 } })),
     Page: (ids) => ids.map((id) => ({ id, attrs: { owner: { type: "User", id } } })),
   },
-  links: async ({ principal, resource }) =>
-    shared && principal.type === "Cms::User" && resource ? [{ template: "p3", principal, resource }] : [],
+  links: async ({ principal, resources }) => {
+    asked.push([principal.type, resources?.map(({ id }) => id)])
+    if (!shared || principal.type !== "Cms::User") return []
+    return (resources ?? []).map((resource) => ({ template: "p3", principal, resource }))
+  },
 })
 const cms = defineEntities({
   principal: () => (resolved.push("cms"), editor === null ? null : member(editor)),
@@ -107,7 +111,7 @@ const code = (run: Promise<unknown>) =>
   )
 
 beforeEach(() => {
-  ;[user, editor, shared, resolved] = ["u1", "ed", false, []]
+  ;[user, editor, shared, resolved, asked] = ["u1", "ed", false, [], []]
   install(both)
 })
 afterEach(() => setAuthz(undefined))
@@ -139,6 +143,30 @@ test("the app's links run for a module's action", async () => {
   expect(await can(request(), "Cms::publish", entry("posts/a"))).toBe(false)
   shared = true
   expect(await can(request(), "Cms::publish", entry("posts/a"))).toBe(true)
+})
+
+test("one exposeDecisions asks the app's links once per principal, for the app's action and the module's", async () => {
+  ;[editor, shared] = ["writer", true]
+  const event = request()
+  await exposeDecisions(event, ["approve", "Cms::publish"], [entry("posts/a"), entry("posts/b")])
+  expect(asked).toEqual([
+    ["User", ["posts/a", "posts/b"]],
+    ["Cms::User", ["posts/a", "posts/b"]],
+  ])
+  expect((await exposedDecisions(event)).decisions!.decisions).toEqual({
+    'Cms::Entry::"posts/a"': { approve: 1, "Cms::publish": 1 },
+    'Cms::Entry::"posts/b"': { approve: 1, "Cms::publish": 1 },
+  })
+})
+
+test("in one exposeDecisions an owner with no one signed in has 0 for its action and no call of links", async () => {
+  user = null
+  const event = request()
+  await exposeDecisions(event, ["approve", "Cms::publish"], [entry("posts/a")])
+  expect(asked).toEqual([["Cms::User", ["posts/a"]]])
+  expect((await exposedDecisions(event)).decisions!.decisions).toEqual({
+    'Cms::Entry::"posts/a"': { approve: 0, "Cms::publish": 1 },
+  })
 })
 
 test("canAs decides for the principal it is given, whose resolver does not run", async () => {

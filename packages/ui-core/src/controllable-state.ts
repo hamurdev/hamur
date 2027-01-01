@@ -61,10 +61,10 @@ export function createControllableState<T>(
   options: ControllableStateOptions<T>,
 ): ControllableState<T> {
   const { controlled, name, state = 'value' } = options
-  // The internal value; `UNSET` until `set()` writes it, so the default is read only when needed.
+  // The internal value is the initial default until `set()` writes to the cell.
   const cell = host.cell<T | typeof UNSET>(UNSET)
   let isControlled: boolean | undefined
-  let initialDefault: T | typeof UNSET = UNSET
+  let initialDefault: T
   let disposed = false
 
   // Development only: the last default seen and whether it differs from the initial one.
@@ -79,15 +79,21 @@ export function createControllableState<T>(
   }
 
   const decide = (current: T | undefined) => {
-    isControlled ??= current !== undefined
+    if (isControlled === undefined) {
+      initialDefault = host.untrack(options.default)
+      isControlled = current !== undefined
+    }
     return isControlled
   }
 
-  const readDefault = () => {
-    if (initialDefault === UNSET) {
-      initialDefault = host.untrack(options.default)
+  // Read tracked during evaluation and untracked when rechecking the queued warning.
+  const hasDefaultChanged = () => {
+    const next = options.default()
+    if (!Object.is(next, lastDefault)) {
+      lastDefault = next
+      defaultChanged = serializeToDevModeString(initialDefault) !== serializeToDevModeString(next)
     }
-    return initialDefault
+    return defaultChanged
   }
 
   // Warns after the update, as upstream warns from an effect, if the condition still holds then.
@@ -112,21 +118,12 @@ export function createControllableState<T>(
       )
     }
 
-    if (!controlledMode) {
-      const initial = readDefault()
-      // Read tracked, so a change of the default reaches this check.
-      const next = options.default()
-      if (!Object.is(next, lastDefault)) {
-        lastDefault = next
-        defaultChanged = serializeToDevModeString(initial) !== serializeToDevModeString(next)
-      }
-      if (defaultChanged) {
-        warnAfterUpdate(
-          `A component is changing the default ${state} state of an uncontrolled ${name} after being initialized. ` +
-            `To suppress this warning opt to use a controlled ${name}.`,
-          () => defaultChanged,
-        )
-      }
+    if (!controlledMode && hasDefaultChanged()) {
+      warnAfterUpdate(
+        `A component is changing the default ${state} state of an uncontrolled ${name} after being initialized. ` +
+          `To suppress this warning opt to use a controlled ${name}.`,
+        hasDefaultChanged,
+      )
     }
   }
 
@@ -143,7 +140,7 @@ export function createControllableState<T>(
       if (controlledMode && current !== undefined) {
         return current
       }
-      return own === UNSET ? readDefault() : own
+      return own === UNSET ? initialDefault : own
     },
     get isControlled() {
       return decide(host.untrack(controlled))

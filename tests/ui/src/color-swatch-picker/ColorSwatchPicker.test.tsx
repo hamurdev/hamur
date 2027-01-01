@@ -105,6 +105,26 @@ describe('<ColorSwatchPicker />', () => {
       expect(checked()).toEqual(['#0000ff'])
     })
 
+    it('checks only the arrow destination among equivalent colors', async () => {
+      const { user } = await render(
+        <ColorSwatchPicker.Root aria-label="Presets" defaultValue="#ff0000">
+          <ColorSwatchPicker.Item value="#ff0000" data-testid="long" />
+          <ColorSwatchPicker.Item value="#F00" data-testid="short" />
+        </ColorSwatchPicker.Root>,
+      )
+      expect(item('long')).toHaveAttribute('aria-checked', 'true')
+      expect(item('short')).toHaveAttribute('aria-checked', 'false')
+      await act(() => item('long').focus())
+      await user.keyboard('{ArrowRight}')
+      expect(item('short')).toHaveFocus()
+      expect(item('short')).toHaveAttribute('aria-checked', 'true')
+      expect(item('short')).toHaveAttribute('data-checked')
+      expect(item('short')).toHaveAttribute('tabindex', '0')
+      expect(item('long')).toHaveAttribute('aria-checked', 'false')
+      expect(item('long')).toHaveAttribute('data-unchecked')
+      expect(item('long')).toHaveAttribute('tabindex', '-1')
+    })
+
     it('checks none for null or a color no item has, and makes the first item the tab stop', async () => {
       const { setProps } = await render(<Swatches rootProps={{ value: null }} />)
       expect(checked()).toEqual([])

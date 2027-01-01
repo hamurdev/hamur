@@ -151,8 +151,10 @@ export const getZoomableViewValueText = (state: unknown, options: unknown) =>
   )
 
 /** The text of the Viewport's hidden instructions. */
-export const getZoomableViewInstructionsText = (_: unknown, options: unknown) =>
-  getZoomableViewLabels((options as Options).labels).instructions
+export const getZoomableViewInstructionsText = (_: unknown, options: unknown) => {
+  const { disabled, labels } = options as Options
+  return disabled ? '' : getZoomableViewLabels(labels).instructions
+}
 
 export type ZoomableViewControl = 'zoomIn' | 'zoomOut' | 'reset' | 'pan'
 
@@ -217,7 +219,9 @@ function createApi(context: Context<any, any>): ZoomableViewApi {
       sized?.largest,
     )
     if (!sizes || width === sized?.largest) return
-    sized = { own: sized ? sized.own : element.getAttribute('sizes'), largest: width }
+    const current = element.getAttribute('sizes')
+    const own = sized && current === `${sized.largest}px` ? sized.own : current
+    sized = { own, largest: width }
     element.setAttribute('sizes', sizes)
   }
 
@@ -359,7 +363,7 @@ function createApi(context: Context<any, any>): ZoomableViewApi {
       const observer = new (ownerWindow(element) as typeof globalThis).MutationObserver(() => {
         const last = source
         source = readSource()
-        if (last.every((value, index) => value === null || value === source[index])) return
+        if (!last.some(Boolean) || last.every((value, index) => value === source[index])) return
         controller.cancel()
         restoreSizes()
         controller.reset({ reason: REASONS.imageChange })

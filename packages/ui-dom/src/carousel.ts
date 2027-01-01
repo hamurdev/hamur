@@ -50,6 +50,7 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { matchesFocusVisible } from './popups/element'
+import { trackPointerPress } from './track-pointer-press'
 import { Frame, Timeout } from './popups/timeout'
 import {
   SCROLL_DRAG_CLICK_THRESHOLD_PX,
@@ -220,7 +221,7 @@ export class CarouselController {
       onEnd: this.handleDragEnd,
     }
   })
-  private pointerPressing = false
+  private endPointerPress: (() => void) | null = null
 
   private motionChecked = false
   private rotationTimeout = new Timeout()
@@ -298,6 +299,9 @@ export class CarouselController {
     element[method]('focusin', this.handleRootFocusIn as EventListener)
     if (on) {
       this.listenToDocument(ownerDocument(element))
+    } else {
+      this.endPointerPress?.()
+      this.endPointerPress = null
     }
   }
 
@@ -873,20 +877,19 @@ export class CarouselController {
   }
 
   private handleRootPointerDown = (event: PointerEvent) => {
-    this.pointerPressing = true
-    const doc = ownerDocument(event.currentTarget as Element)
-    const end = () => {
-      this.pointerPressing = false
-      doc.removeEventListener('pointerup', end, true)
-      doc.removeEventListener('pointercancel', end, true)
-    }
-    doc.addEventListener('pointerup', end, true)
-    doc.addEventListener('pointercancel', end, true)
+    this.endPointerPress?.()
+    this.endPointerPress = trackPointerPress(
+      event.currentTarget as Element,
+      () => {
+        this.endPointerPress = null
+      },
+      event.pointerId,
+    )
   }
 
   /** Keyboard focus entering the Root stops rotation; focus a pointer press brings does not. */
   private handleRootFocusIn = (event: FocusEvent) => {
-    if (this.pointerPressing || !this.getParams().autoplay) {
+    if (this.endPointerPress || !this.getParams().autoplay) {
       return
     }
     const target = getTarget(event) as Element | null

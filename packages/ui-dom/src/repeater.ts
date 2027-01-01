@@ -148,7 +148,7 @@ export class RepeaterController {
   readonly sortable: SortableListController
   private readonly items = new Map<HTMLElement, () => unknown>()
   private readonly undoButtons = new Set<HTMLElement>()
-  private readonly warned = new Set<string>()
+  readonly #warned = new Set<string>()
   private readonly formReset = new FormReset(() => {
     this.noteRadios()
     this.drop()
@@ -163,7 +163,7 @@ export class RepeaterController {
     },
   }
   private readonly statusTimeout = new Timeout()
-  private readonly checkTimeout = new Timeout()
+  readonly #checkTimeout = new Timeout()
   private readonly settleFrame = new Frame()
   private root: HTMLElement | null = null
   private addButton: HTMLElement | null = null
@@ -176,10 +176,9 @@ export class RepeaterController {
   private focused: FocusedPart | null = null
   private radios: HTMLInputElement[] = []
   private settling = false
-  private checked = false
-  private removalApplied = false
-  private held: { element: HTMLElement; key: unknown; release: (restore: boolean) => void } | null =
-    null
+  #checked = false
+  #removalApplied = false
+  #held: { element: HTMLElement; key: unknown; release: (restore: boolean) => void } | null = null
 
   constructor(private readonly getParams: () => RepeaterControllerParams) {
     this.sortable = new SortableListController(() => {
@@ -214,7 +213,7 @@ export class RepeaterController {
     this.sortable.mount(root)
     this.nameRows()
     this.attachForm()
-    this.scheduleCheck()
+    if (process.env.NODE_ENV !== 'production') this.#scheduleCheck()
   }
 
   dispose() {
@@ -224,11 +223,11 @@ export class RepeaterController {
     this.untrack?.()
     this.form = null
     this.statusTimeout.clear()
-    this.checkTimeout.clear()
+    if (process.env.NODE_ENV !== 'production') this.#checkTimeout.clear()
     this.settleFrame.cancel()
     this.settling = false
-    this.held?.release(true)
-    this.held = null
+    this.#held?.release(true)
+    this.#held = null
     this.request = null
     this.focused = null
     this.renderedKeys = null
@@ -242,14 +241,14 @@ export class RepeaterController {
     const keys = getRepeaterKeys(value, params.getItemKey)
     const previous = this.renderedKeys
     this.renderedKeys = keys
-    this.syncRemoval(keys)
+    this.#syncRemoval(keys)
     if (this.rows.name !== params.name || !sameKeys(this.rows.keys, keys)) {
       moveFormRows(this.form, () => this.nameRows(keys))
     }
     if (previous && !sameKeys(previous, keys)) {
       this.restoreRadios()
       this.settle()
-      if (!this.isAnswered(this.request?.focus)) this.recoverFocus(previous, keys)
+      if (!this.isAnswered(this.request?.focus)) this.#recoverFocus(previous, keys)
       this.answer(false)
       queueMicrotask(() => {
         this.restoreRadios()
@@ -258,7 +257,7 @@ export class RepeaterController {
     } else if (!this.settling) {
       this.noteRadios()
     }
-    this.scheduleCheck()
+    if (process.env.NODE_ENV !== 'production') this.#scheduleCheck()
   }
 
   // Registration
@@ -315,7 +314,7 @@ export class RepeaterController {
         // A renderer can take the button away before it renders the row, which then takes the focus.
         const { value, getItemKey } = this.getParams()
         const isAnswered = this.isAnswered(this.request?.focus, getRepeaterKeys(value, getItemKey))
-        if (this.mounted && !isAnswered && this.isFocusLost()) this.focusRemoval([], 0)
+        if (this.mounted && !isAnswered && this.#isFocusLost()) this.#focusRemoval([], 0)
       })
     }
   }
@@ -328,7 +327,7 @@ export class RepeaterController {
     const added = item === undefined ? createItem?.() : item
     if (added === undefined) {
       if (process.env.NODE_ENV !== 'production') {
-        this.warnOnce('create', REPEATER_CREATE_ITEM_WARNING)
+        this.#warnOnce('create', REPEATER_CREATE_ITEM_WARNING)
       }
       return false
     }
@@ -356,7 +355,7 @@ export class RepeaterController {
     const hadFocus = row !== null && contains(row, activeElement(ownerDocument(row)))
     const reason = source ? REASONS.itemRemovePress : REASONS.imperativeAction
     return this.change(next.value, reason, source, { item, from: index, to: -1 }, () => {
-      this.removalApplied = false
+      this.#removalApplied = false
       setRemoval({ item, key, index, rest: getRepeaterKeys(next.value, getItemKey) })
       this.ask('removed', item, index, source !== undefined || hadFocus)
     })
@@ -453,11 +452,11 @@ export class RepeaterController {
     request.announce = false
     const active = activeElement(ownerDocument(this.root))
     const target = request.kind === 'removed' ? null : this.findItem(request.key)
-    if (!request.focus || (active !== request.from && !this.isFocusLost())) {
+    if (!request.focus || (active !== request.from && !this.#isFocusLost())) {
       this.request = null
     } else if (request.kind === 'removed') {
       this.request = null
-      this.focusRemoval(keys, request.index)
+      this.#focusRemoval(keys, request.index)
     } else if (target && (final || this.isReady(target))) {
       this.request = null
       focusFirstControl(target, isOwnButton)
@@ -476,25 +475,25 @@ export class RepeaterController {
    * A controlled value can take a removal or an undo later than it was asked, or never: the row is
    * kept until the value answered, and dropped once the value has other rows than the removal left.
    */
-  private syncRemoval(keys: readonly unknown[]) {
+  #syncRemoval(keys: readonly unknown[]) {
     const { removal } = this.getParams()
     const active = removal !== null && !keys.includes(removal.key)
     if (removal) {
       if (!active) {
-        if (this.removalApplied) this.drop()
+        if (this.#removalApplied) this.drop()
       } else if (sameKeys(removal.rest, keys)) {
-        this.removalApplied = true
+        this.#removalApplied = true
       } else {
         this.drop()
       }
     }
     const element = active ? this.findItem(removal.key) : null
-    if (this.held && this.held.element !== element) {
-      this.held.release(keys.includes(this.held.key))
-      this.held = null
+    if (this.#held && this.#held.element !== element) {
+      this.#held.release(keys.includes(this.#held.key))
+      this.#held = null
     }
-    if (element && !this.held) {
-      this.held = { element, key: removal!.key, release: holdControls(element) }
+    if (element && !this.#held) {
+      this.#held = { element, key: removal!.key, release: holdControls(element) }
     }
   }
 
@@ -518,16 +517,16 @@ export class RepeaterController {
     })
   }
 
-  private isFocusLost() {
+  #isFocusLost() {
     const doc = ownerDocument(this.root)
     const active = activeElement(doc)
     return !active || active === doc.body || active === doc.documentElement
   }
 
   /** Focus that the change took from an element that stayed goes back, from a row that left to a row. */
-  private recoverFocus(previous: readonly unknown[], keys: readonly unknown[]) {
+  #recoverFocus(previous: readonly unknown[], keys: readonly unknown[]) {
     const focused = this.focused
-    if (!focused || !this.isFocusLost()) return
+    if (!focused || !this.#isFocusLost()) return
     const { element, key } = focused
     if (element.isConnected && isFocusable(element)) {
       element.focus({ preventScroll: true })
@@ -535,10 +534,10 @@ export class RepeaterController {
     }
     this.focused = null
     const index = previous.indexOf(key)
-    if (index !== -1 && !keys.includes(key)) this.focusRemoval(keys, index)
+    if (index !== -1 && !keys.includes(key)) this.#focusRemoval(keys, index)
   }
 
-  private focusRemoval(keys: readonly unknown[], index: number) {
+  #focusRemoval(keys: readonly unknown[], index: number) {
     return focusAfterRemoval({
       entries: keys.map((key) => this.findItem(key)),
       index,
@@ -649,25 +648,27 @@ export class RepeaterController {
   // Development warnings
 
   warnPartOutsideItem(part: 'Remove' | 'Handle' | 'MoveButton') {
-    this.warnOnce(part, getRepeaterOutsideItemWarning(part))
+    if (process.env.NODE_ENV !== 'production') {
+      this.#warnOnce(part, getRepeaterOutsideItemWarning(part))
+    }
   }
 
-  private scheduleCheck() {
-    if (process.env.NODE_ENV === 'production' || !this.mounted) return
-    this.checkTimeout.start(0, () => {
+  #scheduleCheck() {
+    if (!this.mounted) return
+    this.#checkTimeout.start(0, () => {
       const { value, min, getItemKey } = this.getParams()
       // Not in `mount`: a web element gets its value by property after it upgraded.
-      if (!this.checked && value.length < min) warn(getRepeaterMinWarning(value.length, min))
-      this.checked = true
+      if (!this.#checked && value.length < min) warn(getRepeaterMinWarning(value.length, min))
+      this.#checked = true
       for (const message of getRepeaterValueWarnings(value, getItemKey)) {
-        this.warnOnce(message, message)
+        this.#warnOnce(message, message)
       }
     })
   }
 
-  private warnOnce(key: string, message: string) {
-    if (process.env.NODE_ENV === 'production' || this.warned.has(key)) return
-    this.warned.add(key)
+  #warnOnce(key: string, message: string) {
+    if (this.#warned.has(key)) return
+    this.#warned.add(key)
     warn(message)
   }
 }
@@ -1231,7 +1232,9 @@ export const repeaterPrimitive = /* @__PURE__ */ definePrimitive({
       },
       bind: (el, part) => {
         controllerOf(part).registerRemove(el as HTMLElement)
-        if (!(part.props as InItemProps).inItem) controllerOf(part).warnPartOutsideItem('Remove')
+        if (process.env.NODE_ENV !== 'production' && !(part.props as InItemProps).inItem) {
+          controllerOf(part).warnPartOutsideItem('Remove')
+        }
       },
       state: (state, options, props) => {
         const off = isRemoveOff(state, options, props)
@@ -1278,7 +1281,7 @@ export const repeaterPrimitive = /* @__PURE__ */ definePrimitive({
         const props = () => part.props as ButtonProps
         const controller = controllerOf(part)
         if (!props().inItem) {
-          controller.warnPartOutsideItem('Handle')
+          if (process.env.NODE_ENV !== 'production') controller.warnPartOutsideItem('Handle')
           return undefined
         }
         return register(
@@ -1342,7 +1345,7 @@ export const repeaterPrimitive = /* @__PURE__ */ definePrimitive({
         const props = () => part.props as InItemProps & { to: RepeaterMoveTarget }
         const controller = controllerOf(part)
         if (!props().inItem) {
-          controller.warnPartOutsideItem('MoveButton')
+          if (process.env.NODE_ENV !== 'production') controller.warnPartOutsideItem('MoveButton')
           return undefined
         }
         return register(

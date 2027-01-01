@@ -36,73 +36,51 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
     ...restOptions,
   }
 
-  const cacheKey = `${stringifyLocale(locale)}|${JSON.stringify(collatorOptions)}`
+  const keys = Object.keys(collatorOptions)
+  keys.sort()
+  const optionsKey = JSON.stringify(collatorOptions, keys)
+  const cacheKey = `${stringifyLocale(locale)}|${optionsKey}`
   const cachedFilter = filterCache.get(cacheKey)
 
   if (cachedFilter) {
     return cachedFilter
   }
 
-  const collator = new Intl.Collator(locale, collatorOptions)
-
-  const expandSharpS = collator.compare('ß', 'ss') === 0
+  const { compare } = new Intl.Collator(locale, collatorOptions)
   const normalize = (text: string) => {
     if (!/\P{ASCII}/u.test(text)) return text
-    const value = text.normalize()
-    return expandSharpS ? value.replace(/[ßẞ]/g, 'ss') : value
+    return text.normalize().replace(/[ßẞ]/g, (letter) => {
+      const pair = letter === 'ß' ? 'ss' : 'SS'
+      return compare(letter, pair) === 0 ? pair : letter
+    })
   }
 
   let lastQuery = ''
   let normalizedQuery = ''
-  const normalizeQuery = (query: string) => {
-    if (query !== lastQuery) {
-      normalizedQuery = normalize(query)
-      lastQuery = query
+  const matcher =
+    (match: (text: string, query: string) => boolean): Filter['contains'] =>
+    (item, query, itemToString) => {
+      if (!query) return true
+      const text = normalize(stringifyAsLabel(item, itemToString))
+      if (query !== lastQuery) {
+        normalizedQuery = normalize(query)
+        lastQuery = query
+      }
+      return match(text, normalizedQuery)
     }
-    return normalizedQuery
-  }
 
   const filter: Filter = {
-    contains<Item>(item: Item, query: string, itemToString?: (item: Item) => string) {
-      if (!query) {
-        return true
+    contains: matcher((text, query) => {
+      for (let i = 0; i <= text.length - query.length; i += 1) {
+        if (compare(text.slice(i, i + query.length), query) === 0) return true
       }
-
-      const itemString = normalize(stringifyAsLabel(item, itemToString))
-      query = normalizeQuery(query)
-
-      for (let i = 0; i <= itemString.length - query.length; i += 1) {
-        if (collator.compare(itemString.slice(i, i + query.length), query) === 0) {
-          return true
-        }
-      }
-
       return false
-    },
-    startsWith<Item>(item: Item, query: string, itemToString?: (item: Item) => string) {
-      if (!query) {
-        return true
-      }
-
-      const itemString = normalize(stringifyAsLabel(item, itemToString))
-      query = normalizeQuery(query)
-
-      return collator.compare(itemString.slice(0, query.length), query) === 0
-    },
-    endsWith<Item>(item: Item, query: string, itemToString?: (item: Item) => string) {
-      if (!query) {
-        return true
-      }
-
-      const itemString = normalize(stringifyAsLabel(item, itemToString))
-      query = normalizeQuery(query)
-      const queryLength = query.length
-
-      return (
-        itemString.length >= queryLength &&
-        collator.compare(itemString.slice(itemString.length - queryLength), query) === 0
-      )
-    },
+    }),
+    startsWith: matcher((text, query) => compare(text.slice(0, query.length), query) === 0),
+    endsWith: matcher(
+      (text, query) =>
+        text.length >= query.length && compare(text.slice(-query.length), query) === 0,
+    ),
   }
 
   filterCache.set(cacheKey, filter)

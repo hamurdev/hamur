@@ -61,6 +61,10 @@ export interface TreeEntry {
   label?: string | undefined
 }
 
+// Map and Set merge the two zeros, while Object.is keeps them distinct.
+const negativeZero = Symbol()
+const treeKey = (value: unknown) => (Object.is(value, -0) ? negativeZero : value)
+
 /** A matcher over a list of values: `Object.is` hashes, a custom comparer scans. */
 export function createTreeValueMatcher(
   values: readonly unknown[] | null | undefined,
@@ -68,8 +72,9 @@ export function createTreeValueMatcher(
 ): (value: unknown) => boolean {
   const list = values ?? []
   if (comparer === defaultItemEquality) {
-    const set = new Set(list)
-    return (value) => set.has(value)
+    const set = new Set<unknown>()
+    for (const value of list) set.add(treeKey(value))
+    return (value) => set.has(treeKey(value))
   }
   return (value) => list.some((entry) => compareItemEquality(value, entry, comparer))
 }
@@ -91,15 +96,16 @@ function indexModel<Item>(
   visit(roots)
   const byValue = new Map<unknown, TreeNode<Item>>()
   for (const node of nodes) {
-    if (!byValue.has(node.value)) {
-      byValue.set(node.value, node)
+    const key = treeKey(node.value)
+    if (!byValue.has(key)) {
+      byValue.set(key, node)
     }
   }
   return {
     roots,
     nodes,
     find(value) {
-      const hit = byValue.get(value)
+      const hit = byValue.get(treeKey(value))
       if (hit || comparer === defaultItemEquality || value == null) {
         return hit
       }
@@ -336,6 +342,7 @@ export function getTreeRows<Item>(
         label: stringifyAsLabel(item, itemToStringLabel),
         order: rows.length,
       }
+      parent?.children?.push(node)
       const expanded = children !== undefined && isOpen(item)
       rows.push(toRow(node, expanded, node.posinset, node.setsize))
       if (expanded && children) {
@@ -566,8 +573,8 @@ export function getTreeKeyTarget<Item>(options: {
     const next = rows[from + 1]
     return next && next.node.parent === row.node ? { type: 'focus', index: from + 1 } : null
   }
-  if (row.expandable && row.expanded) {
-    return row.disabled ? null : { type: 'collapse', node: row.node }
+  if (row.expandable && row.expanded && !row.disabled) {
+    return { type: 'collapse', node: row.node }
   }
   const parent = row.node.parent
   if (!parent) {
@@ -679,29 +686,21 @@ export function getTreeCheckedStates(
       states.set(node, state)
       return state
     }
-    const children = node.children!
-    const childStates = children.map(visit)
-    if (options.countDisabled) {
-      const state: TreeCheckedState = childStates.every((s) => s === 'checked')
-        ? 'checked'
-        : childStates.some((s) => s !== 'unchecked')
-          ? 'mixed'
-          : 'unchecked'
-      states.set(node, state)
-      return state
+    let eligible = 0
+    let checked = 0
+    let any = false
+    let all = true
+    for (const child of node.children!) {
+      const current = visit(child)
+      if (current !== 'unchecked') any = true
+      if (current !== 'checked') all = false
+      if (!child.disabled || options.countDisabled) {
+        eligible += 1
+        if (current === 'checked') checked += 1
+      }
     }
-    const enabled = children
-      .map((child, index) => ({ child, state: childStates[index] }))
-      .filter(({ child }) => !child.disabled)
-    let state: TreeCheckedState
-    if (enabled.length > 0 && enabled.every(({ state: s }) => s === 'checked')) {
-      state = 'checked'
-    } else if (childStates.some((s) => s !== 'unchecked')) {
-      state =
-        enabled.length === 0 && childStates.every((s) => s === 'checked') ? 'checked' : 'mixed'
-    } else {
-      state = 'unchecked'
-    }
+    const full = eligible ? checked === eligible : all
+    const state = full ? 'checked' : any ? 'mixed' : 'unchecked'
     states.set(node, state)
     return state
   }
@@ -740,7 +739,13 @@ export function projectTreeCascadeValue(
     if (cascadeValue === 'leaves' && !isAtom(node)) {
       continue
     }
-    if (cascadeValue === 'parents' && node.parent && states.get(node.parent) === 'checked') {
+    // A checked parent only implies enabled descendants. Keep explicit disabled checks.
+    if (
+      cascadeValue === 'parents' &&
+      node.parent &&
+      states.get(node.parent) === 'checked' &&
+      !(node.disabled && isAtom(node))
+    ) {
       continue
     }
     result.push(node.value)
@@ -804,6 +809,7 @@ export function toggleTreeChecked(options: {
   } else {
     checked = getTreeCheckedStates(model, set).get(node) === 'checked'
   }
+  const size = set.atoms.size
   const check = options.force ?? !checked
   const apply = (target: TreeNode) => {
     if (!isAtom(target) || target.disabled) {
@@ -817,30 +823,27 @@ export function toggleTreeChecked(options: {
   }
   apply(node)
   forEachDescendant(node, apply)
+  if (set.atoms.size === size) return undefined
   return projectTreeCascadeValue(model, set, cascadeValue, { countDisabled })
 }
 
-/**
- * Ctrl/Cmd+A under `cascade`: checks every enabled root, or unchecks them when they are all
- * checked already.
- */
+/** Ctrl/Cmd+A under `cascade`: toggles all enabled, selectable atoms together. */
 export function toggleTreeCheckedAll(options: {
   model: TreeModel
   value: readonly unknown[] | null | undefined
   cascadeValue: TreeCascadeValue
+  /** Keep the original selection intent when lazy children finish loading. */
+  force?: boolean | undefined
 }): unknown[] {
   const { model, cascadeValue } = options
   const set = normalizeTreeCascadeValue(model, options.value)
-  const states = getTreeCheckedStates(model, set)
-  const roots = model.roots.filter((root) => !root.disabled)
-  const check = !roots.every((root) => states.get(root) === 'checked')
-  let value: readonly unknown[] = projectTreeCascadeValue(model, set, cascadeValue)
-  for (const root of roots) {
-    value =
-      toggleTreeChecked({ model, value, itemValue: root.value, cascadeValue, force: check }) ??
-      value
+  const targets = model.nodes.filter((node) => isAtom(node) && !node.disabled && node.selectable)
+  const check = options.force ?? targets.some((node) => !set.atoms.has(node))
+  for (const node of targets) {
+    if (check) set.atoms.add(node)
+    else set.atoms.delete(node)
   }
-  return value.slice()
+  return projectTreeCascadeValue(model, set, cascadeValue)
 }
 
 /** Under `'leaves'`, the checked parents whose children are not loaded: loaded before they count. */

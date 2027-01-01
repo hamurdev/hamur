@@ -7,7 +7,7 @@ import type { SegmentFieldInput } from '@hamur/ui-dom/segment-field'
 import { useMergedRefs } from '@hamur/ui-utils/useMergedRefs'
 import { createParts, holdWrites, memo, rootId, usePart, useSelect } from '../primitive'
 import type { RootCapability } from '../primitive'
-import { useDirection } from '../direction-context/DirectionContext'
+import { useDirectionContext } from '../direction-context/DirectionContext'
 import { useFieldRootContext } from '../field-root-context/FieldRootContext'
 import { useFormContext } from '../form-context/FormContext'
 import { useLabelableContext } from '../labelable-provider/LabelableContext'
@@ -106,7 +106,7 @@ export const createSegmentFieldRoot = memo(function createSegmentFieldRoot(primi
     Root: React.FC<Record<string, unknown>>
   }
   return function SegmentFieldRoot(props: object) {
-    return <Root {...props} direction={useDirection()} />
+    return <Root {...props} direction={useDirectionContext()?.direction} />
   }
 })
 

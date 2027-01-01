@@ -734,12 +734,10 @@ export class DateFieldController {
     }
     const { config } = this.model()
     const key = event.key
-    const rtl = params.rtl || isLocaleRtl(params.locale)
-    const previousKey = rtl ? 'ArrowRight' : 'ArrowLeft'
-    const nextKey = rtl ? 'ArrowLeft' : 'ArrowRight'
-    if (key === previousKey || key === nextKey) {
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
       event.preventDefault()
-      const target = this.#neighbor(type, key === nextKey ? 1 : -1)
+      const forward = (key === 'ArrowLeft') === params.rtl
+      const target = this.#neighbor(type, forward ? 1 : -1)
       if (target) {
         this.focusSegment(target)
       }

@@ -42,7 +42,7 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { isEditableTarget } from './editable-target'
-import { LongPressController } from './long-press'
+import { LongPressGesture } from './long-press'
 import { matchesFocusVisible } from './popups/element'
 import { Frame, Timeout } from './popups/timeout'
 import { focusWithTabIndex } from './temporary-focus'
@@ -259,17 +259,18 @@ function createStoriesRuntime(context: {
     if (state.rotation[name] !== held) dispatch({ type: 'hold', hold: name, held })
   }
 
-  const press = new LongPressController(() => ({
-    element: pressElement,
-    pointerTypes: ['mouse', 'touch', 'pen'],
-    onPressStart: () => hold('pressed', true),
-    onLongPress: () => context.set('held', true),
-    onPressEnd: () =>
-      instance.batch(() => {
-        context.set('held', false)
-        hold('pressed', false)
-      }),
-  }))
+  const press = new LongPressGesture(
+    () => ({ element: pressElement, pointerTypes: ['mouse', 'touch', 'pen'] }),
+    {
+      onPressStart: () => hold('pressed', true),
+      onLongPress: () => context.set('held', true),
+      onPressEnd: () =>
+        instance.batch(() => {
+          context.set('held', false)
+          hold('pressed', false)
+        }),
+    },
+  )
 
   const draw = (value: number) => {
     progress = value

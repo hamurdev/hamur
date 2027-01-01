@@ -3,16 +3,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HOLD_DRAG_DISTANCE, HoldDrag } from '../src/hold-drag'
 
 const HOLD = 250
+const pointer = (type: string, clientX: number, init: PointerEventInit = {}) =>
+  new PointerEvent(type, { pointerId: 1, clientX, clientY: 0, bubbles: true, ...init })
+const menu = () => new Event('contextmenu', { bubbles: true, cancelable: true })
 
 describe('HoldDrag', () => {
   let surface: HTMLElement
   let log: string[]
   let drag: HoldDrag<{ name: string }>
-  const create = (threshold: number) => {
+  const create = (threshold: number, onStart?: () => void) => {
     drag = new HoldDrag({
       holdDelay: () => HOLD,
       threshold,
-      onStart: ({ name }) => log.push(`start ${name}`),
+      onStart: ({ name }) => {
+        log.push(`start ${name}`)
+        onStart?.()
+      },
       onMove: ({ lastX }) => log.push(`move ${lastX}`),
       onEnd: () => log.push('end'),
       onRelease: ({ started, canceled }) => log.push(`release ${started} ${canceled}`),
@@ -20,8 +26,6 @@ describe('HoldDrag', () => {
       onEscape: () => log.push('escape'),
     })
   }
-  const pointer = (type: string, clientX: number, init: PointerEventInit = {}) =>
-    new PointerEvent(type, { pointerId: 1, clientX, clientY: 0, bubbles: true, ...init })
   const press = (pointerType: string, needsHold = true) =>
     drag.start(pointer('pointerdown', 0, { pointerType }), {
       capture: surface,
@@ -99,6 +103,24 @@ describe('HoldDrag', () => {
     expect(stopped('contextmenu')).toBe(true)
     send('pointerup', 0)
     expect(stopped('touchmove')).toBe(false)
+    stop()
+  })
+
+  it('skips movement when onStart cancels the gesture', () => {
+    create(0, () => drag.cancel())
+    press('mouse')
+    send('pointermove', 8)
+    send('pointerup', 8)
+    expect(log).toEqual(['start a', 'end', 'release true true'])
+  })
+
+  it('keeps the context menu available outside the held surface', () => {
+    create(0)
+    const stop = drag.watchTouch(document.body)
+    press('touch')
+    vi.advanceTimersByTime(HOLD)
+    expect(surface.dispatchEvent(menu())).toBe(false)
+    expect(document.body.dispatchEvent(menu())).toBe(true)
     stop()
   })
 

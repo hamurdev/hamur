@@ -206,25 +206,18 @@ const isDisabled = (state: CheckboxView, options: CheckboxFlags) => {
 /** Whether a parent checkbox drives the group: it has `allValues`. */
 const withParent = (group: Group | undefined): group is Group =>
   group !== undefined && group.options.allValues !== undefined
-/** The tick the group gives the checkbox, if it gives one. */
-const groupChecked = (state: CheckboxView, options: CheckboxFlags) => {
+const isChecked = (state: CheckboxView, options: CheckboxFlags) => {
   const { group } = state
-  if (!group) return undefined
-  const value = itemValue(state, options)
-  if (!options.parent && value !== undefined) return (group.state.value ?? []).includes(value)
-  if (options.parent && withParent(group)) {
-    return getCheckboxGroupParentState(group.state, group.options).checked
+  if (group) {
+    if (options.parent) {
+      if (withParent(group)) return getCheckboxGroupParentState(group.state, group.options).checked
+    } else {
+      const value = itemValue(state, options)
+      if (value !== undefined) return (group.state.value ?? []).includes(value)
+    }
   }
-  return undefined
+  return state.checked
 }
-/** The hidden input's tick: the group's, else the checkbox's own. */
-const inputChecked = (state: CheckboxView, options: CheckboxFlags) =>
-  groupChecked(state, options) ?? state.checked
-/** The tick the parts render: with a parent, only the group's (else the `checked` prop). */
-const isChecked = (state: CheckboxView, options: CheckboxFlags) =>
-  withParent(state.group)
-    ? (groupChecked(state, options) ?? Boolean(options.checked))
-    : inputChecked(state, options)
 const isIndeterminate = (state: CheckboxView, options: CheckboxFlags) => {
   const { group } = state
   return Boolean(
@@ -407,7 +400,7 @@ export const checkboxPrimitive = /* @__PURE__ */ definePrimitive({
       input: 'input',
       parts: ['indicator'],
       value: (state: CheckboxView, options: CheckboxFlags) =>
-        state.group ? state.group.state.value : inputChecked(state, options),
+        state.group ? state.group.state.value : isChecked(state, options),
       labelable: (options: CheckboxFlags) => (options.nativeButton ? 'root' : 'input'),
       disabled: isDisabled,
       grouped: (state: CheckboxView) => state.group !== undefined,
@@ -418,13 +411,13 @@ export const checkboxPrimitive = /* @__PURE__ */ definePrimitive({
     /* @__PURE__ */ hiddenInput({
       type: 'checkbox',
       key: 'checked',
-      checked: inputChecked,
+      checked: isChecked,
       name: (state: CheckboxView, options: CheckboxFlags) => state.field.name ?? options.name,
       value: (state: CheckboxView, options: CheckboxFlags) =>
         getCheckboxInputValue({
           value: options.value,
           grouped: state.group !== undefined,
-          checked: inputChecked(state, options),
+          checked: isChecked(state, options),
         }),
       uncheckedValue: (state: CheckboxView, options: CheckboxFlags) =>
         state.group || options.parent ? undefined : options.uncheckedValue,
@@ -489,7 +482,7 @@ export const checkboxPrimitive = /* @__PURE__ */ definePrimitive({
             state: CheckboxView
             options: CheckboxFlags
           }
-          inputChecked(view.state, view.options)
+          isChecked(view.state, view.options)
           element.indeterminate = isIndeterminate(view.state, view.options)
         })
       },

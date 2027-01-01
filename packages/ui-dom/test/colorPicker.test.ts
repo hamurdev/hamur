@@ -289,6 +289,20 @@ describe('ColorPickerInputController', () => {
     expect(commits).toEqual(['input-clear'])
   })
 
+  it.each([{ name: 'disabled' }, { name: 'readOnly' }])(
+    'discards pending edits on blur when the picker becomes $name',
+    ({ name }) => {
+      const { controller, type, input, setModel, changes, commits } = setupInput()
+      type('#ff0000')
+      expect(controller.getText()).toBe('#ff0000')
+      setModel(model('#000000', { [name]: true }))
+      input.dispatchEvent(new FocusEvent('blur'))
+      expect(changes).toEqual([])
+      expect(commits).toEqual([])
+      expect(controller.getText()).toBe('#000000')
+    },
+  )
+
   it('keeps edited text when the value changes from another part', () => {
     const { controller, type, setModel } = setupInput()
     type('#ff')
@@ -318,7 +332,15 @@ function setupEyeDropper(current = model('#33669980')) {
     actions,
     setActive,
   }))
-  return { controller, changes, commits, setActive }
+  return {
+    controller,
+    changes,
+    commits,
+    setActive,
+    setModel: (next: ColorPickerModel) => {
+      current = next
+    },
+  }
 }
 
 function installEyeDropper() {
@@ -354,6 +376,22 @@ describe('ColorEyeDropperController', () => {
     expect(commits).toEqual(['eye-dropper'])
     expect(setActive).toHaveBeenLastCalledWith(false)
   })
+
+  it.each([{ name: 'disabled' }, { name: 'readOnly' }])(
+    'ignores a pending pick when the picker becomes $name',
+    async ({ name }) => {
+      const dropper = installEyeDropper()
+      const { controller, changes, commits, setActive, setModel } = setupEyeDropper()
+      controller.open()
+      expect(setActive).toHaveBeenLastCalledWith(true)
+      setModel(model('#000000', { [name]: true }))
+      dropper.resolve('#ff0000')
+      await Promise.resolve()
+      expect(setActive).toHaveBeenLastCalledWith(false)
+      expect(changes).toEqual([])
+      expect(commits).toEqual([])
+    },
+  )
 
   it('changes nothing when aborted', async () => {
     const dropper = installEyeDropper()

@@ -1,5 +1,6 @@
+import { focusEntryControl } from './focus-entry-control'
 import { isFocusable } from './popups/tabbable'
-import { focusWithTabIndex, getFirstControl, isFocused } from './temporary-focus'
+import { focusWithTabIndex, isFocused } from './temporary-focus'
 
 export interface FocusAfterRemovalOptions {
   /** The elements of the entries that are left, in order. */
@@ -21,9 +22,8 @@ export interface FocusAfterRemovalOptions {
 export function focusAfterRemoval(options: FocusAfterRemovalOptions): HTMLElement | null {
   const { entries, index, add, container, skip } = options
   for (const entry of [...entries.slice(index), ...entries.slice(0, index).reverse()]) {
-    const control = getFirstControl(entry, skip)
-    control?.focus()
-    if (control && isFocused(control)) return control
+    const control = focusEntryControl(entry, skip)
+    if (control) return control
   }
   if (add && !skip?.(add) && isFocusable(add)) {
     add.focus()

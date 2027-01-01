@@ -51,6 +51,14 @@ describe('getCitedSources', () => {
 })
 
 describe('orderSources', () => {
+  it('keeps the first matching source when ordering repeated ids', () => {
+    const first = source('a')
+    const duplicate = { id: 'a', title: 'Duplicate' }
+    const ordered = orderSources([source('b'), first, duplicate], ['a'])
+    expect(ordered[0]).toBe(first)
+    expect(ordered).toEqual([first, source('b'), duplicate])
+  })
+
   it('orders by first appearance and puts uncited sources last', () => {
     expect(ids(orderSources(SOURCES, ['c', ['a', 'c'], 'x']))).toEqual(['c', 'a', 'b', 'd'])
   })

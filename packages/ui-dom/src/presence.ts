@@ -60,7 +60,12 @@ function createPresenceRuntime(kernel: PresenceKernel) {
   let abort: AbortController | undefined
   let job: 'enter' | 'settle' | 'exit' | undefined
   let completes = false
-  let wroteInert = false
+  let detach: (() => void) | undefined
+  let inertOwner: HTMLElement | null = null
+  const releaseInert = () => {
+    inertOwner?.removeAttribute('inert')
+    inertOwner = null
+  }
   let warned = false
   const enterWait = createAnimationsFinished({
     getElement: () => element,
@@ -104,6 +109,7 @@ function createPresenceRuntime(kernel: PresenceKernel) {
   }
 
   const end = () => {
+    const exit = abort
     const write = () =>
       instance.batch(() => {
         kernel.set('mounted', false)
@@ -112,7 +118,8 @@ function createPresenceRuntime(kernel: PresenceKernel) {
     const flushSync = kernel.options.renderer?.flushSync
     if (flushSync) flushSync(write)
     else write()
-    complete(false)
+    // A renderer can reopen synchronously during the exit commit.
+    if (abort === exit) complete(false)
   }
 
   const commit = () => {
@@ -127,12 +134,11 @@ function createPresenceRuntime(kernel: PresenceKernel) {
         warnOnce(getPresenceFocusWarning())
       }
     }
-    if (exiting && !wroteInert && !el.hasAttribute('inert')) {
+    if (exiting && !el.hasAttribute('inert')) {
       el.setAttribute('inert', '')
-      wroteInert = true
-    } else if (!exiting && wroteInert) {
-      el.removeAttribute('inert')
-      wroteInert = false
+      inertOwner = el
+    } else if (!exiting) {
+      releaseInert()
     }
     if (next === 'enter') {
       frame.request(() => {
@@ -169,18 +175,22 @@ function createPresenceRuntime(kernel: PresenceKernel) {
   return {
     /** The element of the part; returns the detach. */
     attach(el: HTMLElement, part: PresencePart) {
+      detach?.()
       element = el
       const stopProps = part.watchProps?.(commit)
-      commit()
-      return () => {
+      const release = () => {
+        if (detach !== release) return
+        detach = undefined
         stopProps?.()
-        if (element === el) {
-          element = null
-          wroteInert = false
-        }
+        releaseInert()
+        element = null
       }
+      detach = release
+      commit()
+      return release
     },
     destroy() {
+      detach?.()
       stopWatch()
       stop()
     },

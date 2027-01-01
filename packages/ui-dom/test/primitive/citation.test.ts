@@ -388,6 +388,24 @@ describe('Citation through bindPart', () => {
         ],
       })
 
+    it('keeps the clamped page when removed sources return', async () => {
+      const parts = render({ markers: [{ key: 'm1', sources: ['a', 'b', 'c'] }] })
+      press(parts.markers[0].element)
+      parts.next.click()
+      parts.next.click()
+      expect(parts.status.textContent).toBe('3 of 3')
+      parts.instance.update({ sources: SOURCES.slice(0, 2), baseId: 'root' } as never)
+      await settle()
+      expect(parts.status.textContent).toBe('2 of 2')
+      parts.instance.update({ sources: SOURCES, baseId: 'root' } as never)
+      await settle()
+      expect(parts.status.textContent).toBe('2 of 3')
+      expect(parts.pages[1].hasAttribute('data-active')).toBe(true)
+      expect(parts.listLink.getAttribute('href')).toBe('#root-source-2')
+      const { state, options } = parts.instance
+      expect(citation.getCitationText('title', state, options)).toBe('Source 2')
+    })
+
     it('starts at the first source of another marker, by press', () => {
       const parts = two()
       press(parts.markers[0].element)
@@ -481,6 +499,67 @@ describe('Citation through bindPart', () => {
       expect(back.getAttribute('href')).toBe('#n3')
       back.click()
       expect(document.activeElement).toBe(parts.markers[2].element)
+    })
+
+    it('reserves declared marker ids during partial and out-of-order mounting', async () => {
+      const references = ['first', 'second'].map((id) => ({ sources: 'a', id }))
+      const parts = render({
+        options: { references },
+        markers: [{ key: 'n2', id: 'second', source: 'a' }],
+        backLinks: [{ reference: 1 }, { reference: 2 }],
+      })
+      const [first, second] = parts.entries[0].backLinks
+      await settle()
+      expect(first.getAttribute('href')).toBe('#first')
+      expect(second.getAttribute('href')).toBe('#second')
+      second.click()
+      expect(document.activeElement).toBe(parts.markers[0].element)
+      const marker = parts.addMarker({ key: 'n1', id: 'first', source: 'a' })
+      await settle()
+      first.click()
+      expect(document.activeElement).toBe(marker.element)
+      marker.unmount()
+      await settle()
+      expect(first.getAttribute('href')).toBe('#first')
+      expect(second.getAttribute('href')).toBe('#second')
+    })
+
+    it('uses a renderer id only for a reference without its own declared id', async () => {
+      const parts = render({
+        options: { references: [{ sources: 'a', id: 'named' }, 'a', 'a'] },
+        markers: [
+          { key: 'last', source: 'a', occurrence: 3 },
+          { key: 'generated', source: 'a' },
+        ],
+        backLinks: [1, 2, 3].map((reference) => ({ reference })),
+      })
+      await settle()
+      const { backLinks } = parts.entries[0]
+      expect(backLinks.map((link) => link.getAttribute('href'))).toEqual([
+        '#named',
+        '#generated',
+        '#root-ref-1-3',
+      ])
+      backLinks[1].click()
+      expect(document.activeElement).toBe(parts.markers[1].element)
+    })
+
+    it('updates back links when commas move between source ids', async () => {
+      const { bindPart } = await import('../../src/primitive')
+      const sources = ['a', 'b', 'c', 'a,b', 'b,c'].map((id) => ({ id, title: id }))
+      const parts = render({ options: { sources }, markers: [] })
+      const marker = document.createElement('button')
+      marker.id = 'm'
+      parts.text.append(marker)
+      const bind = bindPart(parts.instance, 'trigger', marker, { key: 'm', sources: ['a,b', 'c'] })
+      cleanups.push(bind)
+      await settle()
+      const linked = () => parts.entries.map(({ backLinks }) => backLinks[0].isConnected)
+      expect(linked()).toEqual([false, false, true])
+      bind.update({ key: 'm', sources: ['a', 'b,c'] })
+      await settle()
+      expect(linked()).toEqual([true, false, false])
+      expect(parts.entries[0].backLinks[0].getAttribute('href')).toBe('#m')
     })
 
     it('links each reference in document order, whatever order they mount in', async () => {

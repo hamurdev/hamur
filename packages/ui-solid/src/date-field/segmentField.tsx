@@ -15,7 +15,7 @@ import { checkDateFieldControlled } from '@hamur/ui-dom/dateField'
 import { fieldStateOf } from '@hamur/ui-dom/primitive/fieldControl'
 import { SegmentFieldLink, segmentFieldModel, segmentFieldTags } from '@hamur/ui-dom/segment-field'
 import type { SegmentFieldInput } from '@hamur/ui-dom/segment-field'
-import { useDirection } from '../direction-provider'
+import { useProvidedDirection } from '../direction-provider'
 import { useFieldsetContext } from '../fieldset/context'
 import { useFieldContext, useFormContext, useLabelableContext } from '../internals/field'
 import { useBaseUiId } from '../internals/ids'
@@ -164,8 +164,8 @@ export function createSegmentFieldRoot(primitive: Primitive) {
   if (!root) {
     root = (
       createParts(primitive, { root: segmentFieldTags.root }, segmentFieldCapability, () => {
-        const direction = useDirection()
-        return () => ({ direction: direction() })
+        const direction = useProvidedDirection()
+        return () => ({ direction: direction?.() })
       }) as unknown as { Root: NonNullable<typeof root> }
     ).Root
     roots.set(primitive, root)

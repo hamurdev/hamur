@@ -79,6 +79,8 @@ describe('createListboxEngine', () => {
     cleanups.push(mountWindow(root, engine, 0, 20), () => engine.dispose())
     expect(root.children).toHaveLength(20)
 
+    root.tabIndex = 0
+    root.focus()
     engine.highlight(899)
     engine.onKeyDown(key(root, 'ArrowDown'))
     expect(engine.highlightedIndex).toBe(900)
@@ -89,9 +91,66 @@ describe('createListboxEngine', () => {
     expect(onHighlightChange).toHaveBeenLastCalledWith('item 900')
     expect(engine.highlightedElement).toBe(null)
 
+    const release = mountWindow(root, engine, 890, 20)
+    const row = root.children[10]
+    expect(engine.highlightedElement).toBe(row)
+    release()
+    root.replaceChildren()
+    expect(engine.highlightedElement).toBeNull()
+    cleanups.push(mountWindow(root, engine, 900, 20))
+    expect(engine.highlightedElement).toBe(root.firstElementChild)
+    expect(engine.highlightedElement).not.toBe(row)
+    expect(onHighlightChange).toHaveBeenCalledTimes(2)
+    expect(document.activeElement).toBe(root)
+
     engine.onKeyDown(key(root, 'Enter'))
     expect(p.commit).toHaveBeenCalledTimes(1)
     expect(p.getValue()).toBe('item 900')
+  })
+
+  it.each([
+    { name: 'filtered out', next: ['a'] },
+    { name: 'replaced at the same index', next: ['a', 'c'] },
+  ])('does not commit a virtual highlight that was $name', ({ next }) => {
+    const input = document.createElement('input')
+    const onHighlightChange = vi.fn()
+    const p = params({ focus: 'virtual', items: ['a', 'b'], virtualized: true, onHighlightChange })
+    const engine = createListboxEngine(() => p)
+    cleanups.push(() => engine.dispose())
+    engine.highlight(1)
+    expect(onHighlightChange).toHaveBeenLastCalledWith('b')
+
+    p.items = next
+    const enter = key(input, 'Enter')
+    engine.onKeyDown(enter)
+    expect(p.commit).not.toHaveBeenCalled()
+    expect(enter.defaultPrevented).toBe(false)
+    expect(engine.highlightedIndex).toBe(-1)
+    expect(onHighlightChange).toHaveBeenLastCalledWith(null)
+
+    engine.highlight(0)
+    engine.onKeyDown(key(input, 'Enter'))
+    expect(p.getValue()).toBe('a')
+  })
+
+  it('commits the current equivalent item after reordering virtual data', () => {
+    const input = document.createElement('input')
+    const p = params({
+      focus: 'virtual',
+      items: [{ id: 1 }, { id: 2 }],
+      virtualized: true,
+      isItemEqualToValue: (a, b) => a.id === b.id,
+    })
+    const engine = createListboxEngine(() => p)
+    cleanups.push(() => engine.dispose())
+    engine.highlight(1)
+    expect(engine.highlightedIndex).toBe(1)
+
+    const current = { id: 2 }
+    p.items = [current, { id: 1 }]
+    engine.onKeyDown(key(input, 'Enter'))
+    expect(p.getValue()).toBe(current)
+    expect(engine.highlightedIndex).toBe(0)
   })
 
   it('focuses item 900 once the app scrolls it into the mounted window (real focus)', async () => {
@@ -229,6 +288,92 @@ describe('createListboxEngine', () => {
     engine.onKeyDown(key(rows[0], group ? 'ArrowUp' : 'ArrowDown'))
     expect(document.activeElement).toBe(group ? rows[3] : rows[2])
     expect(engine.getOrderedItems().map((item) => item.element)).toEqual(expected)
+  })
+
+  it('requires a new highlight before Enter can select a recycled row', () => {
+    const input = document.createElement('input')
+    const row = document.createElement('div')
+    document.body.append(input, row)
+    const p = params({ focus: 'virtual' })
+    const engine = createListboxEngine(() => p)
+    let value = 'a'
+    cleanups.push(
+      engine.registerItem(row, () => ({ value, disabled: false })),
+      () => engine.dispose(),
+    )
+    input.focus()
+    engine.highlight(0)
+    expect(engine.highlightedElement).toBe(row)
+
+    value = 'b'
+    engine.onKeyDown(key(input, 'Enter'))
+    expect(p.commit).not.toHaveBeenCalled()
+    expect(engine.highlightedIndex).toBe(-1)
+    expect(document.activeElement).toBe(input)
+
+    engine.highlight(0)
+    engine.onKeyDown(key(input, 'Enter'))
+    expect(p.getValue()).toBe('b')
+  })
+
+  it('clears a removed virtual highlight without selecting its successor on Enter', async () => {
+    const input = document.createElement('input')
+    const root = document.createElement('div')
+    document.body.append(input, root)
+    const onHighlightChange = vi.fn()
+    const onHighlightCause = vi.fn()
+    const p = params({ focus: 'virtual', onHighlightChange, onHighlightCause })
+    const engine = createListboxEngine(() => p)
+    const rows = ['A', 'B', 'C'].map((value) => {
+      const row = document.createElement('div')
+      row.textContent = value
+      root.append(row)
+      const release = engine.registerItem(row, () => ({ value, disabled: false }))
+      cleanups.push(release)
+      return { row, release }
+    })
+    cleanups.push(() => engine.dispose())
+    input.focus()
+    engine.highlight(1)
+    expect(engine.highlightedElement).toBe(rows[1].row)
+    expect(onHighlightChange).toHaveBeenLastCalledWith('B')
+
+    rows[1].release()
+    rows[1].row.remove()
+    expect(engine.highlightedIndex).toBe(-1)
+    expect(engine.highlightedElement).toBeNull()
+    await Promise.resolve()
+    expect(onHighlightChange).toHaveBeenCalledTimes(2)
+    expect(onHighlightChange).toHaveBeenLastCalledWith(null)
+    expect(onHighlightCause).toHaveBeenLastCalledWith(null, { reason: 'none', event: undefined })
+
+    const enter = key(input, 'Enter')
+    engine.onKeyDown(enter)
+    expect(enter.defaultPrevented).toBe(false)
+    expect(p.commit).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(input)
+    expect(onHighlightChange).toHaveBeenCalledTimes(2)
+  })
+
+  it('preserves the virtual highlight when its data row unmounts', () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const onHighlightChange = vi.fn()
+    const p = params({ focus: 'virtual', items: ITEMS, virtualized: true, onHighlightChange })
+    const engine = createListboxEngine(() => p)
+    const release = mountWindow(root, engine, 0, 3)
+    cleanups.push(release, () => engine.dispose())
+    engine.highlight(1)
+    expect(engine.highlightedElement).toBe(root.children[1])
+
+    release()
+    root.replaceChildren()
+    expect(engine.highlightedElement).toBeNull()
+    expect(engine.highlightedIndex).toBe(1)
+    expect(onHighlightChange).toHaveBeenCalledTimes(1)
+    expect(onHighlightChange).toHaveBeenLastCalledWith('item 1')
+    engine.onKeyDown(key(root, 'Enter'))
+    expect(p.getValue()).toBe('item 1')
   })
 
   it('in virtual focus, moves the highlight from the owner and leaves Space to it', () => {

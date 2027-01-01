@@ -131,10 +131,22 @@ describe('zoomableViewPrimitive', () => {
       expect(viewport.getAttribute('aria-label')).toBe('Picture')
       expect(viewport.getAttribute('aria-roledescription')).toBe('zoomable view')
       expect(viewport.getAttribute('aria-describedby')).toBe('instructions')
-      expect(viewport.getAttribute('aria-keyshortcuts')).toBe('+ - 0')
+      expect(viewport.getAttribute('aria-keyshortcuts')).toBe('Plus - 0')
       expect(zoomIn.getAttribute('aria-controls')).toBe('viewport')
       expect(zoomIn.getAttribute('aria-label')).toBe('Zoom in')
       expect(pan.left.getAttribute('aria-label')).toBe('Pan left')
+    })
+
+    it('only describes keyboard controls while enabled', () => {
+      const { viewport, instance, update } = render()
+      expect(viewport.getAttribute('aria-describedby')).toBe('instructions')
+      update({ disabled: true })
+      expect(viewport.hasAttribute('aria-describedby')).toBe(false)
+      expect(viewport.hasAttribute('aria-keyshortcuts')).toBe(false)
+      expect(module.getZoomableViewInstructionsText(instance.state, instance.options)).toBe('')
+      update({ disabled: false })
+      expect(viewport.getAttribute('aria-describedby')).toBe('instructions')
+      expect(viewport.getAttribute('aria-keyshortcuts')).toBe('Plus - 0')
     })
 
     it('takes no label of its own beside aria-labelledby, and no description without a text', () => {
@@ -708,6 +720,27 @@ describe('zoomableViewPrimitive', () => {
       expect(onPanChange.mock.lastCall![1].reason).toBe('container-resize')
     })
 
+    it('keeps the initial source binding but fits a newly added srcset', async () => {
+      const content = document.createElement('img')
+      const onZoomChange = vi.fn()
+      const view = render({ defaultZoom: 2, onZoomChange }, { content })
+      content.setAttribute('src', 'data:,small')
+      await tick()
+      key(view.viewport, 'Home')
+      content.setAttribute('sizes', '50vw')
+      await tick()
+      expect(view.zoom()).toBe(2)
+      expect(view.offset()).not.toEqual({ x: 0, y: 0 })
+      expect(onZoomChange).not.toHaveBeenCalled()
+
+      content.setAttribute('srcset', 'data:,a 400w, data:,b 1600w')
+      await tick()
+      expect(view.zoom()).toBe(1)
+      expect(view.offset()).toEqual({ x: 0, y: 0 })
+      expect(onZoomChange).toHaveBeenCalledTimes(1)
+      expect(onZoomChange.mock.lastCall![1].reason).toBe('image-change')
+    })
+
     it('fits a new image', async () => {
       const onZoomChange = vi.fn()
       const content = document.createElement('img')
@@ -798,7 +831,7 @@ describe('zoomableViewPrimitive', () => {
       expect(content.getAttribute('sizes')).toBe('1200px')
     })
 
-    it('asks for a larger candidate while zoomed, and gives the sizes back', () => {
+    it.each([undefined, '30vw', null])('restores sizes after an author update of %s', (sizes) => {
       const content = document.createElement('img')
       for (const [name, value] of Object.entries({
         width: '800',
@@ -811,12 +844,15 @@ describe('zoomableViewPrimitive', () => {
       const view = render({}, { content })
       expect(content.getAttribute('sizes')).toBe('50vw')
       click(view.zoomIn)
+      expect(content.getAttribute('sizes')).toBe('600px')
+      if (sizes === null) content.removeAttribute('sizes')
+      else if (sizes !== undefined) content.setAttribute('sizes', sizes)
       click(view.zoomIn)
       expect(content.getAttribute('sizes')).toBe('800px')
       click(view.reset)
       expect(content.getAttribute('sizes')).toBe('800px')
       view.rebind()
-      expect(content.getAttribute('sizes')).toBe('50vw')
+      expect(content.getAttribute('sizes')).toBe(sizes === undefined ? '50vw' : sizes)
     })
 
     it('is silent with an empty zoomStatus', () => {

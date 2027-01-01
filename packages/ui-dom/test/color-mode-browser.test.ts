@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ColorModeOptions } from '@hamur/ui-core'
 import { createColorMode } from '../src/color-mode'
+import { createStoredValue } from '../src/stored-value'
 import type { ColorMode } from '../src/color-mode'
 import { getColorModePrehydrationScript } from '../src/color-mode-prehydration'
 
@@ -77,6 +78,16 @@ describe.skipIf(typeof document === 'undefined')('color mode in a browser', () =
     await vi.waitFor(() => expect(second.getSnapshot().preference).toBe('dark'))
     expect(onColorModeChange).toHaveBeenCalledTimes(1)
     expect(document.cookie).toContain(`${KEY}=dark`)
+  })
+
+  it('receives a cookie choice from an iframe after its last watcher stops', async () => {
+    const receiver = make({ storage: 'cookie' })
+    const writer = createStoredValue(addFrame(), { storageKey: KEY, storage: 'cookie' }, String)
+    const stop = writer.watch(vi.fn())
+    stop()
+    expect(receiver.getSnapshot().preference).toBe('system')
+    expect(writer.write('dark')).toBe(true)
+    await vi.waitFor(() => expect(receiver.getSnapshot().preference).toBe('dark'))
   })
 
   it('does not change what the browser reports for the system', async () => {

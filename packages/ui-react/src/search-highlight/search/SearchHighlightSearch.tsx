@@ -16,22 +16,6 @@ import type {
 
 const selectQuery = (state: { query: string }) => state.query
 
-/** The search is no field of a form: it takes nothing of a Field, Form or Fieldset around it. */
-function Boundary(props: { children?: React.ReactNode }) {
-  const [boundary] = React.useState(() => createFieldBoundary())
-  return (
-    <FieldsetRootContext.Provider value={boundary.fieldsetDisabled}>
-      <FormContext.Provider value={boundary.form as unknown as FormContext}>
-        <LabelableContext.Provider value={boundary.labelable as unknown as LabelableContext}>
-          <FieldRootContext.Provider value={boundary.field as unknown as FieldRootContext}>
-            {props.children}
-          </FieldRootContext.Provider>
-        </LabelableContext.Provider>
-      </FormContext.Provider>
-    </FieldsetRootContext.Provider>
-  )
-}
-
 /**
  * A Search Field whose value is the query: put its Input, Icon and Clear inside. Enter goes to the
  * next match and Shift+Enter to the previous one.
@@ -42,13 +26,21 @@ export const SearchHighlightSearch = function SearchHighlightSearch(
 ) {
   const instance = useRootInstance(instanceContext(searchHighlightPrimitive), 'SearchHighlight')
   useSelect(instance, selectQuery)
+  // The search takes nothing from a Field, Form or Fieldset around it.
+  const [boundary] = React.useState(createFieldBoundary)
   return (
-    <Boundary>
-      <SearchFieldRoot
-        {...(props as SearchFieldRootProps)}
-        {...(getBoundOptions(instance, searchHighlightSearch) as SearchFieldRootProps)}
-      />
-    </Boundary>
+    <FieldsetRootContext.Provider value={boundary.fieldsetDisabled}>
+      <FormContext.Provider value={boundary.form as unknown as FormContext}>
+        <LabelableContext.Provider value={boundary.labelable as unknown as LabelableContext}>
+          <FieldRootContext.Provider value={boundary.field as unknown as FieldRootContext}>
+            <SearchFieldRoot
+              {...(props as SearchFieldRootProps)}
+              {...(getBoundOptions(instance, searchHighlightSearch) as SearchFieldRootProps)}
+            />
+          </FieldRootContext.Provider>
+        </LabelableContext.Provider>
+      </FormContext.Provider>
+    </FieldsetRootContext.Provider>
   )
 } as unknown as React.ForwardRefExoticComponent<
   Omit<SearchHighlightSearch.Props, 'ref'> & React.RefAttributes<HTMLDivElement>

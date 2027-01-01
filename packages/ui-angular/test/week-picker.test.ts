@@ -31,14 +31,17 @@ const POPUP = `
     </div>
   </ng-template>`
 
-const valueText = (week: number, start: string, end: string) =>
-  `Week ${week}, ${new Intl.DateTimeFormat('en-US', {
+const valueText = (week: number, start: string, end: string) => {
+  const formatter = new Intl.DateTimeFormat('en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
     calendar: 'gregory',
     timeZone: 'UTC',
-  }).formatRange(new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`))}`
+  })
+  const range = formatter.formatRange(new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`))
+  return `Week ${week}, ${range}`.replace(/[\u2009\u202f]/g, ' ')
+}
 const WEEK_46 = valueText(46, '2026-11-08', '2026-11-14')
 
 const trigger = () => screen.getByTestId('trigger')

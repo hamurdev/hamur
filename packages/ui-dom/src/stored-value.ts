@@ -29,6 +29,16 @@ export function createStoredValue<T>(
   const isCookie = storage === 'cookie'
   let kept = true
   let channel: BroadcastChannel | undefined
+  let watching = 0
+
+  const openChannel = (key: string) => {
+    try {
+      return new (win as Window & typeof globalThis).BroadcastChannel(key)
+    } catch {
+      // The window can deny messaging independently of cookie access.
+    }
+    return undefined
+  }
 
   const readRaw = () => {
     try {
@@ -52,7 +62,15 @@ export function createStoredValue<T>(
         // Storage can be full or blocked; `kept` says so.
       }
       kept = readRaw() === raw
-      if (kept) channel?.postMessage(raw)
+      if (kept && isCookie) {
+        const sender = channel ?? openChannel(storageKey)
+        try {
+          sender?.postMessage(raw)
+        } catch {
+          // A failure to notify peers does not undo the cookie write.
+        }
+        if (sender !== channel) sender?.close()
+      }
       return kept
     },
     watch(onReceive) {
@@ -60,26 +78,36 @@ export function createStoredValue<T>(
       const stopRestore = addEventListener(win, 'pageshow', (event) => {
         if (event.persisted && kept) onReceive(parse(readRaw()), event)
       })
-      const stopSync = addEventListener(win, 'storage', (event) => {
-        if (isCookie || (event.key !== storageKey && event.key !== null)) return
-        if (event.storageArea !== win.localStorage) return
-        kept = true
-        onReceive(parse(event.newValue), event)
-      })
-      if (isCookie && typeof BroadcastChannel !== 'undefined') {
-        // The message carries the value: the cookie may not have reached this tab yet.
-        channel = new BroadcastChannel(storageKey)
-        channel.onmessage = (event) => {
-          const value = parse(event.data)
-          if (value === null) return
-          kept = true
-          onReceive(value, event)
+      let stopSync: (() => void) | undefined
+      if (isCookie) {
+        channel ??= openChannel(storageKey)
+        if (channel) {
+          watching++
+          // Native listeners isolate subscribers and handle removal during dispatch.
+          stopSync = addEventListener(channel, 'message', (event) => {
+            const value = parse((event as MessageEvent).data)
+            if (value === null) return
+            kept = true
+            onReceive(value, event)
+          })
         }
+      } else {
+        stopSync = addEventListener(win, 'storage', (event) => {
+          if (event.key !== storageKey && event.key !== null) return
+          if (event.storageArea !== win.localStorage) return
+          kept = true
+          onReceive(parse(event.newValue), event)
+        })
       }
       return () => {
         stopRestore()
+        if (!stopSync) return
         stopSync()
-        channel?.close()
+        stopSync = undefined
+        if (channel && --watching === 0) {
+          channel.close()
+          channel = undefined
+        }
       }
     },
   }

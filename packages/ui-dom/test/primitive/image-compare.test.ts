@@ -235,6 +235,18 @@ describe('imageComparePrimitive', () => {
     expect(commits).toEqual([[33, 'input-change']])
   })
 
+  it('restores a canceled input before release without committing or retrying it', () => {
+    const onValueChange = vi.fn((_: number, details: { cancel(): void }) => details.cancel())
+    const { input, commits } = render({ onValueChange })
+    input.value = '33'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    expect(input.value).toBe('50')
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    expect(commits).toEqual([])
+  })
+
   it('keeps a controlled value the owner does not update', () => {
     const { input, root, changes } = render({ value: 30 })
     key(input, 'ArrowRight')

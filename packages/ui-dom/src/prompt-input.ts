@@ -250,7 +250,13 @@ export class PromptInputController {
   readonly actions: PromptInputActions = {
     submit: () => this.requestSubmit(REASONS.imperativeAction),
     stop: () => this.stop(REASONS.imperativeAction),
-    insertText: (text, options) => this.insertText(text, options?.replace),
+    insertText: (text, { replace } = {}) => {
+      const element = this.input
+      if (!element) return
+      const { selectionStart: start, selectionEnd: end } = element
+      if (replace && !element.value.endsWith(replace, start)) return
+      insertText(element, text, start - (replace?.length ?? 0), replace ? start : end)
+    },
   }
 
   attachRoot(form: HTMLFormElement) {
@@ -605,19 +611,6 @@ export class PromptInputController {
     this.stopController?.abort()
     this.stopController = null
     this.#liveStatus.announce(this.labels.stopped)
-  }
-
-  private insertText(text: string, replace: string | undefined) {
-    const element = this.input
-    if (!element || element.disabled || element.readOnly) return
-    let start = element.selectionStart ?? element.value.length
-    const end = element.selectionEnd ?? start
-    if (replace) {
-      const before = element.value.slice(0, start)
-      if (!before.endsWith(replace)) return
-      start -= replace.length
-    }
-    insertText(element, text, start, replace ? start + replace.length : end)
   }
 
   dispose() {

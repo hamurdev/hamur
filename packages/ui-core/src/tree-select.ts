@@ -30,8 +30,8 @@ export function getTreeSelectTriggerAriaProps(options: {
 }
 
 /**
- * The text of one selected value: the item's `label`, else a mounted ItemText, else
- * `itemToStringLabel`, else the value itself.
+ * A supplied `itemToStringLabel` names the value even when its item is unmounted. Without
+ * a converter, use the registered item label or text, then the value itself.
  */
 export function getTreeSelectValueLabel(
   value: unknown,

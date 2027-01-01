@@ -62,17 +62,17 @@ export function flushFormReset(control: object) {
  * formResetCallback when available, or check defaultPrevented in the next task.
  */
 class ResetBinding {
-  private target: Node | null = null
-  private control: object | null = null
-  private stop: (() => void) | null = null
-  private owner: (() => HTMLFormElement | null) | undefined
-  private readonly timeouts = new Set<ReturnType<typeof setTimeout>>()
+  #target: Node | null = null
+  #control: object | null = null
+  #stop: (() => void) | null = null
+  #owner: (() => HTMLFormElement | null) | undefined
+  readonly #timeouts = new Set<ReturnType<typeof setTimeout>>()
 
   constructor(private readonly onReset: (event: Event) => void) {}
 
   /** Whether a reset happened that an ancestor could still have canceled. */
   get waiting() {
-    return this.timeouts.size > 0
+    return this.#timeouts.size > 0
   }
 
   protected listen(
@@ -80,39 +80,39 @@ class ResetBinding {
     control: object | null = null,
     owner?: () => HTMLFormElement | null,
   ) {
-    this.owner = owner
-    if (this.target === target && this.control === control) return
-    if (this.control) pendingByControl.delete(this.control)
-    this.timeouts.forEach(clearTimeout)
-    this.timeouts.clear()
-    this.stop?.()
-    this.control = control
-    this.target = target
-    this.stop = target && addEventListener(target, 'reset', this.handleReset, true)
+    this.#owner = owner
+    if (this.#target === target && this.#control === control) return
+    if (this.#control) pendingByControl.delete(this.#control)
+    this.#timeouts.forEach(clearTimeout)
+    this.#timeouts.clear()
+    this.#stop?.()
+    this.#control = control
+    this.#target = target
+    this.#stop = target && addEventListener(target, 'reset', this.#handleReset, true)
   }
 
   dispose() {
     this.listen(null)
   }
 
-  private handleReset = (event: Event) => {
+  #handleReset = (event: Event) => {
     const form = getTarget(event)
-    if (form !== (this.owner ? this.owner() : this.target)) return
+    if (form !== (this.#owner ? this.#owner() : this.#target)) return
     // A later cancelled reset must not replace an earlier accepted one.
-    const control = this.control
+    const control = this.#control
     const commit = () => {
       if (control && pendingByControl.get(control) === commit) {
         pendingByControl.delete(control)
       }
       clearTimeout(timeout)
-      this.timeouts.delete(timeout)
-      if (!event.defaultPrevented && (!this.owner || this.owner() === form)) {
+      this.#timeouts.delete(timeout)
+      if (!event.defaultPrevented && (!this.#owner || this.#owner() === form)) {
         this.onReset(event)
       }
     }
     if (control) pendingByControl.set(control, commit)
     const timeout = setTimeout(commit, 0)
-    this.timeouts.add(timeout)
+    this.#timeouts.add(timeout)
   }
 }
 
@@ -148,7 +148,9 @@ export function formOwner(root: Element, id?: string, input?: HTMLInputElement |
     id = own
   }
   if (id == null) {
-    return input?.form ?? (native?.tagName === 'FORM' ? native : closest(root, 'form'))
+    if (input && (input.form || input.hasAttribute('form'))) return input.form
+    if (native === null && root.hasAttribute('form')) return null
+    return native?.tagName === 'FORM' ? native : closest(root, 'form')
   }
   if (!id) return null
   const form = (root.getRootNode() as Document | ShadowRoot).getElementById?.(id)

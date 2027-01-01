@@ -628,6 +628,51 @@ describe('CarouselController', () => {
       expect(carousel.onPlayingChange).toHaveBeenCalledWith(false, 'focus-in', expect.anything())
     })
 
+    it.each(['reconnection', 'root replacement'])(
+      'stops on keyboard focus after an interrupted pointer press and %s',
+      (operation) => {
+        const carousel = setup({ autoplay: true })
+        const button = carousel.slides[0].querySelector('button')!
+        const add = vi.spyOn(document, 'addEventListener')
+        const remove = vi.spyOn(document, 'removeEventListener')
+        button.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        const release = add.mock.calls.find(([type]) => type === 'pointerup')?.[1]
+        expect(release).toBeTypeOf('function')
+
+        if (operation === 'reconnection') {
+          carousel.controller.dispose()
+          carousel.controller.connect()
+        } else {
+          const nextRoot = document.createElement('div')
+          carousel.root.replaceWith(nextRoot)
+          nextRoot.append(carousel.viewport)
+          carousel.controller.setRootElement(nextRoot)
+        }
+        carousel.controller.sync()
+
+        expect(carousel.onPlayingChange).not.toHaveBeenCalled()
+        button.focus()
+        expect(carousel.onPlayingChange).toHaveBeenCalledTimes(1)
+        expect(carousel.onPlayingChange).toHaveBeenCalledWith(false, 'focus-in', expect.anything())
+        expect(remove).toHaveBeenCalledWith('pointerup', release, true)
+        expect(remove).toHaveBeenCalledWith('pointercancel', release, true)
+      },
+    )
+
+    it('ignores a stale cancellation while a newer press is active', () => {
+      const carousel = setup({ autoplay: true })
+      const button = carousel.slides[0].querySelector('button')!
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }))
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2 }))
+      document.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 }))
+      button.focus()
+      expect(carousel.onPlayingChange).not.toHaveBeenCalled()
+      document.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 2 }))
+      button.blur()
+      button.focus()
+      expect(carousel.onPlayingChange).toHaveBeenCalledWith(false, 'focus-in', expect.anything())
+    })
+
     it('holds rotation while the page is hidden', () => {
       const carousel = setup({ autoplay: true })
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })

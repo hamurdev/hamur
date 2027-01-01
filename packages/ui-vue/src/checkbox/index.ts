@@ -1,5 +1,5 @@
 import { checkboxGroupPrimitive } from '@hamur/ui-core/checkbox-group'
-import type { CheckboxState, FieldRootState } from '@hamur/ui-core'
+import type { CheckboxActionState, CheckboxState, FieldRootState } from '@hamur/ui-core'
 import { checkboxPrimitive, checkboxTags, isCheckboxDisabled } from '@hamur/ui-dom/checkbox'
 import type { CheckboxApi } from '@hamur/ui-dom/checkbox'
 import { useFieldItemContext } from '../internals'
@@ -7,7 +7,7 @@ import type { TransitionStatus } from '../internals'
 import { createParts, injectInstance } from '../primitive'
 import { formControl } from '../primitive-form'
 
-export interface CheckboxRootState extends FieldRootState, CheckboxState {}
+export interface CheckboxRootState extends FieldRootState, CheckboxState, CheckboxActionState {}
 
 export interface CheckboxIndicatorState extends CheckboxRootState {
   transitionStatus: TransitionStatus

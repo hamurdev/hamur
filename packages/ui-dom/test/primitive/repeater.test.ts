@@ -491,6 +491,21 @@ describe('repeaterPrimitive in the DOM', () => {
       return { ...rendered, actionsRef, actions: actionsRef.current }
     }
 
+    it('keeps restored inner fields out of submissions until the outer row returns', () => {
+      const outer = withActions()
+      const inner = withActions({ name: 'nested' })
+      outer.row('a').item.append(inner.root)
+      const input = inner.row('b').text
+      expect(inner.actions.remove('b')).toBe(true)
+      expect(outer.actions.remove('a')).toBe(true)
+      expect(inner.actions.undo()).toBe(true)
+      expect(new FormData(outer.form).has('nested.1.text')).toBe(false)
+      expect(input.disabled).toBe(true)
+      expect(outer.actions.undo()).toBe(true)
+      expect(input.disabled).toBe(false)
+      expect(new FormData(outer.form).get('nested.1.text')).toBe(input.value)
+    })
+
     it('adds, removes, moves and undoes, and is empty after the Root left', () => {
       const { actions, actionsRef, keys } = withActions()
       expect(actions.add('x', 1)).toBe(true)

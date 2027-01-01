@@ -74,6 +74,30 @@ describe('getDatePickerFinalFocus', () => {
     expect(getDatePickerFinalFocus(origin, get('trigger') as HTMLElement)).toBe(segment)
   })
 
+  it('falls back to the trigger when the originating segment becomes disabled', () => {
+    const { get, segment } = mount()
+    const trigger = get('trigger')
+    const origin = getDatePickerOrigin(segment, trigger)
+    segment.setAttribute('disabled', '')
+    expect(getDatePickerFinalFocus(origin, trigger)).toBe(trigger)
+    expect(getDatePickerFinalFocus(origin, null)).toBe(null)
+    segment.removeAttribute('disabled')
+    expect(getDatePickerFinalFocus(origin, trigger)).toBe(segment)
+  })
+
+  it('falls back to the trigger when a fieldset disables the originating segment', () => {
+    const { get, segment } = mount()
+    const trigger = get('trigger')
+    const fieldset = document.createElement('fieldset')
+    segment.before(fieldset)
+    fieldset.append(segment)
+    const origin = getDatePickerOrigin(segment, trigger)
+    fieldset.disabled = true
+    expect(getDatePickerFinalFocus(origin, trigger)).toBe(trigger)
+    fieldset.disabled = false
+    expect(getDatePickerFinalFocus(origin, trigger)).toBe(segment)
+  })
+
   it('falls back to the trigger when the segment is gone or the popup came from the trigger', () => {
     const { get, segment } = mount()
     const trigger = get('trigger') as HTMLElement

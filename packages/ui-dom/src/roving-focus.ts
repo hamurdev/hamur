@@ -240,8 +240,10 @@ class RovingFocusEngine<Metadata> implements RovingFocus<Metadata> {
   }
 
   onItemHover(element: Element) {
-    if (!this.#getParams().highlightItemOnHover) return
+    const { highlightItemOnHover, disabledIndices } = this.#getParams()
+    if (!highlightItemOnHover) return
     if (this.elements[this.highlightedIndex] === element) return
+    if (disabledIndices?.includes(this.indexOf(element))) return
     if (!isElementDisabled(element as HTMLElement)) (element as HTMLElement).focus()
   }
 

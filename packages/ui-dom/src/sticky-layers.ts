@@ -236,21 +236,21 @@ class Registry {
   offsets = NO_OFFSETS
   private readonly isPage: boolean
   private readonly win: Window & typeof globalThis
-  private readonly padding: Partial<Record<StickySide, PaddingRecord>> = {}
-  private readonly variables = new Map<string, string>()
+  readonly #padding: Partial<Record<StickySide, PaddingRecord>> = {}
+  readonly #variables = new Map<string, string>()
   readonly #resize = new AnimationFrame()
   #observer: ResizeObserver | undefined
   #children!: MutationObserver
   #observed = new Set<Element>()
-  private isJumping = false
-  private jumpStops: (() => void)[] = []
+  #isJumping = false
+  #jumpStops: (() => void)[] = []
   #stops: (() => void)[] = []
-  private depth = 0
+  #depth = -1
   #queued = false
   #contentHeight = 0
-  private scrollTop = 0
+  #scrollTop = 0
   /** Whether the container was scaled to nothing when it was measured. */
-  private isFlat = false
+  #isFlat = false
 
   constructor(readonly scroller: HTMLElement) {
     this.isPage = isPageScroller(scroller)
@@ -276,7 +276,7 @@ class Registry {
       addEventListener(element.getRootNode(), 'focusout', (event) => {
         const next = (event as FocusEvent).relatedTarget as Element | null
         // A move inside one shadow root is not seen on the window.
-        this.endJump()
+        this.#endJump()
         if (contains(element, next)) this.#takeFocus(entry)
       }),
     ]
@@ -315,11 +315,12 @@ class Registry {
       if (findStickyScroller(entry.element) !== this.scroller) move(entry)
     }
     if (this.entries.size === 0) return
+    this.#updateDepth()
     const entries = Array.from(this.entries)
     entries.sort((a, b) => compareLayers(a.element, b.element))
     this.#observe(entries)
     const port = this.#getPort()
-    this.isFlat = getScale(this.scroller) === 0
+    this.#isFlat = getScale(this.scroller) === 0
     this.#contentHeight = this.scroller.scrollHeight
     for (const side of SIDES) {
       const layers = entries.filter((entry) => entry.input.side === side)
@@ -370,34 +371,41 @@ class Registry {
       : flow + entry.height + entry.inset - port.height
   }
 
+  #updateDepth() {
+    let depth = 0
+    for (let node = this.scroller; !isPageScroller(node); node = findScroller(node)) depth += 1
+    if (depth === this.#depth) return
+    this.#depth = depth
+    if (!this.#isJumping) this.scroller.setAttribute(STICKY_SCROLLER_ATTRIBUTE, String(depth))
+  }
+
   #connect() {
     const { scroller, win } = this
-    for (let node = scroller; !isPageScroller(node); node = findScroller(node)) this.depth += 1
-    scroller.setAttribute(STICKY_SCROLLER_ATTRIBUTE, String(this.depth))
-    this.scrollTop = scroller.scrollTop
+    this.#updateDepth()
+    this.#scrollTop = scroller.scrollTop
     if (win.ResizeObserver) {
       this.#observer = new win.ResizeObserver(this.#measureNextFrame)
     }
     this.#children = new win.MutationObserver(this.#measureNextFrame)
     const unfold = (event: Event) => {
-      if (this.isFlat) this.measure(REASONS.none, event)
+      if (this.#isFlat) this.measure(REASONS.none, event)
     }
     this.#stops = [
       watchScroll(scroller, (event) => {
-        if (this.#queued || this.isFlat || scroller.scrollHeight !== this.#contentHeight) {
+        if (this.#queued || this.#isFlat || scroller.scrollHeight !== this.#contentHeight) {
           this.measure(REASONS.scroll, event)
         } else {
           this.#locate(Array.from(this.entries), this.#getPort(), REASONS.scroll, event)
         }
       }),
       addEventListener(win, 'resize', (event) => this.measure(REASONS.windowResize, event)),
-      addEventListener(win, 'click', this.startJump, true),
+      addEventListener(win, 'click', this.#startJump, true),
       addEventListener(win, 'transitionend', unfold),
       addEventListener(win, 'animationend', unfold),
       () => this.#observer?.disconnect(),
       () => this.#children.disconnect(),
       this.#resize.cancel,
-      this.endJump,
+      this.#endJump,
     ]
   }
 
@@ -430,23 +438,23 @@ class Registry {
   }
 
   // A click may jump to a target, which needs the padding; the next input or focus drops it again.
-  private startJump = () => {
+  #startJump = () => {
     const { scroller, win } = this
     const isHeld = getComputedStyle(scroller).getPropertyValue(STICKY_FOCUS_PADDING).trim() !== ''
-    if (this.isJumping || !isHeld || isTypeableElement(activeElement(ownerDocument(scroller)))) {
+    if (this.#isJumping || !isHeld || isTypeableElement(activeElement(ownerDocument(scroller)))) {
       return
     }
-    this.isJumping = true
+    this.#isJumping = true
     this.#dropFocus()
     scroller.setAttribute(STICKY_SCROLLER_ATTRIBUTE, '')
-    this.jumpStops = JUMP_ENDS.map((type) => addEventListener(win, type, this.endJump, true))
+    this.#jumpStops = JUMP_ENDS.map((type) => addEventListener(win, type, this.#endJump, true))
   }
 
-  private endJump = () => {
-    if (!this.isJumping) return
-    this.isJumping = false
-    for (const stop of this.jumpStops.splice(0)) stop()
-    this.scroller.setAttribute(STICKY_SCROLLER_ATTRIBUTE, String(this.depth))
+  #endJump = () => {
+    if (!this.#isJumping) return
+    this.#isJumping = false
+    for (const stop of this.#jumpStops.splice(0)) stop()
+    this.scroller.setAttribute(STICKY_SCROLLER_ATTRIBUTE, String(this.#depth))
     const focused = activeElement(ownerDocument(this.scroller))
     for (const entry of this.entries) if (contains(entry.element, focused)) this.#takeFocus(entry)
   }
@@ -456,10 +464,10 @@ class Registry {
     this.#observer = undefined
     this.#observed = new Set()
     this.#queued = false
-    this.depth = 0
+    this.#depth = -1
     for (const side of SIDES) this.#restorePadding(side)
-    for (const name of this.variables.keys()) this.scroller.style.removeProperty(name)
-    this.variables.clear()
+    for (const name of this.#variables.keys()) this.scroller.style.removeProperty(name)
+    this.#variables.clear()
     this.scroller.removeAttribute(STICKY_SCROLLER_ATTRIBUTE)
     this.#publish(NO_OFFSETS)
     this.release()
@@ -570,7 +578,7 @@ class Registry {
   }
 
   #locate(entries: Entry[], port: Port, reason: StickyLayerReason, event?: Event) {
-    this.scrollTop = port.scrollTop
+    this.#scrollTop = port.scrollTop
     for (const entry of entries) {
       const { side, stack, covers, reduced } = entry.input
       const { start, shift } = this.#getPlace(entry, port)
@@ -598,7 +606,7 @@ class Registry {
             after: covered(side === 'top' ? 'bottom' : 'top', entry),
           }))
       entry.inView = isInView
-      if (isInView) entry.element.setAttribute(STICKY_LAYER_ATTRIBUTE, String(this.depth))
+      if (isInView) entry.element.setAttribute(STICKY_LAYER_ATTRIBUTE, String(this.#depth))
       else entry.element.removeAttribute(STICKY_LAYER_ATTRIBUTE)
       if (contains(entry.element, focused)) this.#takeFocus(entry)
     }
@@ -610,6 +618,7 @@ class Registry {
       paddingBottom: padding('bottom'),
     })
     for (const entry of entries) {
+      if (!this.entries.has(entry)) continue
       const change = { reason: entry.isTold ? reason : REASONS.initial, event }
       const stuck = entry.position === 'sticky' && isStickyStuck(entry.input.side, entry.shift)
       entry.facts = { ...entry.facts!, stuck }
@@ -629,12 +638,14 @@ class Registry {
     }
     const keys = Object.keys(offsets) as (keyof StickyOffsets)[]
     if (keys.every((key) => px(offsets[key]) === px(before[key]))) return
-    for (const watcher of Array.from(this.watchers)) watcher(offsets)
+    for (const watcher of Array.from(this.watchers)) {
+      if (this.watchers.has(watcher)) watcher(offsets)
+    }
   }
 
   #write(name: string, value: string) {
-    if (this.variables.get(name) === value) return
-    this.variables.set(name, value)
+    if (this.#variables.get(name) === value) return
+    this.#variables.set(name, value)
     this.scroller.style.setProperty(name, value)
   }
 
@@ -654,15 +665,15 @@ class Registry {
           getStickyScrollPadding(author, Math.round(total * 100) / 100),
           priority,
         )
-        this.padding[side] = { value, priority, written: style.getPropertyValue(name) }
+        this.#padding[side] = { value, priority, written: style.getPropertyValue(name) }
       }
     }
   }
 
   #restorePadding(side: StickySide) {
-    const record = this.padding[side]
+    const record = this.#padding[side]
     if (!record) return
-    this.padding[side] = undefined
+    this.#padding[side] = undefined
     const { style } = this.scroller
     const name = `scroll-padding-${side}`
     if (style.getPropertyValue(name) !== record.written) return
@@ -673,15 +684,17 @@ class Registry {
   // `STICKY_CSS` does not see a layer in another tree, or one too deep.
   #needsScript(entry: Entry) {
     return (
-      this.depth > STICKY_MAX_DEPTH || entry.element.getRootNode() !== this.scroller.getRootNode()
+      this.#depth > STICKY_MAX_DEPTH || entry.element.getRootNode() !== this.scroller.getRootNode()
     )
   }
 
   #takeFocus(entry: Entry) {
-    if (this.isJumping || !this.#needsScript(entry) || !(this.padding.top || this.padding.bottom))
-      return
-    if (entry.inView) this.scroller.style.setProperty(STICKY_FOCUS_PADDING, '0px')
-    else this.#dropFocus()
+    if (this.#isJumping) return
+    if (entry.inView && this.#needsScript(entry) && (this.#padding.top || this.#padding.bottom)) {
+      this.scroller.style.setProperty(STICKY_FOCUS_PADDING, '0px')
+    } else {
+      this.#dropFocus()
+    }
   }
 
   // With nothing focused before, `focusin` is the first to tell and Chromium has scrolled: undone.
@@ -693,8 +706,8 @@ class Registry {
     const { scrollTop } = this.#getPort()
     // A smooth scroll has not moved yet: going where the container is ends it.
     const isSmooth = getComputedStyle(scroller).scrollBehavior === 'smooth'
-    if (isSmooth || scrollTop !== this.scrollTop) {
-      scroller.scrollTo({ top: isSmooth ? scrollTop : this.scrollTop, behavior: 'instant' })
+    if (isSmooth || scrollTop !== this.#scrollTop) {
+      scroller.scrollTo({ top: isSmooth ? scrollTop : this.#scrollTop, behavior: 'instant' })
     }
   }
 

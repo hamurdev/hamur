@@ -493,6 +493,14 @@ describe.skipIf(!ported)('<Popconfirm />', () => {
       expect(confirm()).not.toHaveFocus()
     })
 
+    it('focuses the Popup when Cancel is disabled', async () => {
+      const { user } = await render(<Scene cancelProps={{ disabled: true }} />)
+      await press(user, trigger())
+      await waitForOpen()
+      expect(cancel()).toBeDisabled()
+      await waitFor(() => expect(popup()).toHaveFocus())
+    })
+
     it('focuses Cancel when opened with the keyboard', async () => {
       const { user } = await render(<Scene />)
       await act(async () => {
@@ -929,6 +937,48 @@ describe.skipIf(!ported)('<Popconfirm />', () => {
       expect(document.querySelectorAll('[aria-busy], [aria-live], [role="status"]')).toHaveLength(0)
       await act(async () => gate.resolve())
       await waitForClosed()
+    })
+
+    it('ignores a reentrant Confirm press inside onConfirm', async () => {
+      const gate = deferred()
+      const onOpenChange = vi.fn()
+      const onConfirm = vi.fn(() => {
+        if (onConfirm.mock.calls.length === 1) confirm().click()
+        return gate.promise
+      })
+      const { user } = await render(<Scene rootProps={{ onConfirm, onOpenChange }} />)
+      await openWith(user)
+      await press(user, confirm())
+      expect(onConfirm).toHaveBeenCalledTimes(1)
+      expect(confirm()).toHaveAttribute('data-pending')
+      await act(async () => gate.resolve())
+      await waitForClosed()
+      expect(changes(onOpenChange)).toEqual(['true:trigger-press', 'false:confirm-press'])
+    })
+
+    it('aborts a synchronous close inside onConfirm before the promise is returned', async () => {
+      const actionsRef = { current: null as any }
+      const gate = deferred()
+      const onConfirm = vi.fn((details: any) => {
+        if (onConfirm.mock.calls.length === 1) {
+          actionsRef.current.close()
+          return gate.promise
+        }
+        details.cancel()
+      })
+      const { user } = await render(<Scene rootProps={{ actionsRef, onConfirm }} />)
+      await openWith(user)
+      await press(user, confirm())
+      await waitForClosed()
+      expect(onConfirm.mock.calls[0][0].signal.aborted).toBe(true)
+
+      await openWith(user)
+      expect(confirm()).not.toHaveAttribute('data-pending')
+      await press(user, confirm())
+      expect(onConfirm).toHaveBeenCalledTimes(2)
+      await act(async () => gate.resolve())
+      await flushMicrotasks()
+      expect(queryPopup()).not.toBe(null)
     })
 
     it('ignores a second press of Confirm by pointer or keyboard while pending', async () => {
@@ -1431,6 +1481,11 @@ describe.skipIf(!ported)('<Popconfirm />', () => {
     })
 
     it.each([
+      {
+        name: 'no Title and blank naming attributes',
+        scene: { title: false, popupProps: { 'aria-label': '', 'aria-labelledby': '  ' } },
+        warns: true,
+      },
       { name: 'no Title and no label', scene: { title: false }, warns: true },
       {
         name: 'no Title and an aria-label',

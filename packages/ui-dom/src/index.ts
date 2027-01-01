@@ -117,7 +117,8 @@ export * from './week-picker'
 export * from './breadcrumb'
 export * from './availability-grid'
 export * from './bottom-navigation'
-export * from './scroll-settled'
+export { SCROLL_SETTLED_TIMEOUT, watchScrollSettled } from './scroll-settled'
+export type { ScrollSettledWatch } from './scroll-settled'
 export * from './active-section'
 export * from './alphabet-index'
 export * from './insert-text'
@@ -128,7 +129,8 @@ export * from './announcement-banner-prehydration'
 export * from './drill-down-menu'
 export * from './section-nav'
 export * from './section-nav-prehydration'
-export * from './scroll-direction'
+export { isPageScroller, readScroll, watchScroll } from './scroll-direction'
+export type { ScrollReading } from './scroll-direction'
 export * from './sticky-layers'
 export * from './sticky'
 export * from './header'
@@ -163,7 +165,15 @@ export * from './password-input'
 export * from './search-field'
 export * from './bound-root'
 export * from './field-boundary'
-export * from './text-walk'
+export {
+  createTextRange,
+  forgetText,
+  getTextOffset,
+  isTextExcluded,
+  isUntilFound,
+  walkText,
+} from './text-walk'
+export type { TextWalkCache, TextWalkOptions, WalkedText } from './text-walk'
 export * from './highlight-registry'
 export * from './scroll-range'
 export * from './reveal'

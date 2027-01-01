@@ -1399,6 +1399,12 @@ export const HAMUR_E2493 = {
     "{at} can evict deletion markers. Use memory() without max or maxBytes or a persistent writable driver first",
 } as const
 
+export const HAMUR_E2495 = {
+  code: "HAMUR_E2495",
+  message:
+    'links of defineEntities read "resource", which is now "resources", the list of the resources this call checks',
+} as const
+
 export const HAMUR_E2496 = {
   code: "HAMUR_E2496",
   message: "storage {name} did not answer the cache within 3 s",

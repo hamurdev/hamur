@@ -139,9 +139,11 @@ const LINKS: TemplateLink[] = [
   ...Array.from({ length: 40 }, (_, at) => ({ template: "p4", resource: doc(`d${at * 7}`) })),
   { template: "p5", principal: role("staff"), resource: folder("f3") },
 ]
-/** As an app writes it: the links of one resource for a check, all of them for a list. */
-const links: LinkSource = async ({ resource }) =>
-  LINKS.filter((link) => !resource || link.resource?.type !== "Document" || link.resource.id === resource.id)
+/** As an app writes it: the links of the resources of a check, all of them for a list. */
+const links: LinkSource = async ({ resources }) => {
+  const ids = resources && new Set(resources.map(({ id }) => id))
+  return LINKS.filter(({ resource }) => !ids || resource?.type !== "Document" || ids.has(resource.id))
+}
 
 const request = (principal: string) =>
   createEvent(new Request(`http://localhost/?user=${encodeURIComponent(principal)}`))

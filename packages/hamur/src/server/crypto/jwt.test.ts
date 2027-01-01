@@ -1,7 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { afterAll, afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test"
 import { rawRoutes } from "../../../../../tests/utils/route.ts"
 import { createAppHandler } from "../../runtime/handler.ts"
+import { sharedRequestContext, type RequestStore } from "../context.ts"
 import { createEvent } from "../event.ts"
+import { setRequestScopedFlights } from "../in-flight.ts"
 import { useStorage } from "../storage/index.ts"
 import { fromBase64Url, toBase64Url } from "./base64url.ts"
 import { keyFor, signBytes, verifyBytes, type JWK, type JWTAlgorithm, type JWTKey } from "./jws.ts"
@@ -806,7 +809,7 @@ describe("JWKS", () => {
       `jwks:${Array.from(digest, (x) => x.toString(16).padStart(2, "0")).join("")}`,
     )
     expect(stored?.keys.map((key) => key.kid)).toEqual(["k1"])
-    setSystemTime(new Date(start.getTime() + 119_000))
+    setSystemTime(new Date(start.getTime() + 95_000))
     await verifyJWT(tokens[0]!, { jwksUri: jwks.jwksUri, cacheTtl: 120 }, { algorithms: ["ES256"] })
     expect(jwks.count()).toBe(1)
     setSystemTime(new Date(start.getTime() + 120_000))
@@ -830,7 +833,7 @@ describe("JWKS", () => {
       "key",
     )
     expect(jwks.count()).toBe(2)
-    setSystemTime(new Date(start.getTime() + 122_000))
+    setSystemTime(new Date(start.getTime() + 127_000))
     await Promise.all(Array.from({ length: 10 }, () => verifyJWT(valid, source, { algorithms: ["ES256"] })))
     expect(jwks.count()).toBe(3)
     setSystemTime(new Date(start.getTime() + 60_000 + 3_600_000))
@@ -842,6 +845,388 @@ describe("JWKS", () => {
     setSystemTime(new Date(start.getTime() + 60_000 + 3_660_000))
     expect(await verifyJWT(valid, source, { algorithms: ["ES256"] })).toBeObject()
     expect(jwks.count()).toBe(5)
+  })
+
+  const ES256 = { algorithms: ["ES256"] as JWTAlgorithm[] }
+  const at = (start: Date, seconds: number) => setSystemTime(new Date(start.getTime() + seconds * 1000))
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(5)
+    expect(done()).toBe(true)
+  }
+  const held = () => {
+    const { promise, resolve } = Promise.withResolvers<Response>()
+    return { answer: () => promise, resolve }
+  }
+  /** Runs `work` in a request of its own, which hands `kept` what it leaves running. */
+  const inRequest = <R>(work: () => R, kept: Promise<unknown>[] = []): R => {
+    const event = createEvent(new Request("http://localhost/"))
+    event.waitUntil = (promise) => void kept.push(promise)
+    return sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!.run({ event }, work)
+  }
+  const settled = async (work: () => Promise<unknown>) => {
+    const kept: Promise<unknown>[] = []
+    await inRequest(work, kept)
+    await Promise.all(kept)
+  }
+  const verifyInRequest = (jwt: string, source: { jwksUri: string }) => inRequest(() => verifyJWT(jwt, source, ES256))
+
+  test("past 80% of the TTL one fetch runs in the background while the set in hand answers, and a key it no longer lists is refused", async () => {
+    const start = new Date("2026-11-05T08:00:00Z")
+    setSystemTime(start)
+    const k1 = await publicJwk(first, "k1")
+    const k2 = await publicJwk(second, "k2")
+    let answer: Answer = () => Response.json({ keys: [k1] })
+    const jwks = route((request) => answer(request))
+    const valid = await token(first, "k1")
+    await verifyInRequest(valid, jwks)
+    const slow = held()
+    answer = slow.answer
+    at(start, 479)
+    await verifyInRequest(valid, jwks)
+    await Bun.sleep(20)
+    expect(jwks.count()).toBe(1)
+    at(start, 480)
+    await Promise.all(Array.from({ length: 20 }, () => verifyInRequest(valid, jwks)))
+    await until(() => jwks.count() === 2)
+    await verifyInRequest(valid, jwks)
+    const unknown = verifyInRequest(await token(second, "k2", { n: 2 }), jwks)
+    expect(await Promise.race([unknown, Bun.sleep(30).then(() => "waits")])).toBe("waits")
+    slow.resolve(Response.json({ keys: [k2] }))
+    expect(await unknown).toMatchObject({ n: 2 })
+    expect(await codeOf(verifyInRequest(valid, jwks))).toBe("key")
+    at(start, 601)
+    await verifyInRequest(await token(second, "k2"), jwks)
+    expect(jwks.count()).toBe(2)
+  })
+
+  test("a failed background fetch keeps the set, and is retried after 60 s", async () => {
+    const start = new Date("2026-11-05T09:00:00Z")
+    setSystemTime(start)
+    const jwk = await publicJwk(first, "k1")
+    let up = true
+    const jwks = route(() => (up ? Response.json({ keys: [jwk] }) : new Response("down", { status: 503 })))
+    const valid = await token(first, "k1")
+    await verifyJWT(valid, jwks, ES256)
+    up = false
+    const rejections: unknown[] = []
+    const note = (error: unknown) => void rejections.push(error)
+    process.on("unhandledRejection", note)
+    try {
+      at(start, 480)
+      await settled(() => verifyJWT(valid, jwks, ES256))
+      expect(jwks.count()).toBe(2)
+      at(start, 539)
+      await settled(() => verifyJWT(valid, jwks, ES256))
+      expect(jwks.count()).toBe(2)
+      at(start, 540)
+      await settled(() => verifyJWT(valid, jwks, ES256))
+      expect(jwks.count()).toBe(3)
+      await Bun.sleep(20)
+      expect(rejections).toEqual([])
+    } finally {
+      process.off("unhandledRejection", note)
+    }
+  })
+
+  test("past the TTL the last set serves for 65 s after a failed fetch while the next one runs, then requests wait", async () => {
+    const start = new Date("2026-11-05T10:00:00Z")
+    setSystemTime(start)
+    const k1 = await publicJwk(first, "k1")
+    const k2 = await publicJwk(second, "k2")
+    let answer: Answer = () => Response.json({ keys: [k1] })
+    const jwks = route((request) => answer(request))
+    const withdrawn = await token(first, "k1")
+    await verifyInRequest(withdrawn, jwks)
+    answer = () => new Response("down", { status: 503 })
+    at(start, 590)
+    await settled(() => verifyJWT(withdrawn, jwks, ES256))
+    expect(jwks.count()).toBe(2)
+    const slow = held()
+    answer = slow.answer
+    at(start, 654)
+    await verifyInRequest(withdrawn, jwks)
+    await until(() => jwks.count() === 3)
+    at(start, 655)
+    const waiting = codeOf(verifyInRequest(withdrawn, jwks))
+    expect(await Promise.race([waiting, Bun.sleep(30).then(() => "waits")])).toBe("waits")
+    slow.resolve(Response.json({ keys: [k2] }))
+    expect(await waiting).toBe("key")
+    expect(jwks.count()).toBe(3)
+  })
+
+  test("a set past its TTL with no fetch in the last 65 s is not used before the fetch", async () => {
+    const start = new Date("2026-11-05T11:00:00Z")
+    setSystemTime(start)
+    let keys = [await publicJwk(first, "k1")]
+    const jwks = route(() => Response.json({ keys }))
+    const withdrawn = await token(first, "k1")
+    await verifyJWT(withdrawn, jwks, ES256)
+    keys = [await publicJwk(second, "k2")]
+    at(start, 600)
+    expect(await codeOf(verifyJWT(withdrawn, jwks, ES256))).toBe("key")
+    expect(jwks.count()).toBe(2)
+  })
+
+  test("the background refresh takes a newer set another process stored instead of fetching", async () => {
+    const start = new Date("2026-11-05T12:00:00Z")
+    setSystemTime(start)
+    const jwk = await publicJwk(first, "k1")
+    const jwks = route(() => Response.json({ keys: [jwk] }))
+    const valid = await token(first, "k1")
+    await verifyJWT(valid, jwks, ES256)
+    const digest = new Bun.CryptoHasher("sha256").update(jwks.jwksUri).digest("hex")
+    await useStorage("cache").setItem(`jwks:${digest}`, {
+      fetchedAt: start.getTime() + 470_000,
+      keys: [await publicJwk(second, "k2")],
+    })
+    at(start, 480)
+    await settled(() => verifyJWT(valid, jwks, ES256))
+    expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
+    expect(jwks.count()).toBe(1)
+  })
+
+  test("a process that takes a stored set past 80% of its TTL refreshes it in the background", async () => {
+    const start = new Date("2026-11-05T12:15:00Z")
+    setSystemTime(start)
+    const k1 = await publicJwk(first, "k1")
+    const k2 = await publicJwk(second, "k2")
+    const jwks = route(() => Response.json({ keys: [k2] }))
+    const digest = new Bun.CryptoHasher("sha256").update(jwks.jwksUri).digest("hex")
+    await useStorage("cache").setItem(`jwks:${digest}`, { fetchedAt: start.getTime(), keys: [k1] })
+    at(start, 480)
+    await settled(async () => expect(await verifyJWT(await token(first, "k1"), jwks, ES256)).toBeObject())
+    expect(jwks.count()).toBe(1)
+    expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
+    expect(jwks.count()).toBe(1)
+  })
+
+  test("a set stored by a machine whose clock is ahead does not hold back a key fetched now", async () => {
+    const start = new Date("2026-11-05T12:30:00Z")
+    setSystemTime(start)
+    const k1 = await publicJwk(first, "k1")
+    const k2 = await publicJwk(second, "k2")
+    const jwks = route(() => Response.json({ keys: [k1, k2] }))
+    const digest = new Bun.CryptoHasher("sha256").update(jwks.jwksUri).digest("hex")
+    await useStorage("cache").setItem(`jwks:${digest}`, {
+      startedAt: start.getTime() + 99_000,
+      fetchedAt: start.getTime() + 100_000,
+      keys: [k1],
+    })
+    await verifyJWT(await token(first, "k1"), jwks, ES256)
+    expect(jwks.count()).toBe(0)
+    expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
+    expect(jwks.count()).toBe(1)
+  })
+
+  for (const adopted of [true, false])
+    test(`a fetch does not replace a set another process fetched later and ${adopted ? "this one took over" : "only stored"}`, async () => {
+      const start = new Date(adopted ? "2026-11-05T12:40:00Z" : "2026-11-05T12:50:00Z")
+      setSystemTime(start)
+      const k1 = await publicJwk(first, "k1")
+      const k2 = await publicJwk(second, "k2")
+      let answer: Answer = () => Response.json({ keys: [k1] })
+      const jwks = route((request) => answer(request))
+      const old = await token(first, "k1")
+      const rotated = await token(second, "k2")
+      await verifyInRequest(old, jwks)
+      const slow = held()
+      answer = slow.answer
+      at(start, 599)
+      const kept: Promise<unknown>[] = []
+      await inRequest(() => verifyJWT(old, jwks, ES256), kept)
+      await until(() => jwks.count() === 2)
+      const key = `jwks:${new Bun.CryptoHasher("sha256").update(jwks.jwksUri).digest("hex")}`
+      const newer = { startedAt: start.getTime() + 600_000, fetchedAt: start.getTime() + 600_500, keys: [k2] }
+      await useStorage("cache").setItem(key, newer)
+      at(start, 601)
+      if (adopted) expect(await verifyInRequest(rotated, jwks)).toBeObject()
+      slow.resolve(Response.json({ keys: [k1] }))
+      await Promise.all(kept)
+      expect(await verifyInRequest(rotated, jwks)).toBeObject()
+      expect(await codeOf(verifyInRequest(old, jwks))).toBe("key")
+      expect(await useStorage("cache").getItem<typeof newer>(key)).toEqual(newer)
+      expect(jwks.count()).toBe(2)
+    })
+
+  test("a hanging provider holds back no other one", async () => {
+    const start = new Date("2026-11-05T13:00:00Z")
+    setSystemTime(start)
+    const jwk = await publicJwk(first, "k1")
+    let hangs = false
+    const { promise, resolve } = Promise.withResolvers<Response>()
+    const hanging = route(() => (hangs ? promise : Response.json({ keys: [jwk] })))
+    const others = Array.from({ length: 8 }, () => route(() => Response.json({ keys: [jwk] })))
+    const valid = await token(first, "k1")
+    for (const one of [hanging, ...others]) await verifyInRequest(valid, one)
+    hangs = true
+    at(start, 480)
+    await Promise.all([hanging, ...others].map((one) => verifyInRequest(valid, one)))
+    await until(() => [hanging, ...others].every((one) => one.count() === 2))
+    resolve(Response.json({ keys: [jwk] }))
+  })
+
+  test("on Workers the request that starts the refresh hands it to waitUntil, and the others start none", async () => {
+    const start = new Date("2026-11-05T14:00:00Z")
+    setSystemTime(start)
+    setRequestScopedFlights(true)
+    try {
+      const context = sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!
+      const kept: Promise<unknown>[] = []
+      const request = <R>(fn: () => R): R => {
+        const event = createEvent(new Request("http://localhost/"))
+        event.waitUntil = (promise) => void kept.push(promise)
+        return context.run({ event }, fn)
+      }
+      const jwk = await publicJwk(first, "k1")
+      const slow = held()
+      let answer: Answer = () => Response.json({ keys: [jwk] })
+      const jwks = route((r) => answer(r))
+      const valid = await token(first, "k1")
+      await request(() => verifyJWT(valid, jwks, ES256))
+      expect(kept).toEqual([])
+      answer = slow.answer
+      at(start, 480)
+      await Promise.all(Array.from({ length: 10 }, () => request(() => verifyJWT(valid, jwks, ES256))))
+      expect(kept).toHaveLength(1)
+      await until(() => jwks.count() === 2)
+      slow.resolve(Response.json({ keys: [jwk] }))
+      await kept[0]
+      at(start, 700)
+      await request(() => verifyJWT(valid, jwks, ES256))
+      expect(jwks.count()).toBe(2)
+    } finally {
+      setRequestScopedFlights(false)
+    }
+  })
+
+  for (const late of ["answers", "fails"])
+    test(`a process frozen during a background fetch fetches again when it resumes, and the old fetch that ${late} late changes nothing`, async () => {
+      const start = new Date(late === "answers" ? "2026-11-05T15:00:00Z" : "2026-11-05T17:00:00Z")
+      setSystemTime(start)
+      const k1 = await publicJwk(first, "k1")
+      const k2 = await publicJwk(second, "k2")
+      let answer: Answer = () => Response.json({ keys: [k1] })
+      const jwks = route((request) => answer(request))
+      const withdrawn = await token(first, "k1")
+      await verifyInRequest(withdrawn, jwks)
+      const frozen = held()
+      answer = frozen.answer
+      at(start, 480)
+      await verifyInRequest(withdrawn, jwks)
+      await until(() => jwks.count() === 2)
+      answer = () => Response.json({ keys: [k2] })
+      at(start, 2400)
+      const resumed = codeOf(verifyInRequest(withdrawn, jwks))
+      expect(await Promise.race([resumed, Bun.sleep(500).then(() => "joined the old fetch")])).toBe("key")
+      expect(jwks.count()).toBe(3)
+      frozen.resolve(late === "answers" ? Response.json({ keys: [k1] }) : new Response("down", { status: 503 }))
+      await Bun.sleep(20)
+      expect(await codeOf(verifyInRequest(withdrawn, jwks))).toBe("key")
+      expect(await verifyInRequest(await token(second, "k2"), jwks)).toBeObject()
+      expect(jwks.count()).toBe(3)
+    })
+
+  test("a process frozen during a background fetch that fails when it resumes does not use the old set", async () => {
+    const start = new Date("2026-11-05T19:00:00Z")
+    setSystemTime(start)
+    const k1 = await publicJwk(first, "k1")
+    const k2 = await publicJwk(second, "k2")
+    let answer: Answer = () => Response.json({ keys: [k1] })
+    const jwks = route((request) => answer(request))
+    const withdrawn = await token(first, "k1")
+    await verifyInRequest(withdrawn, jwks)
+    const frozen = held()
+    answer = frozen.answer
+    at(start, 480)
+    await verifyInRequest(withdrawn, jwks)
+    await until(() => jwks.count() === 2)
+    answer = () => Response.json({ keys: [k2] })
+    at(start, 2400)
+    frozen.resolve(new Response("down", { status: 503 }))
+    await Bun.sleep(20)
+    expect(await codeOf(verifyInRequest(withdrawn, jwks))).toBe("key")
+    expect(jwks.count()).toBe(3)
+  })
+
+  test.each([
+    ["earlier", "2026-11-05T14:30:00Z", 481],
+    ["first in the same millisecond", "2026-11-05T14:40:00Z", 480],
+  ])(
+    "on Workers a fetch that started %s and ends later does not bring back its older keys",
+    async (_, day, newerAt) => {
+      const start = new Date(day)
+      setSystemTime(start)
+      setRequestScopedFlights(true)
+      try {
+        const k1 = await publicJwk(first, "k1")
+        const k2 = await publicJwk(second, "k2")
+        let answer: Answer = () => Response.json({ keys: [k1] })
+        const jwks = route((request) => answer(request))
+        const old = await token(first, "k1")
+        const rotated = await token(second, "k2")
+        await verifyInRequest(old, jwks)
+        const slow = held()
+        answer = slow.answer
+        at(start, 480)
+        const kept: Promise<unknown>[] = []
+        await inRequest(() => verifyJWT(old, jwks, ES256), kept)
+        await until(() => jwks.count() === 2)
+        answer = () => Response.json({ keys: [k2] })
+        at(start, newerAt)
+        expect(await verifyInRequest(rotated, jwks)).toBeObject()
+        at(start, 482)
+        slow.resolve(Response.json({ keys: [k1] }))
+        await Promise.all(kept)
+        expect(await verifyInRequest(rotated, jwks)).toBeObject()
+        expect(await codeOf(verifyInRequest(old, jwks))).toBe("key")
+        expect(jwks.count()).toBe(3)
+      } finally {
+        setRequestScopedFlights(false)
+      }
+    },
+  )
+
+  test("without a request nothing is fetched ahead, since the runtime is unknown", async () => {
+    const start = new Date("2026-11-05T14:45:00Z")
+    setSystemTime(start)
+    let keys = [await publicJwk(first, "k1")]
+    const jwks = route(() => Response.json({ keys }))
+    const valid = await token(first, "k1")
+    await verifyJWT(valid, jwks, ES256)
+    at(start, 590)
+    await verifyJWT(valid, jwks, ES256)
+    await Bun.sleep(20)
+    expect(jwks.count()).toBe(1)
+    keys = [await publicJwk(second, "k2")]
+    at(start, 600)
+    expect(await codeOf(verifyJWT(valid, jwks, ES256))).toBe("key")
+    expect(jwks.count()).toBe(2)
+  })
+
+  test("a runtime that finishes waitUntil work before the answer refreshes nothing ahead, and waits past the TTL", async () => {
+    const start = new Date("2026-11-05T21:00:00Z")
+    const context = sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!
+    for (const name of ["aws-lambda", "lambda-edge", "azure", "stormkit", "edgeone-pages"]) {
+      setSystemTime(start)
+      const kept: Promise<unknown>[] = []
+      const request = <R>(fn: () => R): R => {
+        const event = createEvent(new Request("http://localhost/"), { runtime: { name } })
+        event.waitUntil = (promise) => void kept.push(promise)
+        return context.run({ event }, fn)
+      }
+      let keys = [await publicJwk(first, "k1")]
+      const jwks = route(() => Response.json({ keys }))
+      const valid = await token(first, "k1")
+      await request(() => verifyJWT(valid, jwks, ES256))
+      at(start, 590)
+      await request(() => verifyJWT(valid, jwks, ES256))
+      await Bun.sleep(20)
+      expect([kept.length, jwks.count()]).toEqual([0, 1])
+      keys = [await publicJwk(second, "k2")]
+      at(start, 600)
+      expect(await request(() => codeOf(verifyJWT(valid, jwks, ES256)))).toBe("key")
+      expect([kept.length, jwks.count()]).toEqual([0, 2])
+    }
   })
 
   test("a JWKS that fails before any set is known is fetched once per 60 s, not once per token", async () => {

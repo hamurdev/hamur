@@ -47,6 +47,9 @@ export interface ZoomableViewControlState {
   /** Whether the button does nothing. */
   disabled: boolean
 }
+export type ZoomableViewZoomInState = ZoomableViewControlState
+export type ZoomableViewZoomOutState = ZoomableViewControlState
+export type ZoomableViewResetState = ZoomableViewControlState
 export interface ZoomableViewPanState extends ZoomableViewControlState {
   /** The way the button moves the view. */
   direction: ZoomableViewDirection
@@ -118,20 +121,11 @@ export const ZoomableViewViewport: ZoomableViewParts['Viewport'] = parts.Viewpor
  * Renders a `<div>` element.
  */
 export const ZoomableViewContent: ZoomableViewParts['Content'] = parts.Content
-/**
- * Zooms in by `zoomStep`.
- * Renders a `<button>` element.
- */
+/** Zooms in by `zoomStep`. Renders a `<button>` element. */
 export const ZoomableViewZoomIn: ZoomableViewParts['ZoomIn'] = parts.ZoomIn
-/**
- * Zooms out by `zoomStep`.
- * Renders a `<button>` element.
- */
+/** Zooms out by `zoomStep`. Renders a `<button>` element. */
 export const ZoomableViewZoomOut: ZoomableViewParts['ZoomOut'] = parts.ZoomOut
-/**
- * Fits the content again.
- * Renders a `<button>` element.
- */
+/** Fits the content again. Renders a `<button>` element. */
 export const ZoomableViewReset: ZoomableViewParts['Reset'] = parts.Reset
 /**
  * Moves the view over a zoomed content in one direction, for those who cannot drag.

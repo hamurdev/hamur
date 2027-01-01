@@ -881,7 +881,7 @@ Item load; a refused `play()` mutes and tries again, then stops, and `silenced` 
 controlled `muted` or `playing` does not follow; media paused by something else stops the stories; media
 that starts by itself in another Item is paused, and a stop pauses every media of the Item. A new source
 starts the Item over. After a change of the content its images and the focus are read again. The clock waits for the first report
-of an `IntersectionObserver` on the Root. A press on the Viewport or a zone (`LongPressController`), focus
+of an `IntersectionObserver` on the Root. A press on the Viewport or a zone (`LongPressGesture`), focus
 in the Viewport, a hidden page and a Root off the screen hold it. The arrow keys are read on the Root.
 Focus in an Item that is hidden moves to the Viewport. What was seen (`onItemSeen`) is kept per instance:
 give the Root of another group another key. `test/primitive/stories.test.ts` and, in a browser,
@@ -3019,18 +3019,20 @@ A screen reader's press (a virtual `mousedown`) that opens a menu focuses its fi
 positioner binds, in the open's own task, where the focus manager would a microtask later.
 `portalOwner.ts` has `outsideGuardAttributes()`, a portal's outside focus guard's attributes.
 
-`long-press.ts` has `LongPressController`, which only this package uses and `index.ts` does not export: one
-action after a touch, a pen or, when `pointerTypes` names it, a mouse stays down for `delay` (500 ms).
+`long-press.ts` provides the internal `LongPressGesture` for Stories. `LongPressController` extends it
+for ContextMenu with press details and tracking of presses handled by the content. Both fire once
+after a touch, a pen or, when `pointerTypes` names it, a mouse stays down for `delay` (500 ms).
 Before that a move past `moveTolerance` (10 px), a scroll of an ancestor, a second pointer, Escape, a
 `pointercancel`, a window that loses focus and a hidden page end the press, and `onPressEnd` gets the
 `reason`, whether it was `held` and whether the pointer was released `inside` the element. The innermost
 controller takes the press. The platform's own `contextmenu` is the long press when it comes first and
 does nothing when it comes after, or after a move, a scroll, a second pointer or Escape ended the press;
 after a `pointercancel` alone it is a new request. The `click` that follows a hold is swallowed, one
-without a press (`detail` 0) is not. Both are matched by `pointerType`, up to 500 ms after the pointer
-went up, so a keyboard or a mouse keeps its own. `trackPointerDown` with `ignoresContextMenu` tells
+without a press (`detail` 0) is not. Both are matched by `pointerType` and, when available, `pointerId`,
+up to 500 ms after release. Legacy mouse events use the configured tolerance for context menus
+and allow the Context Menu key and Shift+F10. `trackPointerDown` with `ignoresContextMenu` tells
 a press its content kept. The document has its listeners from the `pointerdown` on, a non-passive `touchmove`
-among them that stops the scroll after a hold. `test/long-press.test.ts` and, with real touches in
+among them that prevents scrolling by the held touch. `test/long-press.test.ts` and, with real touches in
 Chromium, `test/long-press-browser.test.ts` cover it.
 
 ## Menubar primitive
