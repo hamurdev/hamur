@@ -29,6 +29,44 @@ describe('Scroll Area dragging', () => {
     expect(thumb.releasePointerCapture).toHaveBeenCalledWith(7)
   })
 
+  it('ignores a second pointer on the track while the thumb holds capture', async () => {
+    await render(
+      <ScrollArea.Root>
+        <ScrollArea.Viewport data-testid="viewport" style={{ scrollSnapType: 'y mandatory' }} />
+        <ScrollArea.Scrollbar keepMounted data-testid="track">
+          <ScrollArea.Thumb data-testid="thumb" />
+        </ScrollArea.Scrollbar>
+      </ScrollArea.Root>,
+    )
+    const thumb = screen.getByTestId('thumb')
+    const track = screen.getByTestId('track')
+    const viewport = screen.getByTestId('viewport')
+    Object.defineProperties(viewport, {
+      clientHeight: { value: 100 },
+      scrollHeight: { value: 500 },
+      scrollTop: { value: 0, writable: true },
+    })
+    Object.defineProperty(track, 'offsetHeight', { value: 100 })
+    Object.defineProperty(thumb, 'offsetHeight', { value: 20 })
+    thumb.setPointerCapture = vi.fn()
+    thumb.hasPointerCapture = (id) => id === 7
+    thumb.releasePointerCapture = vi.fn()
+    const press = { button: 0, pointerId: 8, clientY: track.getBoundingClientRect().top + 50 }
+
+    await fireEvent.pointerDown(thumb, { button: 0, pointerId: 7 })
+    expect(viewport.style.scrollSnapType).toBe('none')
+    await fireEvent.pointerDown(track, press)
+    expect(viewport.scrollTop).toBe(0)
+    await fireEvent.pointerCancel(track, { pointerId: 8 })
+    expect(viewport.style.scrollSnapType).toBe('none')
+    await fireEvent.pointerUp(thumb, { pointerId: 7 })
+    expect(viewport.style.scrollSnapType).toBe('y mandatory')
+
+    await fireEvent.pointerDown(track, press)
+    expect(viewport.scrollTop).toBeGreaterThan(0)
+    await fireEvent.pointerCancel(track, { pointerId: 8 })
+  })
+
   it('resets the overflow state while the viewport has no dimensions', async () => {
     await render(
       <ScrollArea.Root>
