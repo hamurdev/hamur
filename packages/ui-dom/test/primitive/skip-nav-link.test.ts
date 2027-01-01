@@ -47,6 +47,20 @@ describe('skipNavLinkPrimitive', () => {
     expect(element.hasAttribute('data-revealed')).toBe(false)
   })
 
+  it('clears every held pointer when the window loses focus', () => {
+    const { element } = setup()()
+    pointer(element, 'pointerdown', 1)
+    pointer(element, 'pointerdown', 2)
+    expect(element.hasAttribute('data-revealed')).toBe(true)
+    window.dispatchEvent(new Event('blur'))
+    expect(element.hasAttribute('data-revealed')).toBe(false)
+    pointer(element, 'pointerdown', 1)
+    pointer(document.body, 'pointerup', 2)
+    expect(element.hasAttribute('data-revealed')).toBe(true)
+    pointer(document.body, 'pointerup', 1)
+    expect(element.hasAttribute('data-revealed')).toBe(false)
+  })
+
   it.each(['focus', 'pointerdown'])('clears %s when a different link mounts', (type) => {
     const attach = setup()
     const first = attach()
