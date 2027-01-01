@@ -6,8 +6,8 @@ import { perOwner } from "./in-flight.ts"
 import { memoryMount, useStorage, type Storage } from "./storage/index.ts"
 import { callerChain } from "./telemetry/request-id.ts"
 
-/** ms a cached answer waits for one read, write or counter step of a storage. */
-const STEP_TIMEOUT = 3_000
+/** ms a cached answer waits for one read of a storage. */
+const READ_TIMEOUT = 3_000
 /** Timeouts in a row that pause a storage. */
 const MAX_TIMEOUTS = 3
 /** ms from a failed try of a paused storage to the next, and how long a request skips a storage it waited for in vain. */
@@ -15,7 +15,7 @@ const PAUSE = 10_000
 /** ms between two log lines of a pause that goes on. */
 const REPORT_INTERVAL = 60_000
 
-/** What a step gives when its storage is skipped or did not answer in time. Its callers report what `StorageSteps.first` gives for it, if anything. */
+/** What a read gives when its storage is skipped or did not answer in time. Its callers report what `CacheReads.first` gives for it, if anything. */
 export const SILENT = Symbol("silent storage")
 
 /** The key a trial asks a paused storage for. It is no entry, so nothing stored can make the trial fail. */
@@ -23,7 +23,7 @@ const TRIAL_KEY = "trial"
 
 interface Pause {
   since: number
-  /** When the next step may try the storage. */
+  /** When the next read may try the storage. */
   next: number
   skipped: number
   lastSkip: number
@@ -33,9 +33,9 @@ interface Pause {
 }
 
 interface Health {
-  /** How many steps got a value in time. */
+  /** How many reads got a value in time. */
   answers: number
-  /** Timeouts in a row of steps during which the storage gave no value. */
+  /** Timeouts in a row of reads during which the storage gave no value. */
   timeouts: number
   /** `answers` at the last timeout that was logged. */
   reported?: number
@@ -50,34 +50,36 @@ let silent: WeakMap<object, Map<Storage, number>> | undefined
 
 interface Asker {
   event: HamurEvent | undefined
+  /** The storages a read of this lookup was given up on or skipped: its fill writes nothing there, however long it runs. */
+  skipped?: Set<Storage>
   /** The timeouts to report, which the asker does itself: the timer that finds them runs in the context of any request. */
   firsts: DiagnosticError[]
 }
 
-/** A call that is waited for. */
-interface Step {
+/** A read that is waited for. */
+interface Reading {
   base: string
   storage: Storage
   health: Health
   /** `health.answers` when it began. */
   answers: number
-  /** Unset once it has ended, as are the two callbacks: a call the storage never ends keeps its step. */
+  /** Unset once it has ended, as are the two callbacks: a read the storage never ends keeps its `Reading`. */
   asker?: Asker
   /** When its time is over, by `performance.now()`. */
   due: number
   resolve?(value: unknown): void
   reject?(reason: unknown): void
-  previous?: Step
-  next?: Step
+  previous?: Reading
+  next?: Reading
 }
 
 /**
- * The steps waited for now, oldest first. All have the same time, so one timer does for any number of them. They are a linked list
+ * The reads waited for now, oldest first. All have the same time, so one timer does for any number of them. They are a linked list
  * because each hit adds and removes some, which costs a `Set` several times as much.
  */
 interface Waiting {
-  first?: Step
-  last?: Step
+  first?: Reading
+  last?: Reading
   timer?: ReturnType<typeof setTimeout>
 }
 
@@ -94,18 +96,22 @@ function healthOf(storage: Storage): Health {
   return health
 }
 
-function noteTimeout({ base, health, answers }: Step, asker: Asker): void {
+function noteTimeout({ base, health, answers }: Reading, asker: Asker): void {
   if (health.pause) return
   const name = JSON.stringify(base)
   if (health.reported !== health.answers) {
     health.reported = health.answers
     asker.firsts.push(new DiagnosticError(HAMUR_E2496, { name }))
   }
-  // a storage that gave another step a value meanwhile is slow for this one, not silent
+  // a storage that gave another read a value meanwhile is slow for this one, not silent
   if (answers !== health.answers || ++health.timeouts < MAX_TIMEOUTS) return
   const now = Date.now()
   health.pause = { since: now, next: now + PAUSE, skipped: 0, lastSkip: now, reported: now }
   log().warn(diagnostic(HAMUR_W2497, { name }))
+}
+
+function skip(asker: Asker, storage: Storage): void {
+  ;(asker.skipped ??= new Set()).add(storage)
 }
 
 function noteSkip(base: string, pause: Pause): void {
@@ -122,7 +128,7 @@ function noteSkip(base: string, pause: Pause): void {
 function arm(waiting: Waiting, ms: number): void {
   waiting.timer = setTimeout(() => {
     const now = performance.now()
-    const due: Step[] = []
+    const due: Reading[] = []
     let next = waiting.first
     for (; next && next.due <= now; next = next.next) due.push(next)
     // an answer that came while the process was busy is read in the turn after the timer's own
@@ -132,16 +138,16 @@ function arm(waiting: Waiting, ms: number): void {
   }, ms)
 }
 
-/** False for a step that had ended before. */
-function end(waiting: Waiting, step: Step): boolean {
-  if (!step.reject) return false
-  step.asker = step.resolve = step.reject = undefined
-  if (step.previous) step.previous.next = step.next
-  else waiting.first = step.next
-  if (step.next) step.next.previous = step.previous
-  else waiting.last = step.previous
-  // a call the storage never answers keeps its own step, not those that came after it
-  step.previous = step.next = undefined
+/** False for a read that had ended before. */
+function end(waiting: Waiting, reading: Reading): boolean {
+  if (!reading.reject) return false
+  reading.asker = reading.resolve = reading.reject = undefined
+  if (reading.previous) reading.previous.next = reading.next
+  else waiting.first = reading.next
+  if (reading.next) reading.next.previous = reading.previous
+  else waiting.last = reading.previous
+  // a read the storage never answers keeps itself only, not those that came after it
+  reading.previous = reading.next = undefined
   if (!waiting.first) {
     clearTimeout(waiting.timer)
     waiting.timer = undefined
@@ -154,55 +160,57 @@ function skips(asker: Asker, storage: Storage): boolean {
   return until !== undefined && Date.now() < until
 }
 
-/** Ends the steps of `due` that still wait and, with them, all others of the same request on the same storage. */
-function endLate(waiting: Waiting, due: Step[]): void {
+/** Ends the reads of `due` that still wait and, with them, all others of the same request on the same storage. */
+function endLate(waiting: Waiting, due: Reading[]): void {
   silent ??= new WeakMap()
-  for (const step of due) {
-    if (!step.asker || skips(step.asker, step.storage)) continue
-    const request = requestOf(step.asker)
+  for (const reading of due) {
+    if (!reading.asker || skips(reading.asker, reading.storage)) continue
+    const request = requestOf(reading.asker)
     let storages = silent.get(request)
     if (!storages) silent.set(request, (storages = new Map()))
-    storages.set(step.storage, Date.now() + PAUSE)
-    noteTimeout(step, step.asker)
+    storages.set(reading.storage, Date.now() + PAUSE)
+    noteTimeout(reading, reading.asker)
   }
-  let next: Step | undefined
-  for (let step = waiting.first; step; step = next) {
-    next = step.next
-    const { asker, reject } = step
-    if (asker && skips(asker, step.storage) && end(waiting, step)) reject!(SILENT)
+  let next: Reading | undefined
+  for (let reading = waiting.first; reading; reading = next) {
+    next = reading.next
+    const { asker, reject } = reading
+    if (!asker || !skips(asker, reading.storage) || !end(waiting, reading)) continue
+    skip(asker, reading.storage)
+    reject!(SILENT)
   }
 }
 
 /** `work`, or `SILENT` as its rejection once its time is over; what `work` gives after that is dropped. */
 function inTime<T>(base: string, storage: Storage, health: Health, asker: Asker, work: Promise<T>): Promise<T> {
   const waiting = waitingOf() ?? {}
-  const due = performance.now() + STEP_TIMEOUT
-  const step: Step = { base, storage, health, answers: health.answers, asker, due, previous: waiting.last }
+  const due = performance.now() + READ_TIMEOUT
+  const reading: Reading = { base, storage, health, answers: health.answers, asker, due, previous: waiting.last }
   const result = new Promise<T>((resolve, reject) => {
-    step.resolve = resolve as (value: unknown) => void
-    step.reject = reject
+    reading.resolve = resolve as (value: unknown) => void
+    reading.reject = reject
   })
-  if (step.previous) step.previous.next = step
-  else waiting.first = step
-  waiting.last = step
-  if (!waiting.timer) arm(waiting, STEP_TIMEOUT)
-  follow(work, waiting, step)
+  if (reading.previous) reading.previous.next = reading
+  else waiting.first = reading
+  waiting.last = reading
+  if (!waiting.timer) arm(waiting, READ_TIMEOUT)
+  follow(work, waiting, reading)
   return result
 }
 
-/** Apart from `inTime`, so that a call the storage never ends holds no more than its step. */
-function follow(work: Promise<unknown>, waiting: Waiting, step: Step): void {
+/** Apart from `inTime`, so that a read the storage never ends holds no more than its `Reading`. */
+function follow(work: Promise<unknown>, waiting: Waiting, reading: Reading): void {
   work.then(
     (value) => {
-      const { resolve, health } = step
-      if (!end(waiting, step)) return
+      const { resolve, health } = reading
+      if (!end(waiting, reading)) return
       health.answers++
       health.timeouts = 0
       resolve!(value)
     },
     (error: unknown) => {
-      const { reject } = step
-      if (end(waiting, step)) reject!(error)
+      const { reject } = reading
+      if (end(waiting, reading)) reject!(error)
     },
   )
 }
@@ -218,10 +226,10 @@ async function tryAgain(
   pause: Pause,
   fail: (error: unknown) => void,
 ): Promise<void> {
-  pause.next = Date.now() + STEP_TIMEOUT + PAUSE
+  pause.next = Date.now() + READ_TIMEOUT + PAUSE
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<typeof SILENT>((resolve) => {
-    timer = setTimeout(() => resolve(SILENT), STEP_TIMEOUT)
+    timer = setTimeout(() => resolve(SILENT), READ_TIMEOUT)
     // no one waits for it, so it must not keep the process
     ;(timer as { unref?: () => void }).unref?.()
   })
@@ -242,48 +250,56 @@ async function tryAgain(
   log().info(`storage ${JSON.stringify(base)} answers again after ${Math.round((Date.now() - pause.since) / 1000)} s`)
 }
 
-/** The storage calls a lookup and its fill wait for. */
-export interface StorageSteps {
-  /** `step` on the mount `base`; rejects with `SILENT`, and calls nothing, while the storage is skipped. */
-  run<T>(base: string, step: (storage: Storage) => Promise<T>): Promise<T>
+/** The storage reads a lookup and its fill wait for. */
+export interface CacheReads {
+  /** `read` of the mount `base`; rejects with `SILENT`, and calls nothing, while the storage is skipped. */
+  from<T>(base: string, read: (storage: Storage) => Promise<T>): Promise<T>
+  /** Whether the lookup stores nothing on the mount `base`, because a read of it was given up or would be skipped now. */
+  skips(base: string): boolean
   /** The timeout to report for a `SILENT`, given once: that of a storage that did not answer since its last value. */
   first(): DiagnosticError | undefined
 }
 
-/** The steps of one lookup, made for `event` or the request running now; `fail` gets the error of a trial. A `memory` mount is called as it is. */
-export function storageSteps(
+/** The reads of one lookup, made for `event` or the request running now; `fail` gets the error of a trial. A `memory` mount is called as it is. */
+export function cacheReads(
   event: HamurEvent | undefined,
   waitUntil: (promise: Promise<unknown>) => void,
   fail: (error: unknown) => void,
-): StorageSteps {
+): CacheReads {
   const asker: Asker = { event: requestStore()?.event ?? event, firsts: [] }
-  let skipped: Set<Storage> | undefined
-
-  function skip(base: string, storage: Storage, pause: Pause): void {
-    if (skipped?.has(storage)) return
-    ;(skipped ??= new Set()).add(storage)
-    noteSkip(base, pause)
-  }
 
   return {
-    run(base, step) {
+    from(base, read) {
       let storage: Storage
       try {
         storage = useStorage(base)
       } catch (error) {
-        // a mount that cannot open is a failed step, which the callers catch on the promise
+        // a mount that cannot open is a failed read, which the callers catch on the promise
         return Promise.reject(error)
       }
-      if (memoryMount(base)) return step(storage)
+      if (memoryMount(base)) return read(storage)
       const health = healthOf(storage)
       const { pause } = health
       if (pause) {
         if (Date.now() >= pause.next) waitUntil(tryAgain(base, storage, health, pause, fail))
-        skip(base, storage, pause)
+        if (!asker.skipped?.has(storage)) noteSkip(base, pause)
+        skip(asker, storage)
         return Promise.reject(SILENT)
       }
-      if (silent && skips(asker, storage)) return Promise.reject(SILENT)
-      return inTime(base, storage, health, asker, step(storage))
+      if (silent && skips(asker, storage)) {
+        skip(asker, storage)
+        return Promise.reject(SILENT)
+      }
+      return inTime(base, storage, health, asker, read(storage))
+    },
+    skips(base) {
+      if (memoryMount(base)) return false
+      const storage = useStorage(base)
+      return (
+        asker.skipped?.has(storage) === true ||
+        healths.get(storage)?.pause !== undefined ||
+        (silent !== undefined && skips(asker, storage))
+      )
     },
     first: () => asker.firsts.shift(),
   }

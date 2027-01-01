@@ -1315,7 +1315,6 @@ Every error and warning that Hamur writes for the app's config, files or command
 | [HAMUR_E2496](/errors/HAMUR_E2496) | A storage did not answer the cache |  |
 | [HAMUR_W2497](/errors/HAMUR_W2497) | The cache skips a storage that does not answer |  |
 | [HAMUR_W2498](/errors/HAMUR_W2498) | A storage still does not answer the cache |  |
-| [HAMUR_E2499](/errors/HAMUR_E2499) | A cache entry was not removed |  |
 
 ## Client and shared app code (3001 – 3999)
 

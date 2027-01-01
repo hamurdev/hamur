@@ -1410,11 +1410,6 @@ export const HAMUR_E2496 = {
   message: "storage {name} did not answer the cache within 3 s",
 } as const
 
-export const HAMUR_E2499 = {
-  code: "HAMUR_E2499",
-  message: "the cache entry {key} was not removed from storage {name}: {reason}",
-} as const
-
 export const HAMUR_W2005 = {
   code: "HAMUR_W2005",
   message: "{place}: origin {pattern} with credentials also matches http: origins; start it with ^https:",

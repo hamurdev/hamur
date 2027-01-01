@@ -19034,13 +19034,13 @@ declare module "hamur/kit" {
     readonly HAMUR_E2496: {
       readonly title: "A storage did not answer the cache"
       readonly message: "storage {name} did not answer the cache within 3 s"
-      readonly cause: "A cached answer needed the storage, and a call to it had no result after 3 seconds: the server behind it accepts connections and stays silent, the network drops packets, or an entry is so large that it takes longer. The answer was made without the cache."
+      readonly cause: "A cached answer needed the storage, and a read of it had no result after 3 seconds: the server behind it accepts connections and stays silent, the network drops packets, or an entry is so large that it takes longer. The answer was made without the cache."
       readonly fix: "Check the server of that storage and the network to it. Keep large entries in a storage near the app, or leave them out with `maxEntrySize`."
     }
     readonly HAMUR_W2497: {
       readonly title: "The cache skips a storage that does not answer"
       readonly message: "storage {name} did not answer 3 times in a row; the cache skips it and tries it every 10 s"
-      readonly cause: "Three calls of the cache in a row had no answer within 3 seconds. Until the storage answers a trial, cached pages, handlers and functions run on every miss, so the app has the load of an empty cache."
+      readonly cause: "Three reads of the cache in a row had no answer within 3 seconds. Until the storage answers a trial, cached pages, handlers and functions run on every miss, so the app has the load of an empty cache."
       readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
     }
     readonly HAMUR_W2498: {
@@ -19048,12 +19048,6 @@ declare module "hamur/kit" {
       readonly message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute"
       readonly cause: "No trial of the cache got a value from the storage: it stays silent or fails. A trial is made by a request that comes at least 10 seconds after the last one failed. The first error of a trial is in the log too."
       readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
-    }
-    readonly HAMUR_E2499: {
-      readonly title: "A cache entry was not removed"
-      readonly message: "the cache entry {key} was not removed from storage {name}: {reason}"
-      readonly cause: "`shouldInvalidateCache` asked for the removal of an entry, the storage did not answer in time, and the removal failed after the request had its answer. Until it failed this process took the entry as a miss; now the old entry can be served again."
-      readonly fix: "Check the server of that storage, then remove the entry with `invalidate()` of the cached function or `invalidateRouteCache()`."
     }
   }
   const DIR_CONFIG: {
@@ -32152,13 +32146,13 @@ declare module "hamur/adapter" {
     readonly HAMUR_E2496: {
       readonly title: "A storage did not answer the cache"
       readonly message: "storage {name} did not answer the cache within 3 s"
-      readonly cause: "A cached answer needed the storage, and a call to it had no result after 3 seconds: the server behind it accepts connections and stays silent, the network drops packets, or an entry is so large that it takes longer. The answer was made without the cache."
+      readonly cause: "A cached answer needed the storage, and a read of it had no result after 3 seconds: the server behind it accepts connections and stays silent, the network drops packets, or an entry is so large that it takes longer. The answer was made without the cache."
       readonly fix: "Check the server of that storage and the network to it. Keep large entries in a storage near the app, or leave them out with `maxEntrySize`."
     }
     readonly HAMUR_W2497: {
       readonly title: "The cache skips a storage that does not answer"
       readonly message: "storage {name} did not answer 3 times in a row; the cache skips it and tries it every 10 s"
-      readonly cause: "Three calls of the cache in a row had no answer within 3 seconds. Until the storage answers a trial, cached pages, handlers and functions run on every miss, so the app has the load of an empty cache."
+      readonly cause: "Three reads of the cache in a row had no answer within 3 seconds. Until the storage answers a trial, cached pages, handlers and functions run on every miss, so the app has the load of an empty cache."
       readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
     }
     readonly HAMUR_W2498: {
@@ -32166,12 +32160,6 @@ declare module "hamur/adapter" {
       readonly message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute"
       readonly cause: "No trial of the cache got a value from the storage: it stays silent or fails. A trial is made by a request that comes at least 10 seconds after the last one failed. The first error of a trial is in the log too."
       readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
-    }
-    readonly HAMUR_E2499: {
-      readonly title: "A cache entry was not removed"
-      readonly message: "the cache entry {key} was not removed from storage {name}: {reason}"
-      readonly cause: "`shouldInvalidateCache` asked for the removal of an entry, the storage did not answer in time, and the removal failed after the request had its answer. Until it failed this process took the entry as a miss; now the old entry can be served again."
-      readonly fix: "Check the server of that storage, then remove the entry with `invalidate()` of the cached function or `invalidateRouteCache()`."
     }
   }
   const DIR_CONFIG: {
