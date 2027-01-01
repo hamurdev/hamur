@@ -8,6 +8,7 @@ import { keyAndGzip, SIZE_MEMO_VERSION } from "./gzip-sizes.ts"
 import { MINIFY_STEP, minifyFile, withoutTrailer } from "./chunks.ts"
 import { createContentMemo, encodeEntry, memoKey, type ContentMemoOptions, type MemoStep } from "./memo.ts"
 import { replaceFile } from "../server/storage/replace-file.ts"
+import { JOIN_STEP } from "./start-chunks.ts"
 import { createTrace } from "./trace.ts"
 
 const dirs: string[] = []
@@ -180,6 +181,20 @@ test("eviction removes the oldest entries first and stops at the floor", async (
   expect(await Promise.all(files.map((file) => Bun.file(file).exists()))).toEqual([false, true, false, true])
   expect(await Bun.file(join(root, "build/memo/usage.json")).json()).toEqual({ bytes: floor })
   expect(trace.events().find((event) => event.name === "memo-evict")!.args).toEqual({ removed: 2, bytes: floor })
+})
+
+test("eviction removes old entries of every step", async () => {
+  const root = await scratch()
+  const { memo } = memoIn(root, { started: Date.now() + HOUR, limit: 1, floor: 0 })
+  const files: string[] = []
+  for (const step of [MINIFY_STEP, COMPRESS_STEP, JOIN_STEP]) {
+    const key = memoKey(step, {}, ["old"])
+    await memoIn(root).memo.set(step, key, { parts: [encode("x")] })
+    files.push(entryFile(root, step.name, key))
+  }
+  await writeFile(join(root, "build/memo/usage.json"), JSON.stringify({ bytes: 1e12 }))
+  await memo.finish()
+  expect(await Promise.all(files.map((file) => Bun.file(file).exists()))).toEqual([false, false, false])
 })
 
 test("eviction never removes an entry touched since the build started", async () => {
