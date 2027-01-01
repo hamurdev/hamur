@@ -221,6 +221,31 @@ describe('tableOfContentsPrimitive', () => {
     expect(heading.hasAttribute('tabindex')).toBe(false)
   })
 
+  it.each([
+    { action: 'clears', url: '/', currentHash: '#one' },
+    { action: 'replaces', url: '/#three', currentHash: '#three' },
+  ])(
+    'releases temporary focus when a router $action the fragment inside onValueChange',
+    ({ url, currentHash }) => {
+      const heading = layout.headings.two
+      let during: string | null = null
+      const { items } = setup(undefined, {
+        onValueChange(value: string, details: { event: Event }) {
+          if (value !== 'two') return
+          during = heading.getAttribute('tabindex')
+          details.event.preventDefault()
+          history.replaceState(null, '', url)
+          window.dispatchEvent(new PopStateEvent('popstate'))
+        },
+      })
+      frame()
+      expect(press(items[1].link)).toBe(false)
+      expect(during).toBe('-1')
+      expect(heading.hasAttribute('tabindex')).toBe(false)
+      expect(current()).toEqual([currentHash])
+    },
+  )
+
   it('lets the section take focus until it loses it', () => {
     const { items } = setup()
     frame()
