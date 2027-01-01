@@ -12,6 +12,8 @@ export interface ClientPaths {
   server: string[]
   /** Decoded file paths of `public/`; a directory with many files and no page under it is one `/<dir>/**` entry. */
   public: string[]
+  /** In the server's list only: each `[dir, extension]` stands for the files below `dir` with that extension, which `public` leaves out. */
+  publicExtensions?: Array<[dir: string, extension: string]>
   /** Route-rule patterns whose merged rule has `proxy`. */
   proxy: string[]
   /** Route-rule patterns whose rule sets `appLayout` or `scripts`, with those only; the server matches the same table. */
@@ -73,6 +75,10 @@ const compiled = new WeakMap<ClientPaths, Compiled>()
 const shapeOf = (path: string) => path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ":")
 const EXTENSION = /\.[A-Za-z0-9]+$/
 
+/** The extension of the last segment of a decoded path, its dot included. */
+export const pathExtension = (path: string): string | undefined =>
+  EXTENSION.exec(path.slice(path.lastIndexOf("/") + 1))?.[0]
+
 /** The app's `app.caseSensitive`, as the list carries it. */
 export const pathsCaseSensitive = (paths: ClientPaths | undefined): boolean => paths?.caseSensitive !== false
 
@@ -131,7 +137,7 @@ export function createPageProbe(table: RouteTable, paths: ClientPaths, baseURL: 
 }
 
 /** True when the page's last pattern segment is text that ends in `extension` (`sitemap.xml.tsx`). */
-function pageClaims(pattern: string, extension: string): boolean {
+export function pageClaims(pattern: string, extension: string): boolean {
   const last = parsePagePath(pattern).at(-1)
   if (last?.kind === "static") return last.text.endsWith(extension)
   if (last?.kind === "mixed") {
@@ -165,7 +171,7 @@ export function clientPathReason(path: string, paths: ClientPaths, matchPage: Pa
   if (route && !page?.sameShapeAsServer) return "server-route"
   if (paths.fallbackProxy && (!page || page.pattern.includes("**"))) return "fallback-proxy"
   if (!page) return "no-page"
-  const extension = EXTENSION.exec(path.slice(path.lastIndexOf("/") + 1))?.[0]
+  const extension = pathExtension(decoded)
   if (extension && !pageClaims(page.pattern, extension)) return "extension"
   return undefined
 }

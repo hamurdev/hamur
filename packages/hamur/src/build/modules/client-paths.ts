@@ -1,6 +1,13 @@
 import type { HamurContext } from "../context.ts"
 import type { VirtualModuleSpec } from "../vfs.ts"
-import { clientPaths, scanPublicFiles, pagePatterns, payloadPatterns, withoutGuardedFiles } from "../client-paths.ts"
+import {
+  clientPaths,
+  collapseExtensions,
+  scanPublicFiles,
+  pagePatterns,
+  payloadPatterns,
+  withoutGuardedFiles,
+} from "../client-paths.ts"
 import { guardedApart } from "../guarded-apart.ts"
 import { publicDirs } from "../layers.ts"
 import { SYNCED_PATH } from "../../server/synced-state.ts"
@@ -26,7 +33,7 @@ export default {
   id: "#hamur/client-paths",
   source: (hamur) => {
     const { options } = hamur
-    return async () => {
+    return async (target) => {
       const { syncedState, fallbackProxy } = options.server
       const pages = pagePatterns(hamur.routes)
       const listOf = (files: string[]) =>
@@ -40,18 +47,22 @@ export default {
           pages,
         )
       const files = await scanPublicFiles(publicDirs(options))
+      const addresses = { pages, paths: listOf([]) }
+      const lazy = discoversLazily(hamur)
       const apart = guardedApart(hamur)
       const beside = `/${assetsPath(hamur)}x.js`
       // hamur dev keeps every name: its link check reports a path that nothing in the list answers
       const named = options.dev
         ? files
-        : withoutGuardedFiles(
-            files,
-            (path) => apart.path(path, beside),
-            { pages, paths: listOf([]) },
-            discoversLazily(hamur),
-          )
+        : withoutGuardedFiles(files, (path) => apart.path(path, beside), addresses, lazy)
       const paths = listOf(named)
+      // The navigator takes a path below an unread route manifest whatever its extension, so a lazy client keeps the names
+      if (!options.dev && (target === "server" || !lazy)) {
+        const collapsed = collapseExtensions(paths.public, addresses)
+        paths.public = collapsed.public
+        if (target === "server" && collapsed.publicExtensions.length)
+          paths.publicExtensions = collapsed.publicExtensions
+      }
       if (listsEveryPayload(options)) return `export default ${q({ ...paths, payloads: "all" })};\n`
       if (!readsPayloadFiles(options)) return `export default ${q(paths)};\n`
       const prerender = prerenderPatterns(hamur)

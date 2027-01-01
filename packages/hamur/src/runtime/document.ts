@@ -315,6 +315,7 @@ export function speculationRulesText(
       (caseSensitive ? [false] : [false, true]).map((lower) => `${prefix}${routePattern(page, true, lower)}`),
     ),
     ...paths.public.map((path) => `${prefix}${filePattern(path)}`),
+    ...(paths.publicExtensions ?? []).map(([dir, extension]) => `${prefix}${patternText(dir)}/*${extension}`),
     ...[
       ...paths.proxy,
       ...paths.redirect,

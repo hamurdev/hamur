@@ -107,6 +107,13 @@ test("a public file is native, spaces and escapes included; a /** entry covers e
   expect(reason("/images")).toBeUndefined()
 })
 
+test("an extension written with an escape is native like the one without", () => {
+  const reason = check()
+  for (const path of ["/a/logo.png", "/a/logo%2Epng", "/a/logo.%70ng"])
+    expect([path, reason(path)]).toEqual([path, "extension"])
+  expect(reason("/a.png/logo")).toBeUndefined()
+})
+
 test("a proxy rule pattern is native, with the route-rule wildcards", () => {
   const reason = check()
   expect(reason("/legacy/a/b")).toBe("proxy")

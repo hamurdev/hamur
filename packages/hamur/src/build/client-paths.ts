@@ -3,6 +3,8 @@ import {
   emptyClientPaths,
   hasPayloadFile,
   listedPath,
+  pageClaims,
+  pathExtension,
   type ClientCondition,
   type ClientPaths,
   type ClientRuleEntry,
@@ -130,6 +132,45 @@ function collapse(files: string[], pages: string[], caseSensitive: boolean): str
   }
   walk("", files)
   return out
+}
+
+/**
+ * `listed`, the `public` list of `clientPaths`, without the names of an extension that more than `MAX_DIR_FILES` files at a page's
+ * address have and no page's pattern ends in: `clientPathReason` leaves such a path to the browser without its name.
+ * `publicExtensions` holds them by top directory, or as one entry of the whole `public/` (`""`) when that would be more than
+ * `MAX_DIR_FILES` entries. A file a rewrite rule matches keeps its name. The `paths` of the addresses list no file.
+ */
+export function collapseExtensions(
+  listed: string[],
+  { pages, paths }: PageAddresses,
+): Required<Pick<ClientPaths, "public" | "publicExtensions">> {
+  const probe = createPatternProbe({ pages, paths }, "/")
+  const unnamed = (file: string) => {
+    // A link may write a literal `%` unescaped, which matches no page.
+    if (file.includes("%")) return false
+    const path = fileAddress(file)
+    return probe(path) !== undefined && clientPathReason(path, paths, probe) !== undefined
+  }
+  const byExtension = new Map<string, string[]>()
+  for (const file of listed) {
+    const extension = pathExtension(file)
+    if (!extension || !unnamed(file)) continue
+    const files = byExtension.get(extension)
+    if (files) files.push(file)
+    else byExtension.set(extension, [file])
+  }
+  const topDir = (file: string) => file.slice(0, Math.max(0, file.indexOf("/", 1)))
+  const left = new Set<string>()
+  const publicExtensions: Array<[dir: string, extension: string]> = []
+  for (const [extension, files] of byExtension) {
+    if (files.length <= MAX_DIR_FILES || pages.some((page) => pageClaims(page, extension))) continue
+    const below = files.filter(topDir)
+    const dirs = new Set(below.map(topDir))
+    const whole = files.length - below.length + dirs.size > MAX_DIR_FILES
+    for (const file of whole ? files : below) left.add(file)
+    for (const dir of whole ? [""] : dirs) publicExtensions.push([dir, extension])
+  }
+  return { public: listed.filter((file) => !left.has(file)), publicExtensions }
 }
 
 /** The patterns of the keys a client navigation (a `GET`) can match that set `key` in any entry; the client makes them a full load. */

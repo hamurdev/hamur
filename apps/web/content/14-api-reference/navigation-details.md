@@ -139,6 +139,7 @@ An object, such as `{ visibility: true, interaction: true }`, turns on several. 
 
 - On an island page with an island the rules leave out the links inside [`data-hamur-swap`](/islands-and-streaming#swaps-and-partials), which the swap prefetches itself; `data-hamur-swap="false"` keeps the links inside it.
 - Left out: `<baseURL>_hamur/*`, `GET` server routes, public files, `proxy`, `redirect` and `rewrite` rules, `[data-hamur-prefetch="none"]`, routes with `speculation: false`, and a `meta.dynamicParams: false` page [behind an access rule](/api-reference/data-details#entries); with `app.caseSensitive: false` that page is left out as its files spell it and in lower case.
+- When more than 50 `public/` files of one extension lie at addresses a page's pattern also matches, as every file does with a catch-all page at the root, the rules name them by folder and extension (`/icons/*.svg`), or by extension alone (`/*.svg`) when they lie in more than 50 places. A page below such a folder whose own URL ends in that extension is then left out too. An extension that a page file ends in (`sitemap.xml.ts`) is never named this way.
 - The request carries `Sec-Purpose: prefetch` and the visitor's cookies, and runs middleware and the reads as a click would.
 - The navigator does not prefetch a link the rules cover.
 
