@@ -76,6 +76,14 @@ describe("route leave and update guards", () => {
     expect(navigator.get()).toEqual({ state: "idle", pending: false })
   })
 
+  test("a leave guard of the page the document opened runs when its address writes a dot as an escape", async () => {
+    const { navigator, updates } = guardSetup("/a/notes%2Emd")
+    navigator.routeGuard("leave", "a-id", () => false)
+    await navigator.navigate("/b")
+    expect(location.href).toBe("http://localhost/a/notes%2Emd")
+    expect(updates).toEqual([])
+  })
+
   test("a pop fired after a page commits and before its scroll frame asks that page's leave guard", async () => {
     const { navigator, updates } = guardSetup("/b")
     let release = () => {}
