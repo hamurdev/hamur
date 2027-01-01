@@ -123,42 +123,69 @@ const PRESS_ENDS = ['pointerup', 'mouseup', 'pointercancel']
  */
 export class PressOrigin {
   refused = false
-  private readonly settled = new Timeout()
+  #settled = new Timeout()
+  #pointer: number | undefined
+  #pointerType: string | undefined
 
   constructor(
     private readonly root: Element,
     private readonly accepts: (target: Element) => boolean,
   ) {
-    for (const type of PRESS_STARTS) root.addEventListener(type, this.start, true)
+    for (const type of PRESS_STARTS) root.addEventListener(type, this.#start, true)
   }
 
-  private readonly check = (event: Event) => {
+  #check = (event: Event) => {
     const target = getTarget(event) as Node | null
     if (target?.nodeType === 1 && !this.accepts(target as Element)) this.refused = true
   }
 
-  private readonly start = (event: Event) => {
-    this.reset()
-    this.check(event)
+  #start = (event: Event) => {
+    const down = event as PointerEvent
+    const pointer = event.type === 'pointerdown' ? (down.pointerId ?? 0) : undefined
+    if (this.#pointer !== undefined) {
+      // Compatibility mouse events continue the same press, even if its target was removed.
+      if (pointer === undefined) {
+        this.#check(event)
+        return
+      }
+      // A new primary pointer of the same type means the previous release was lost.
+      if (
+        pointer !== this.#pointer &&
+        !this.#settled.isStarted() &&
+        !(down.isPrimary && down.pointerType === this.#pointerType)
+      ) {
+        return
+      }
+    }
+    this.#reset()
+    this.#pointer = pointer
+    this.#pointerType = down.pointerType
+    this.#check(event)
     const view = ownerWindow(this.root)
-    for (const type of PRESS_ENDS) view.addEventListener(type, this.end, true)
+    for (const type of PRESS_ENDS) view.addEventListener(type, this.#end, true)
   }
 
-  private readonly end = (event: Event) => {
-    this.check(event)
+  #end = (event: Event) => {
+    if (event.type === 'mouseup') {
+      if (this.#pointer !== undefined && !this.#settled.isStarted()) return
+    } else if (((event as PointerEvent).pointerId ?? 0) !== this.#pointer) {
+      return
+    }
+    this.#check(event)
     // The click follows in the same task; one made without a pointer comes later.
-    this.settled.start(0, this.reset)
+    this.#settled.start(0, this.#reset)
   }
 
-  private readonly reset = () => {
-    this.settled.clear()
+  #reset = () => {
+    this.#pointer = undefined
+    this.#settled.clear()
     this.refused = false
     const view = ownerWindow(this.root)
-    for (const type of PRESS_ENDS) view.removeEventListener(type, this.end, true)
+    for (const type of PRESS_ENDS) view.removeEventListener(type, this.#end, true)
   }
 
   dispose() {
-    this.reset()
-    for (const type of PRESS_STARTS) this.root.removeEventListener(type, this.start, true)
+    this.#reset()
+    for (const type of PRESS_STARTS) this.root.removeEventListener(type, this.#start, true)
   }
 }

@@ -3,6 +3,7 @@ import { REASONS } from './events'
 import type { ChangeEventDetails } from './events'
 import { clampPanZoom } from './pan-zoom'
 import type { PanZoomDirection, PanZoomPoint } from './pan-zoom'
+import { getDecimalPrecision, roundDecimal } from './decimal-precision'
 import { mergeTagListLabels } from './tag-list'
 
 /**
@@ -54,7 +55,7 @@ export interface ZoomableViewPanChangeEventDetails {
 /** A press of a Pan button, as a fraction of the Viewport. */
 export const ZOOMABLE_VIEW_PAN_STEP = 0.25
 
-export const ZOOMABLE_VIEW_KEY_SHORTCUTS = '+ - 0'
+export const ZOOMABLE_VIEW_KEY_SHORTCUTS = 'Plus - 0'
 
 /**
  * The texts, in English by default. `{percent}` is the zoom as a percentage. An empty
@@ -128,9 +129,9 @@ export function getZoomableViewStepZoom(
   direction: 1 | -1,
   limits: { minZoom: number; maxZoom: number; zoomStep: number },
 ) {
-  // Rounded, so ten steps of 0.1 are 1 and not 0.9999999999999999.
-  const next = Number((zoom + direction * limits.zoomStep).toFixed(4))
-  return clampPanZoom(next, limits.minZoom, limits.maxZoom)
+  const next = zoom + direction * limits.zoomStep
+  const precision = Math.max(getDecimalPrecision(zoom), getDecimalPrecision(limits.zoomStep))
+  return clampPanZoom(roundDecimal(next, precision), limits.minZoom, limits.maxZoom)
 }
 
 export interface ZoomableViewTouchInput {

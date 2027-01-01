@@ -498,7 +498,7 @@ export function getColorChannelValueAtPointer(
 /** The value text of a channel slider: "210°, dark blue"; alpha alone: "50%". */
 export function getColorChannelValueText(model: ColorPickerModel, channel: ColorChannel) {
   const value = formatColorChannelValue(
-    getColorChannelValue(model.color, channel),
+    getColorChannelState(model, channel).value,
     channel,
     model.locale,
   )

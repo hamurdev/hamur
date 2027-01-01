@@ -49,7 +49,7 @@ describe('<ZoomableView />', () => {
       expect(box).toBe(viewport())
       expect(box).toHaveAttribute('tabindex', '0')
       expect(box).toHaveAttribute('aria-roledescription', 'zoomable view')
-      expect(box).toHaveAttribute('aria-keyshortcuts', '+ - 0')
+      expect(box).toHaveAttribute('aria-keyshortcuts', 'Plus - 0')
       expect(box).toHaveAccessibleDescription(
         'Press plus and minus to zoom, zero to fit, and the arrow keys to pan while zoomed.',
       )
@@ -687,6 +687,8 @@ describe('<ZoomableView />', () => {
 
       expect(viewport()).not.toHaveAttribute('tabindex')
       expect(viewport()).toHaveAttribute('aria-disabled', 'true')
+      expect(viewport()).not.toHaveAttribute('aria-keyshortcuts')
+      expect(viewport()).not.toHaveAttribute('aria-describedby')
       expect(root()).toHaveAttribute('data-disabled')
       expect(touchAction()).toBe('')
       expect(disabled('zoom-in')).toBe(true)
@@ -701,6 +703,8 @@ describe('<ZoomableView />', () => {
       await settle()
 
       expect(viewport()).toHaveAttribute('tabindex', '0')
+      expect(viewport()).toHaveAttribute('aria-keyshortcuts', 'Plus - 0')
+      expect(viewport()).toHaveAttribute('aria-describedby')
       expect(touchAction()).toBe('none')
       await press('zoom-in')
       expect(zoom()).toBe(2.5)

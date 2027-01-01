@@ -71,6 +71,21 @@ describe('focusAfterRemoval', () => {
     expect(given.container.hasAttribute('tabindex')).toBe(false)
   })
 
+  it('keeps focus in the next entry when its first control redirects focus', () => {
+    const given = setup([field('a'), field('b') + '<input id="next">'])
+    const next = document.getElementById('next')!
+    document.getElementById('b')!.addEventListener('focus', () => next.focus())
+    expect(focusAfterRemoval({ ...given, index: 1 })).toBe(next)
+    expect(document.activeElement).toBe(next)
+  })
+
+  it('passes over a redirect to a skipped remove button', () => {
+    const given = setup([field('a'), field('b')])
+    const remove = given.entries[0].querySelector('button')!
+    document.getElementById('a')!.addEventListener('focus', () => remove.focus())
+    expect(focusAfterRemoval({ ...given, index: 0 })?.id).toBe('b')
+  })
+
   it('passes over a hidden entry', () => {
     const given = setup([field('a'), field('b'), field('c')])
     given.entries[1].hidden = true
@@ -88,6 +103,18 @@ describe('getFirstControl', () => {
 })
 
 describe('focusFirstControl', () => {
+  it('returns the focused field inside a shadow root after a focus redirect', () => {
+    const { entries } = setup([field('a') + '<div></div>'])
+    const row = entries[0]
+    const shadow = row.querySelector('div')!.attachShadow({ mode: 'open' })
+    const next = document.createElement('input')
+    shadow.append(next)
+    document.getElementById('a')!.addEventListener('focus', () => next.focus())
+    expect(focusFirstControl(row, isRemove)).toBe(next)
+    expect(shadow.activeElement).toBe(next)
+    expect(row.hasAttribute('tabindex')).toBe(false)
+  })
+
   it('focuses the first control, else the container', () => {
     const { entries } = setup([field('a'), 'text'])
     expect(focusFirstControl(entries[0], isRemove)?.id).toBe('a')

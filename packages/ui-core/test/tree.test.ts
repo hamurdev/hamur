@@ -415,9 +415,75 @@ describe('keys', () => {
   })
 })
 
+describe('tree model consistency', () => {
+  it('distinguishes signed zero for lookup and expansion', () => {
+    const tree = createTreeModel([
+      { value: 0, parent: null },
+      { value: -0, parent: null },
+    ])
+    expect(tree.find(-0)?.value).toBe(-0)
+    const rows = getTreeRows([0, -0], { expanded: [0], getItemChildren: () => [] })
+    expect(rows.map((row) => row.expanded)).toEqual([true, false])
+  })
+
+  it('links visible siblings without loading the children of collapsed rows', () => {
+    const rows = getTreeRows(DATA, { expanded: [byId('docs')], getItemChildren })
+    const [docs, guide, api] = rows
+    expect(docs.node.children).toEqual([guide.node, api.node])
+    expect(guide.node.children).toEqual([])
+  })
+
+  it('moves out of an expanded disabled branch without collapsing it', () => {
+    const tree = createTreeModel([
+      { value: 'p', parent: null, branch: true },
+      { value: 'child', parent: 'p', branch: true, disabled: true },
+    ])
+    const rows = getTreeModelRows(tree, () => true)
+    expect(getTreeKeyTarget({ rows, from: 1, move: 'out', loop: false })).toEqual({
+      type: 'focus',
+      index: 0,
+    })
+  })
+})
+
 describe('cascade', () => {
   const tree = model()
   const state = (value: unknown[], id: string) => getTreeCheckedState(tree, value, byId(id))
+
+  it('keeps checked disabled descendants when compressing to parents', () => {
+    const checked = normalizeTreeCascadeValue(tree, [byId('get'), byId('locked')])
+    const value = projectTreeCascadeValue(tree, checked, 'parents')
+    expect(ids(value)).toEqual(['api', 'locked'])
+    expect(normalizeTreeCascadeValue(tree, value).atoms).toEqual(checked.atoms)
+  })
+
+  it('clears select-all even when a branch contains only disabled children', () => {
+    const folderTree = createTreeModel([
+      { value: 'folder', parent: null, branch: true },
+      { value: 'locked', parent: 'folder', disabled: true },
+      { value: 'file', parent: null },
+    ])
+    const selectAll = (value: unknown[]) =>
+      toggleTreeCheckedAll({ model: folderTree, value, cascadeValue: 'leaves' })
+    expect(selectAll([])).toEqual(['file'])
+    expect(selectAll(['file'])).toEqual([])
+    expect(
+      toggleTreeChecked({
+        model: folderTree,
+        value: [],
+        itemValue: 'folder',
+        cascadeValue: 'leaves',
+      }),
+    ).toBeUndefined()
+  })
+
+  it.each([true, false])('does not report a change when already checked = %s', (force) => {
+    const itemValue = byId('readme')
+    const value = force ? [itemValue] : []
+    expect(
+      toggleTreeChecked({ model: tree, itemValue, value, cascadeValue: 'all', force }),
+    ).toBeUndefined()
+  })
 
   it('derives a parent from its children: checked, mixed, unchecked', () => {
     expect(state([byId('intro')], 'guide')).toBe('mixed')

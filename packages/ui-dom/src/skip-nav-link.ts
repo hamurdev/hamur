@@ -12,6 +12,7 @@ import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
+import { trackPointerPress } from './track-pointer-press'
 import { focusWithTabIndex } from './temporary-focus'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 
@@ -52,26 +53,7 @@ function warnUnfocusable(targetId: string) {
   }
 }
 
-/**
- * Calls `onRelease` once on the owner document's next matching `pointerup` or `pointercancel` after a
- * `pointerdown` on the link. Returns the cleanup.
- */
-export function trackSkipNavLinkPress(link: Element, onRelease: () => void, pointerId?: number) {
-  const doc = ownerDocument(link)
-  const release = (event: PointerEvent) => {
-    if (pointerId !== undefined && event.pointerId !== undefined && event.pointerId !== pointerId)
-      return
-    cleanup()
-    onRelease()
-  }
-  const cleanup = () => {
-    doc.removeEventListener('pointerup', release, true)
-    doc.removeEventListener('pointercancel', release, true)
-  }
-  doc.addEventListener('pointerup', release, true)
-  doc.addEventListener('pointercancel', release, true)
-  return cleanup
-}
+export { trackPointerPress as trackSkipNavLinkPress }
 
 const skipNavLinkOptions = /* @__PURE__ */ defineOptions({
   targetId: /* @__PURE__ */ opt.string({
@@ -110,7 +92,7 @@ export const skipNavLinkPrimitive = /* @__PURE__ */ definePrimitive({
         if (pointers.has(id)) return
         pointers.set(
           id,
-          trackSkipNavLinkPress(
+          trackPointerPress(
             link,
             () => {
               pointers.delete(id)

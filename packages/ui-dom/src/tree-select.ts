@@ -1,4 +1,4 @@
-import { nameSource } from './name-check'
+import { nameSource, resolveLabelledBy } from './name-check'
 import { triggerPopupBindings } from './popups/popoverRuntime'
 import { namePopup } from './popups/popupName'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
@@ -470,7 +470,7 @@ const treeSelectApi = (context: Context<any, any>): Omit<TreeSelectApi, 'fieldSc
     },
     triggerKeyDown(event, disabled) {
       const [state, opts] = viewOf(instance)
-      if (isSelectDisabled(state, opts) || disabled || opts.readOnly || opts.open) return
+      if (isSelectDisabled(state, opts) || disabled || opts.open) return
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
         setOpen(true, REASONS.triggerPress, event)
@@ -556,7 +556,7 @@ const treeSelectSlots = (slot: any) => {
         'aria-label': (_: TreeSelectView, __: TreeSelectOptions, props: TreeProps) =>
           props['aria-label'],
         'aria-labelledby': (state: TreeSelectView, _: TreeSelectOptions, props: TreeProps) =>
-          nameSource(props['aria-labelledby'], state.labelledBy) as string | undefined,
+          resolveLabelledBy(props, state.labelledBy),
       },
       bind: (_: Element, part: PartContext) => {
         const { box } = part.state as TreeSelectView

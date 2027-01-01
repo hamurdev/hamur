@@ -186,6 +186,37 @@ describe('the measuring pass', () => {
     expect(changes).toEqual([])
   })
 
+  it('isolates published hidden items from edits by the change callback', () => {
+    const { controller, root } = setup({
+      width: 210,
+      params: {
+        onHiddenItemsChange(items) {
+          items[0].value = 'edited'
+          items.pop()
+        },
+      },
+    })
+    controller.mount(root)
+    expect(controller.getHiddenItems()).toEqual([
+      { value: 'D', index: 3 },
+      { value: 'E', index: 4 },
+    ])
+    controller.dispose()
+  })
+
+  it('stops observing a replaced indicator without waiting for its old cleanup', () => {
+    const { controller, root, indicator } = setup({ width: 210 })
+    controller.mount(root)
+    const replacement = document.createElement('button')
+    root.append(replacement)
+    setWidth(replacement, 30)
+    expect(observer().observed.has(indicator!)).toBe(true)
+    controller.registerIndicator(replacement, { alwaysVisible: false })
+    expect(observer().observed.has(indicator!)).toBe(false)
+    expect(observer().observed.has(replacement)).toBe(true)
+    controller.dispose()
+  })
+
   it('hides the Items that do not fit beside the Indicator and reports them as initial', () => {
     const { controller, root, indicator, hidden, changes } = setup({ width: 210 })
     controller.mount(root)
@@ -402,6 +433,42 @@ describe('focus', () => {
     observer().fire([root])
 
     expect(document.activeElement).toBe(items[3].querySelector('button'))
+  })
+
+  it.each(['focus', 'trigger', 'indicator'])(
+    'reserves then releases space for %s',
+    async (held) => {
+      const { controller, root, indicator, hidden } = setup({ width: 210 })
+      controller.mount(root)
+      const target = held === 'indicator' ? indicator! : indicator!.querySelector('button')!
+      if (held === 'focus') target.focus()
+      else target.setAttribute('aria-expanded', 'true')
+      rootWidth = 290
+      observer().fire([root])
+      expect(indicator!.hidden).toBe(false)
+      expect(hidden()).toEqual(['E'])
+      if (held === 'focus') target.blur()
+      else target.removeAttribute('aria-expanded')
+      await flush()
+      await frame()
+      expect(hidden()).toEqual([])
+      expect(indicator!.hidden).toBe(true)
+      controller.dispose()
+    },
+  )
+
+  it('moves focus out of an item hidden by the initial cap at zero width', () => {
+    const { controller, root, indicator, items } = setup({
+      width: 0,
+      params: { maxVisibleItems: 2 },
+    })
+    const button = items[4].querySelector('button')!
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    controller.mount(root)
+    expect(items[4].hidden).toBe(true)
+    expect(document.activeElement).toBe(indicator!.querySelector('button'))
+    controller.dispose()
   })
 
   it('keeps a focused Indicator shown while nothing hides', () => {

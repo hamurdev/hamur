@@ -1,5 +1,5 @@
 import { checkboxGroupPrimitive, checkboxGroupTags } from '@hamur/ui-core/checkbox-group'
-import type { FieldRootState } from '@hamur/ui-core'
+import type { CheckboxGroupActionState, FieldRootState } from '@hamur/ui-core'
 import { CheckboxGroupFieldLink } from '@hamur/ui-dom/checkbox-group'
 import { createBareParts, useArrayValue } from '../primitive'
 import { groupControl } from '../primitive-form'
@@ -7,7 +7,7 @@ import { groupControl } from '../primitive-form'
 export { useCheckboxGroupContext } from './context'
 export type { CheckboxGroupContextValue } from './context'
 
-export interface CheckboxGroupState extends FieldRootState {
+export interface CheckboxGroupState extends FieldRootState, CheckboxGroupActionState {
   /** Whether the component should ignore user interaction. */
   disabled: boolean
 }

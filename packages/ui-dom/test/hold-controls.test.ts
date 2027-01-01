@@ -77,6 +77,79 @@ describe('holdControls', () => {
     expect(select.disabled).toBe(true)
   })
 
+  it.each(['inner', 'outer'])('keeps controls held after %s release', async (first) => {
+    const { element, get } = setup()
+    const input = get('text')
+    const inner = holdControls(element)
+    const outer = holdControls(element.parentElement!)
+    const [release, finish] = first === 'inner' ? [inner, outer] : [outer, inner]
+    release()
+    release()
+    expect(input.disabled).toBe(true)
+    await tick()
+    expect(input.disabled).toBe(true)
+    finish()
+    expect(input.disabled).toBe(false)
+    expect(get('off').disabled).toBe(true)
+  })
+
+  it('preserves author changes on controls shared by two holds', async () => {
+    const { element, get } = setup()
+    const inner = holdControls(element)
+    const outer = holdControls(element.parentElement!)
+    get('off').disabled = false
+    await tick()
+    expect(get('off').disabled).toBe(true)
+    get('text').disabled = true
+    inner()
+    expect(get('off').disabled).toBe(true)
+    outer()
+    expect(get('off').disabled).toBe(false)
+    expect(get('text').disabled).toBe(true)
+  })
+
+  it('reapplies a pending enable when another hold begins or ends', () => {
+    const { element, get } = setup()
+    const input = get('text')
+    const inner = holdControls(element)
+    input.disabled = false
+    const outer = holdControls(element.parentElement!)
+    expect(input.disabled).toBe(true)
+    input.disabled = false
+    inner()
+    expect(input.disabled).toBe(true)
+    outer()
+    expect(input.disabled).toBe(false)
+  })
+
+  it('releases only the holds a moved subtree has left', async () => {
+    const { element, get } = setup()
+    const input = get('text')
+    const wrapper = element.appendChild(document.createElement('span'))
+    wrapper.append(input)
+    const inner = holdControls(element)
+    const outer = holdControls(element.parentElement!)
+    element.parentElement!.append(wrapper)
+    await tick()
+    expect(input.disabled).toBe(true)
+    document.body.append(wrapper)
+    await tick()
+    expect(input.disabled).toBe(false)
+    input.disabled = true
+    outer()
+    inner()
+    expect(input.disabled).toBe(true)
+  })
+
+  it('keeps a discarded control disabled after its other hold ends', () => {
+    const { element, get } = setup()
+    const inner = holdControls(element)
+    const outer = holdControls(element.parentElement!)
+    outer(false)
+    inner()
+    expect(get('text').disabled).toBe(true)
+  })
+
   it('enables nothing with `restore` false', () => {
     const { element, get } = setup()
     holdControls(element)(false)

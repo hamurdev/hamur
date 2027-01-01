@@ -532,6 +532,16 @@ describe.skipIf(!ported)('<Spotlight />', () => {
       expect(options()).toHaveLength(7)
     })
 
+    it('starts empty when initially open and reports the reset once', async () => {
+      const onValueChange = vi.fn()
+      await render(<Palette rootProps={{ defaultOpen: true, defaultValue: 'go', onValueChange }} />)
+      await waitFor(() => {
+        expect(input().value).toBe('')
+      })
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      expect(onValueChange).toHaveBeenCalledWith('', expect.objectContaining({ reason: 'none' }))
+    })
+
     it('clears a controlled query through onValueChange when it opens', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(<Palette rootProps={{ value: 'go', onValueChange }} />)

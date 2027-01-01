@@ -412,6 +412,7 @@ export class ComboboxInputController {
         key: event.key,
         direction: params.direction,
         selectionStart: input.selectionStart,
+        selectionEnd: input.selectionEnd,
         selectedCount: selectedValue.length,
         renderedChipsCount: params.chips.length,
       })

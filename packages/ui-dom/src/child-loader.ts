@@ -1,5 +1,6 @@
 import { compareItemEquality } from '@hamur/ui-core/item-equality'
 import {
+  createTreeValueMatcher,
   getTreeUnloadedChecked,
   toggleTreeChecked,
   toggleTreeCheckedAll,
@@ -69,11 +70,8 @@ export function countChecked({ checked }: { checked: ReadonlyMap<TreeNode, strin
   return count
 }
 
-export const selectAllBranches: SelectionAction = (current, loaded) => {
-  if (!loaded) return toggleTreeCheckedAll(current)
-  const roots = current.model.roots.map((root) => root.value)
-  return checkRange(roots, current.value)(current, true)
-}
+export const selectAllBranches: SelectionAction = (current, loaded) =>
+  toggleTreeCheckedAll({ ...current, force: loaded || undefined })
 
 export interface ChildLoaderParams {
   getSelection(): Selection
@@ -113,7 +111,7 @@ export class ChildLoader {
     this.loaded = new ValueList(comparer)
   }
 
-  private matches(a: unknown, b: unknown) {
+  #matches(a: unknown, b: unknown) {
     return (
       a !== undefined &&
       b !== undefined &&
@@ -130,14 +128,64 @@ export class ChildLoader {
     )
   }
 
-  private lifetime = 0
+  #lifetime = 0
+
+  /** Tree and Treegrid expand known siblings immediately, then only those still closed. */
+  expandSiblings(
+    siblings: TreeNode[],
+    event: Event,
+    read: () => {
+      disabled: boolean
+      getExpanded(): readonly unknown[]
+      commitExpanded(
+        next: unknown[],
+        reason: 'keyboard',
+        event: Event,
+        extra: { items: unknown[] },
+      ): boolean
+    },
+    needsLoad = (node: TreeNode) => this.canLoad(node),
+  ) {
+    if (!siblings.length || read().disabled) return
+    const lifetime = this.#lifetime
+    const now: unknown[] = []
+    const later: TreeNode[] = []
+    for (const sibling of siblings) {
+      if (needsLoad(sibling)) later.push(sibling)
+      else now.push(sibling.value)
+    }
+    const expand = (items: unknown[]) => {
+      const current = read()
+      return current.commitExpanded([...current.getExpanded(), ...items], 'keyboard', event, {
+        items,
+      })
+    }
+    if (now.length && !expand(now)) return
+    const announce = (count: number) => {
+      if (count) this.getParams().announce({ type: 'expandedSiblings', count })
+    }
+    if (!later.length) return announce(now.length)
+    void Promise.all(later.map((sibling) => this.load(sibling))).then((counts) => {
+      if (lifetime !== this.#lifetime || read().disabled) return
+      const params = this.getParams()
+      const open = createTreeValueMatcher(read().getExpanded(), params.isItemEqualToValue)
+      const { model } = params.getSelection()
+      const items: unknown[] = []
+      later.forEach(({ value }, index) => {
+        if (!counts[index] || open(value)) return
+        const node = model.find(value)
+        if (node && !node.disabled && node.children !== undefined) items.push(node.value)
+      })
+      announce(now.length + (items.length && expand(items) ? items.length : 0))
+    })
+  }
 
   select(
     compute: SelectionAction,
     commit: (next: unknown[]) => void,
     needsLoad = (node: TreeNode) => this.canLoad(node),
   ) {
-    const lifetime = this.lifetime
+    const lifetime = this.#lifetime
     const apply = (loaded: boolean): boolean => {
       const current = this.getParams().getSelection()
       if ('enabled' in current && current.enabled === false) return false
@@ -151,14 +199,14 @@ export class ChildLoader {
         )
         if (pending.length) {
           const loads = pending.map((node) => {
-            const active = this.loads.find((load) => this.matches(load.value, node.value))
+            const active = this.loads.find((load) => this.#matches(load.value, node.value))
             return active?.result ?? this.load(node)
           })
           void Promise.all(loads).then((counts) => {
             if (counts.includes(null)) return
             // Wait for the application to render the loaded children.
             setTimeout(() => {
-              if (lifetime !== this.lifetime) return
+              if (lifetime !== this.#lifetime) return
               const latest = this.getParams().getSelection().model
               if (
                 pending.some((node) => {
@@ -182,7 +230,7 @@ export class ChildLoader {
   }
 
   isLoading(value: unknown) {
-    return this.loads.some((load) => this.matches(load.value, value))
+    return this.loads.some((load) => this.#matches(load.value, value))
   }
 
   hasError(value: unknown) {
@@ -192,7 +240,7 @@ export class ChildLoader {
   abort(value: unknown) {
     const kept = []
     for (const load of this.loads) {
-      if (this.matches(load.value, value)) {
+      if (this.#matches(load.value, value)) {
         load.controller.abort()
       } else {
         kept.push(load)
@@ -274,7 +322,7 @@ export class ChildLoader {
 
   /** Aborts every load. */
   dispose() {
-    this.lifetime += 1
+    this.#lifetime += 1
     for (const load of this.loads) {
       load.controller.abort()
     }

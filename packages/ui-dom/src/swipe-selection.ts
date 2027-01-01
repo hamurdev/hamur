@@ -18,19 +18,8 @@ function getExpandedControlSelection(doc: Document, rootElement: HTMLElement) {
   return null
 }
 
-function hasExpandedSelectionWithinTarget(selection: Selection, target: Element): boolean {
-  const anchorElement = isElement(selection.anchorNode)
-    ? selection.anchorNode
-    : selection.anchorNode?.parentElement
-  const focusElement = isElement(selection.focusNode)
-    ? selection.focusNode
-    : selection.focusNode?.parentElement
-
-  return (
-    selection.containsNode(target, true) ||
-    contains(target, anchorElement) ||
-    contains(target, focusElement)
-  )
+function within(root: HTMLElement, node: Node | null) {
+  return contains(root, isElement(node) ? node : node?.parentElement)
 }
 
 /** Whether a text selection (in an input or in the page) touches `rootElement`. */
@@ -47,33 +36,33 @@ export function shouldIgnoreSwipeForTextSelection(
     return false
   }
 
-  return hasExpandedSelectionWithinTarget(selection, rootElement)
+  return (
+    selection.containsNode(rootElement, true) ||
+    within(rootElement, selection.anchorNode) ||
+    within(rootElement, selection.focusNode)
+  )
 }
 
 /** Clears a text selection that began or ends inside `element` when a pointer swipe starts. */
 export function clearSelectionWithin(element: HTMLElement | null) {
+  if (!element) return
   const doc = ownerDocument(element)
-  const controlSelection = element && getExpandedControlSelection(doc, element)
+  const controlSelection = getExpandedControlSelection(doc, element)
   if (controlSelection) {
     const { control, end } = controlSelection
     control.setSelectionRange(end, end)
   }
 
   const selection = doc.getSelection?.()
-  if (!selection || selection.isCollapsed) {
-    return
+  if (!selection) return
+  // Firefox can hold multiple ranges. Removing one shifts the indexes of later ranges.
+  for (let i = selection.rangeCount - 1; i >= 0; i--) {
+    const range = selection.getRangeAt(i)
+    if (
+      !range.collapsed &&
+      (within(element, range.startContainer) || within(element, range.endContainer))
+    ) {
+      selection.removeRange(range)
+    }
   }
-
-  const anchorElement = isElement(selection.anchorNode)
-    ? selection.anchorNode
-    : selection.anchorNode?.parentElement
-  const focusElement = isElement(selection.focusNode)
-    ? selection.focusNode
-    : selection.focusNode?.parentElement
-
-  if (!contains(element, anchorElement) && !contains(element, focusElement)) {
-    return
-  }
-
-  selection.removeAllRanges()
 }

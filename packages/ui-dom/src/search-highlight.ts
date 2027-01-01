@@ -45,7 +45,7 @@ import {
   scrollRangeIntoView,
 } from './scroll-range'
 import { searchFieldPrimitive } from './search-field'
-import { createTextRange, forgetText, getTextOffset, isTextExcluded, walkText } from './text-walk'
+import { rangeOfMatch, forgetText, getTextOffset, isTextExcluded, readText } from './text-walk'
 import type { TextWalkCache, WalkedText } from './text-walk'
 
 export interface SearchHighlightActions {
@@ -227,14 +227,14 @@ function createSearchHighlightRuntime(context: {
   let walked: WalkedText | null = null
   let cache: TextWalkCache = new WeakMap()
   let matcher: { key: string; match: (query: string) => TextFinder } | undefined
-  let rows = new Map<number, { element: Element; walked: WalkedText; ranges: Range[] }>()
+  let rows = new Map<number, { element: Element; ranges: Range[] }>()
   let ranges: (Range | undefined)[] = []
 
   /** What the last search read, to search again only when it changed. */
   let inputs: unknown[] = []
   /** Where the current match was: its node and offset, and a range the browser moves with the DOM. */
   let place: { node: Text; offset: number; range: Range } | undefined
-  let placeInRow: { row: number; ordinal: number } | undefined
+  let placeInRow: Match | undefined
   /** The index as it was last read: another one that was not asked for is the app's own. */
   let seen = state.index
   let request: Request | undefined
@@ -316,12 +316,11 @@ function createSearchHighlightRuntime(context: {
       const index = Number(element.getAttribute('data-index'))
       if (!Number.isInteger(index) || index < 0 || index >= source.count || rows.has(index))
         continue
-      const text = walkText(element, WALK)
+      const text = readText(element, WALK)
       const found = find(text.text, maxMatches)
       rows.set(index, {
         element,
-        walked: text,
-        ranges: found.flatMap(([start, end]) => createTextRange(text, start, end) ?? []),
+        ranges: found.flatMap(([start, end]) => rangeOfMatch(text, start, end) ?? []),
       })
     }
   }
@@ -360,14 +359,14 @@ function createSearchHighlightRuntime(context: {
         collect(source.getText(row), row)
       }
     } else {
-      walked = read ?? walkText(content, { ...WALK, cache })
+      walked = read ?? readText(content, { ...WALK, cache })
       collect(walked.text, 0)
     }
     const limited = found.length > maxMatches
     if (limited) found.length = maxMatches
     if (walked) {
       const text = walked
-      ranges = found.map(({ start, end }) => createTextRange(text, start, end) ?? undefined)
+      ranges = found.map(({ start, end }) => rangeOfMatch(text, start, end) ?? undefined)
     }
     return { found, limited }
   }
@@ -389,8 +388,7 @@ function createSearchHighlightRuntime(context: {
       current && node?.nodeType === 3
         ? { node: node as Text, offset: current.startOffset, range: current }
         : undefined
-    const match = matches[state.index]
-    placeInRow = match && { row: match.row, ordinal: match.ordinal }
+    placeInRow = matches[state.index]
     write('folded', isFolded())
     if (!content || !attached) return
     if (!marks) {
@@ -428,10 +426,10 @@ function createSearchHighlightRuntime(context: {
       return rect.bottom > top || rect.top >= top
     }
     if (options.source) {
-      const inView = Array.from(rows.entries())
-        .filter(([, { element }]) => isBelow(element))
-        .map(([row]) => row)
-      const first = inView.length > 0 ? Math.min(...inView) : 0
+      let first = Infinity
+      for (const [row, { element }] of rows) {
+        if (row < first && isBelow(element)) first = row
+      }
       return Math.max(
         matches.findIndex((match) => match.row >= first),
         0,
@@ -465,9 +463,11 @@ function createSearchHighlightRuntime(context: {
       const same = matches.findIndex((match) => match.end === end)
       if (same !== -1) return same
     }
-    const at = walked.nodes.includes(node)
-      ? walked.starts[walked.nodes.indexOf(node)] + offset
-      : getTextOffset(walked, range.startContainer, range.startOffset)
+    const index = walked.nodes.indexOf(node)
+    const at =
+      index !== -1
+        ? walked.starts[index] + offset
+        : getTextOffset(walked, range.startContainer, range.startOffset)
     return getSearchHighlightNearest(matches, (match) => match.start >= at)
   }
 

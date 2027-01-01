@@ -1124,37 +1124,51 @@ describe.skipIf(!ported)('<OverflowList />', () => {
     })
 
     describe.skipIf(isJSDOM)('in the Indicator', () => {
-      it('keeps the Indicator while it holds focus, and hides it at the first measure after focus leaves', async () => {
-        const actionsRef: { current: any } = { current: null }
-        await render(<Row width={THREE} around rootProps={{ actionsRef }} />)
+      it('reserves space until focus and the open popup both leave the trigger', async () => {
+        const { user } = await render(<Row width={THREE} around expandable />)
+        await user.click(trigger())
+        expect(trigger()).toHaveAttribute('aria-expanded', 'true')
+        await resize(GEOMETRY.total)
+        expect(hiddenIds()).toEqual(['E'])
+        expect(overflows()).toBe(false)
+        await user.click(after())
+        await layout()
+        expect(hiddenIds()).toEqual(['E'])
+        await user.click(trigger())
+        expect(trigger()).toHaveAttribute('aria-expanded', 'false')
+        await user.click(after())
+        await layout()
+        expect(hiddenIds()).toEqual([])
+        expect(indicator()).toHaveAttribute('hidden')
+        expect(overflows()).toBe(false)
+      })
+
+      it('keeps the Indicator while it holds focus, and hides it after focus leaves', async () => {
+        await render(<Row width={THREE} around />)
         await focus(trigger())
         expect(indicator()).not.toHaveAttribute('hidden')
 
-        await resize(270)
+        await resize(GEOMETRY.total + GEOMETRY.gap + GEOMETRY.indicator)
 
         expect(hiddenIds()).toEqual([])
         expect(indicator()).not.toHaveAttribute('hidden')
         expect(activeElement()).toBe(trigger())
         expect(byTestId('hidden-list').children).toHaveLength(0)
 
-        await focus(after())
-        await perform(() => actionsRef.current.measure())
+        await perform(() => after().focus())
         await layout()
 
         expect(indicator()).toHaveAttribute('hidden')
       })
 
       it('keeps the Indicator while an element in it has aria-expanded="true", and hides it after it closes', async () => {
-        const actionsRef: { current: any } = { current: null }
-        const { user } = await render(
-          <Row width={THREE} around expandable rootProps={{ actionsRef }} />,
-        )
+        const { user } = await render(<Row width={THREE} around expandable />)
         await user.click(trigger())
         expect(trigger()).toHaveAttribute('aria-expanded', 'true')
         await user.click(after())
         expect(activeElement()).toBe(after())
 
-        await resize(270)
+        await resize(GEOMETRY.total + GEOMETRY.gap + GEOMETRY.indicator)
 
         expect(hiddenIds()).toEqual([])
         expect(indicator()).not.toHaveAttribute('hidden')
@@ -1162,7 +1176,6 @@ describe.skipIf(!ported)('<OverflowList />', () => {
         await user.click(trigger())
         expect(trigger()).toHaveAttribute('aria-expanded', 'false')
         await user.click(after())
-        await perform(() => actionsRef.current.measure())
         await layout()
 
         expect(indicator()).toHaveAttribute('hidden')

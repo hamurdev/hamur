@@ -1,4 +1,8 @@
-import { SIDEBAR_DEFAULTS, resolveSidebarLength } from '@hamur/ui-core/sidebar'
+import {
+  SIDEBAR_DEFAULTS,
+  getSidebarWidthBounds,
+  resolveSidebarLength,
+} from '@hamur/ui-core/sidebar'
 import type { SidebarCollapsedTo, SidebarLength, SidebarStorage } from '@hamur/ui-core'
 
 export interface SidebarPrehydrationOptions {
@@ -9,11 +13,6 @@ export interface SidebarPrehydrationOptions {
   collapsedTo?: SidebarCollapsedTo | undefined
   minWidth?: SidebarLength | undefined
   maxWidth?: SidebarLength | undefined
-}
-
-const px = (length: SidebarLength | undefined, fallback: SidebarLength) => {
-  const value = resolveSidebarLength(length ?? fallback, null, Number.NaN)
-  return Number.isNaN(value) ? null : value
 }
 
 /**
@@ -30,11 +29,22 @@ export function getSidebarPrehydrationScript(options: SidebarPrehydrationOptions
   const key = options.storageKey
   if (!key || (options.storage ?? SIDEBAR_DEFAULTS.storage) !== 'local') return null
   if (options.open !== undefined || options.width !== undefined) return null
+  // Keep relative bounds unresolved until hydration can measure them. The inline script
+  // can still cap the rounded pixel bounds by the client viewport before first paint.
+  const { min, max } = getSidebarWidthBounds({
+    minWidth: resolveSidebarLength(options.minWidth ?? SIDEBAR_DEFAULTS.minWidth, null, 0),
+    maxWidth: resolveSidebarLength(
+      options.maxWidth ?? SIDEBAR_DEFAULTS.maxWidth,
+      null,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    metrics: null,
+  })
   const args = [
     JSON.stringify(key).replace(/</g, '\\u003c'),
     JSON.stringify(options.collapsedTo ?? SIDEBAR_DEFAULTS.collapsedTo),
-    JSON.stringify(px(options.minWidth, SIDEBAR_DEFAULTS.minWidth)),
-    JSON.stringify(px(options.maxWidth, SIDEBAR_DEFAULTS.maxWidth)),
+    min,
+    max,
   ].join(',')
-  return `!function(k,c,n,x){var s=document.currentScript,r=s&&s.parentElement,v;if(!r)return;try{v=JSON.parse(localStorage.getItem(k))}catch(e){return}if(!v||typeof v!=="object")return;var R=r.localName,W=r.getAttribute("data-slot")!=="sidebar",S=W?R:"[data-slot=sidebar]",N=function(e){if(!W)return e.getAttribute("data-slot");var l=e.localName;return l===R?"sidebar":l.indexOf(R+"-")===0?"sidebar-"+l.slice(R.length+1):null},w=v.width;if(typeof w==="number"&&isFinite(w)&&w>0){if(n!=null)w=Math.max(n,w);if(x!=null)w=Math.min(x,w);r.style.setProperty("--sidebar-width",Math.round(w)+"px")}var o=v.open;if(v.collapsedTo==="rail"||v.collapsedTo==="hidden")c=v.collapsedTo;else if(typeof o!=="boolean")return;if(typeof o!=="boolean")o=!r.hasAttribute("data-closed");var h=!o&&c==="hidden";[r].concat([].slice.call(r.querySelectorAll(W?"*":"[data-slot]"))).forEach(function(e){var t=N(e);if(!t||e!==r&&(t==="sidebar"||e.parentElement.closest(S)!==r))return;if(t==="sidebar"||t==="sidebar-panel"||t==="sidebar-resize-handle"){e.toggleAttribute("data-open",o);e.toggleAttribute("data-closed",!o);if(o)e.removeAttribute("data-collapsed");else e.setAttribute("data-collapsed",c)}if(t==="sidebar-panel")e.toggleAttribute("inert",h);if(t==="sidebar-resize-handle"){e.toggleAttribute("hidden",h);if(h)e.removeAttribute("tabindex");else e.setAttribute("tabindex","0")}if(t==="sidebar-trigger"){if(W)e=e.firstElementChild||e;e.setAttribute("aria-expanded",String(o));e.toggleAttribute("data-panel-open",o)}})}(${args});`
+  return `!function(k,c,n,x){var s=document.currentScript,r=s&&s.parentElement,v;if(!r)return;try{v=JSON.parse(localStorage.getItem(k))}catch(e){return}if(!v||typeof v!=="object")return;var R=r.localName,W=r.getAttribute("data-slot")!=="sidebar",S="[data-slot=sidebar],"+(W?R:"hamur-sidebar"),N=function(e){if(!W)return e.getAttribute("data-slot");var l=e.localName;return l===R?"sidebar":l.indexOf(R+"-")===0?"sidebar-"+l.slice(R.length+1):null},w=v.width;if(typeof w==="number"&&isFinite(w)&&w>=0){r.style.setProperty("--sidebar-width",Math.max(n,Math.min(x,window.innerWidth||x,Math.round(w)))+"px")}var o=v.open;if(v.collapsedTo==="rail"||v.collapsedTo==="hidden")c=v.collapsedTo;else if(typeof o!=="boolean")return;if(typeof o!=="boolean")o=!r.hasAttribute("data-closed");var h=!o&&c==="hidden";[r].concat([].slice.call(r.querySelectorAll(W?"*":"[data-slot]"))).forEach(function(e){var t=N(e);if(!t||e!==r&&(t==="sidebar"||e.parentElement.closest(S)!==r))return;if(t==="sidebar"||t==="sidebar-panel"||t==="sidebar-resize-handle"){e.toggleAttribute("data-open",o);e.toggleAttribute("data-closed",!o);if(o)e.removeAttribute("data-collapsed");else e.setAttribute("data-collapsed",c)}if(t==="sidebar-panel")e.toggleAttribute("inert",h);if(t==="sidebar-resize-handle"){e.toggleAttribute("hidden",h);if(h)e.removeAttribute("tabindex");else e.setAttribute("tabindex","0")}if(t==="sidebar-trigger"){if(W)e=e.firstElementChild||e;e.setAttribute("aria-expanded",String(o));e.toggleAttribute("data-panel-open",o)}})}(${args});`
 }

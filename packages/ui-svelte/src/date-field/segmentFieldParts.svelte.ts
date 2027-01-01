@@ -8,7 +8,7 @@ import {
   segmentFieldModel,
 } from '@hamur/ui-dom/segment-field'
 import type { SegmentFieldApi, SegmentFieldInput } from '@hamur/ui-dom/segment-field'
-import { useDirection } from '../internals/direction.svelte'
+import { useProvidedDirection } from '../internals/direction.svelte'
 import {
   useFieldContext,
   useFieldsetContext,
@@ -34,14 +34,14 @@ export const provideFocusInside = (get: () => ((element: Element | null) => bool
 
 const segmentOptions = (uid: string, rest: () => Props) => {
   useIdScope(uid)
-  const direction = useDirection()
+  const direction = useProvidedDirection()
   const inside = getContext<(() => ((element: Element | null) => boolean) | undefined) | undefined>(
     focusInsideKey,
   )
   return () => ({
     'aria-label': rest()['aria-label'],
     'aria-labelledby': rest()['aria-labelledby'],
-    direction: direction.value,
+    direction: direction?.value,
     isFocusInside: inside?.(),
   })
 }

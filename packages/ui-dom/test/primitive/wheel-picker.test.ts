@@ -306,6 +306,44 @@ describe.skipIf(!isJSDOM)('wheelPickerPrimitive', () => {
       expect(changes.at(-1)).toEqual(['11', 'scroll'])
     })
 
+    it.each([
+      { by: 'wheel', reason: 'scroll' },
+      { by: 'keyboard', reason: 'keyboard' },
+    ])('keeps a new $by scroll active past the previous hold timeout', async ({ by, reason }) => {
+      const { SCROLL_SETTLED_TIMEOUT } = await import('../../src/scroll-settled')
+      const { api, root, column, changes } = await render()
+      focusSelected(column)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        scroll(column, 3)
+        api.settle()
+        expect(changes).toEqual([['10', 'scroll']])
+        if (by === 'keyboard') press('ArrowDown')
+        else column.element.dispatchEvent(new WheelEvent('wheel', { deltaY: 40 }))
+        scroll(column, 3.4)
+        const interval = Math.ceil(SCROLL_SETTLED_TIMEOUT / 3)
+        for (const row of [3.6, 3.8]) {
+          vi.advanceTimersByTime(interval)
+          scroll(column, row)
+        }
+        vi.advanceTimersByTime(interval)
+        expect(column.element.hasAttribute('data-scrolling')).toBe(true)
+        expect(root.hasAttribute('data-scrolling')).toBe(true)
+        expect(changes).toHaveLength(by === 'wheel' ? 1 : 2)
+        scroll(column, 4)
+        api.settle()
+        api.settle()
+        expect(changes).toEqual([
+          ['10', 'scroll'],
+          ['11', reason],
+        ])
+        expect(column.element.hasAttribute('data-scrolling')).toBe(false)
+        expect(root.hasAttribute('data-scrolling')).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('gives way to the reader', async () => {
       const { api, column, changes } = await render()
       scroll(column, 3)

@@ -15,7 +15,7 @@ import {
 import type { SegmentFieldApi } from '@hamur/ui-dom/segment-field'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { changeEvents } from './events'
-import { groupRoot, isRtl } from './field'
+import { fieldDirection, groupRoot } from './field'
 import { defineControl } from './form'
 import { authorLabels, authorNamed } from './labels'
 import { listForm } from './list-form'
@@ -45,7 +45,7 @@ const rootHooks = (valueText: (host: HTMLElement) => string, field: boolean): Pa
       ...authorLabels(host),
       ...changeEvents(host, ['incomplete']),
       ...(autoComplete !== null && { autoComplete }),
-      direction: isRtl(host) ? 'rtl' : 'ltr',
+      direction: fieldDirection(host) ?? undefined,
     }
   },
   bind(element, instance, part) {

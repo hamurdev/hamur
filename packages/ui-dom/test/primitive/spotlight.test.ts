@@ -26,6 +26,7 @@ describe('Spotlight through bindPart', () => {
   afterEach(() => {
     for (const unmount of unmounts.splice(0).reverse()) unmount()
     document.body.innerHTML = ''
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -109,6 +110,50 @@ describe('Spotlight through bindPart', () => {
   it('stays asleep without a hotkey while closed', () => {
     expect(create().awake).toBe(false)
     expect(create({ hotkey: 'Mod+K' }).awake).toBe(true)
+  })
+
+  it('clears the initial open query once on hydration', () => {
+    const onValueChange = vi.fn()
+    const instance = create({ defaultOpen: true, defaultValue: 'go', onValueChange })
+    void instance.api
+    expect(instance.state.value).toBe('go')
+    expect(onValueChange).not.toHaveBeenCalled()
+    instance.hydrated()
+    expect(instance.state.value).toBe('')
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    expect(onValueChange.mock.calls[0][1].reason).toBe('none')
+  })
+
+  it('warns for blank popup and input names on an initially open palette', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { instance, popup } = setup({ defaultOpen: true })
+    const { input } = command(instance, ['one'])
+    popup.element.setAttribute('aria-label', '  ')
+    input.setAttribute('aria-labelledby', '')
+    await Promise.resolve()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Spotlight popup opened with no'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Spotlight input has no'))
+  })
+
+  it('restarts the status delay after whitespace edits without announcing a blank query', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { instance, trigger } = setup({ items: ['go'], filter: null })
+    click(trigger)
+    const cmd = command(instance, ['go']).instance
+    render(cmd, 'status')
+    const select = s.createSpotlightCommandOptions(instance)
+    const query = (value: string) =>
+      cmd.update({ ...select({ value }, instance.options), id: 'cmd' })
+    query('go')
+    vi.advanceTimersByTime(900)
+    query('go ')
+    vi.advanceTimersByTime(100)
+    expect(cmd.state.settled).toBe(false)
+    vi.advanceTimersByTime(900)
+    expect(cmd.state.settled).toBe(true)
+    query('  ')
+    vi.advanceTimersByTime(1000)
+    expect(cmd.state.settled).toBe(false)
   })
 
   it('clears the query each time it opens', () => {

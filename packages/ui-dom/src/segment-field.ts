@@ -34,7 +34,7 @@ import {
   visuallyHiddenInput,
   visuallyHiddenInputPinned,
 } from '@hamur/ui-utils/visuallyHidden'
-import { DateFieldController, DateFieldNameCheck } from './dateField'
+import { DateFieldController, DateFieldNameCheck, isDateFieldRtl } from './dateField'
 import type { DateFieldChangeDetails, DateFieldControllerParams, DateFieldModel } from './dateField'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
@@ -102,7 +102,7 @@ export interface SegmentFieldOptions {
   readonly form?: string | undefined
   readonly 'aria-label'?: string | undefined
   readonly 'aria-labelledby'?: string | undefined
-  readonly direction: 'ltr' | 'rtl'
+  readonly direction?: 'ltr' | 'rtl' | undefined
   readonly isFocusInside?: ((element: Element | null) => boolean) | undefined
   readonly min?: string | undefined
   readonly max?: string | undefined
@@ -188,7 +188,7 @@ export const segmentFieldOptions = /* @__PURE__ */ defineOptions({
   'aria-label': /* @__PURE__ */ opt.string({ internal: true }),
   'aria-labelledby': /* @__PURE__ */ opt.string({ internal: true }),
   /** The renderer's text direction: `rtl` swaps the arrow keys. */
-  direction: /* @__PURE__ */ opt.enum(['ltr', 'rtl'] as const, { default: 'ltr', internal: true }),
+  direction: /* @__PURE__ */ opt.enum(['ltr', 'rtl'] as const, { internal: true }),
   /**
    * Whether an element outside the Root counts as inside it when focus moves there (a picker's
    * popup), so touched and validate-on-blur wait for focus to leave both.
@@ -305,7 +305,9 @@ function paramsOf(state: SegmentFieldView, options: SegmentFieldOptions) {
     placeholderValue: options.placeholderValue,
     today: options.today as DateString | undefined,
     timeZone: options.timeZone,
-    rtl: options.direction === 'rtl',
+    get rtl() {
+      return isDateFieldRtl(options.locale, box.root?.dir || options.direction)
+    },
     commit: (value, details) => box.commit?.(value, details) ?? false,
     onIncompleteChange: (parts, details) => options.onIncompleteChange?.(parts, details),
   }

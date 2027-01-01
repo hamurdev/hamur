@@ -89,6 +89,43 @@ describe('getSidebarPrehydrationScript', () => {
     })
   })
 
+  describe.each([
+    {
+      name: 'data-slot',
+      html: FRAMEWORK,
+      nested: '<hamur-sidebar><div data-slot="sidebar-panel" data-open></div></hamur-sidebar>',
+    },
+    {
+      name: 'web elements',
+      html: WEB,
+      nested:
+        '<div data-slot="sidebar"><hamur-sidebar-panel data-open></hamur-sidebar-panel></div>',
+    },
+  ])('restores $name before hydration', ({ html, nested }) => {
+    it.each([
+      { width: 0, bounds: { minWidth: 0 }, expected: 0 },
+      { width: 200, bounds: { minWidth: 320.4 }, expected: 321 },
+      { width: 400, bounds: { maxWidth: '320.6px' }, expected: 320 },
+      { width: 300, bounds: { minWidth: 360, maxWidth: 240 }, expected: 360 },
+      { width: 600, bounds: { maxWidth: '80vw' }, expected: Math.min(600, window.innerWidth) },
+      { width: 2000, bounds: { maxWidth: 2000 }, expected: Math.min(2000, window.innerWidth) },
+    ])('clamps $width to $expected pixels', ({ width, bounds, expected }) => {
+      window.localStorage.setItem('sb', JSON.stringify({ width }))
+      const { root } = run(html, getSidebarPrehydrationScript({ ...local, ...bounds }))
+      expect(root.style.getPropertyValue('--sidebar-width')).toBe(`${expected}px`)
+    })
+
+    it('leaves a panel inside a nested sidebar of the other format untouched', () => {
+      window.localStorage.setItem('sb', '{"open":false,"collapsedTo":"hidden"}')
+      const markup = html.replace(/<\/[^>]+>$/, nested + '$&')
+      const { root, panel } = run(markup, getSidebarPrehydrationScript(local))
+      expect(panel.hasAttribute('inert')).toBe(true)
+      const inner = root.children[3].firstElementChild!
+      expect(inner.hasAttribute('data-open')).toBe(true)
+      expect(inner.hasAttribute('inert')).toBe(false)
+    })
+  })
+
   it('keeps the stored width within pixel bounds written as strings', () => {
     window.localStorage.setItem('sb', '{"open":true,"width":200}')
     const script = getSidebarPrehydrationScript({ ...local, minWidth: '320px' })

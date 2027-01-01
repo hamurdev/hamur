@@ -39,6 +39,28 @@ for (const [component, kind, query] of [
   })
 }
 
+it('reuses cached filters regardless of collator option order', () => {
+  const filter = getFilter({ locale: 'en-US', numeric: true, caseFirst: 'upper' })
+  const reordered = getFilter({ locale: 'en-US', caseFirst: 'upper', numeric: true })
+  const different = getFilter({ locale: 'en-US', caseFirst: 'upper', numeric: false })
+
+  expect(reordered).toBe(filter)
+  expect(different).not.toBe(filter)
+})
+
+it.each(['base', 'case'] as const)('matches sharp s with %s sensitivity', (sensitivity) => {
+  const filter = getFilter({ locale: 'de', sensitivity })
+  const collator = new Intl.Collator('de', { usage: 'search', sensitivity })
+  for (const item of ['ß', 'ẞ', 'ss', 'SS']) {
+    for (const query of ['ß', 'ẞ', 'ss', 'SS']) {
+      const expected = collator.compare(item, query) === 0
+      expect(filter.contains(item, query), item + query).toBe(expected)
+      expect(filter.startsWith(item, query), item + query).toBe(expected)
+      expect(filter.endsWith(item, query), item + query).toBe(expected)
+    }
+  }
+})
+
 it('preserves fixed-width search results around word boundaries', () => {
   const collator = new Intl.Collator('en-US', {
     usage: 'search',

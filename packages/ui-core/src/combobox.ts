@@ -241,7 +241,7 @@ export function getComboboxFieldStringValue(
   if (selectionMode === 'none') {
     return inputValue
   }
-  if (Array.isArray(selectedValue)) {
+  if (selectionMode === 'multiple' && Array.isArray(selectedValue)) {
     return selectedValue.map(stringify)
   }
   return stringify(selectedValue)
@@ -278,8 +278,11 @@ export function isClearVisible(
 }
 
 /** The value `Combobox.Clear` sets: an empty list for a list value, else `null`. */
-export function getClearedSelection(selectedValue: unknown) {
-  return Array.isArray(selectedValue) ? [] : null
+export function getClearedSelection(
+  selectedValue: unknown,
+  mode: 'multiple' | 'single' = Array.isArray(selectedValue) ? 'multiple' : 'single',
+) {
+  return mode === 'multiple' ? [] : null
 }
 
 export const NO_ACTIVE_VALUE: unique symbol = Symbol('none')
@@ -524,7 +527,10 @@ export function getChipKeyAction(params: {
     }
   }
   if (key === 'Backspace' || key === 'Delete') {
-    return { kind: 'remove', nextIndex: getIndexAfterChipRemoval(index, params.selectedCount) }
+    return {
+      kind: 'remove',
+      nextIndex: getIndexAfterChipRemoval(index, Math.min(params.chipCount, params.selectedCount)),
+    }
   }
   if (key === 'Enter' || key === ' ') {
     return { kind: 'focus', nextIndex: undefined, preventDefault: false }
@@ -544,13 +550,15 @@ export function getInputChipFocusIndex(params: {
   key: string
   direction: 'ltr' | 'rtl'
   selectionStart: number | null
+  selectionEnd?: number | null | undefined
   selectedCount: number
   renderedChipsCount: number
 }): { handled: boolean; nextIndex: number | undefined } {
   const [previousChipKey] = getChipNavigationKeys(params.direction)
   if (
     params.key === previousChipKey &&
-    (params.selectionStart ?? 0) === 0 &&
+    params.selectionStart === 0 &&
+    (params.selectionEnd === undefined || params.selectionEnd === 0) &&
     params.selectedCount > 0
   ) {
     return {
@@ -789,8 +797,9 @@ export function isComboboxItemSelected(
   selectedValue: unknown,
   itemValue: unknown,
   comparer: ItemEqualityComparer,
+  mode?: 'multiple' | 'single',
 ) {
-  if (Array.isArray(selectedValue)) {
+  if (mode !== 'single' && Array.isArray(selectedValue)) {
     return selectedValue.some((selectedItem) =>
       compareItemEquality(itemValue, selectedItem, comparer),
     )

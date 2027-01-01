@@ -132,6 +132,20 @@ describe('createRovingFocus', () => {
     expect(roving.highlightedIndex).toBe(0)
   })
 
+  it('preserves focus and the tab stop when hovering a logically disabled item', () => {
+    const { items, roving } = setup({ disabledIndices: [1], highlightItemOnHover: true })
+    items[0].focus()
+    roving.onItemHover(items[1])
+    expect(document.activeElement).toBe(items[0])
+    expect(roving.highlightedIndex).toBe(0)
+    expect(items.map((item) => item.tabIndex)).toEqual([0, -1, -1])
+
+    roving.onItemHover(items[2])
+    expect(document.activeElement).toBe(items[2])
+    expect(roving.highlightedIndex).toBe(2)
+    expect(items.map((item) => item.tabIndex)).toEqual([-1, -1, 0])
+  })
+
   it('takes the stop to the item that receives focus', () => {
     const { items, roving } = setup()
     items[2].focus()

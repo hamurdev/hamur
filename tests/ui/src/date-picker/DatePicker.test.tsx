@@ -451,6 +451,17 @@ describe('<DatePicker />', () => {
       expect(seg('day')).toHaveFocus()
     })
 
+    it('returns focus to the trigger if the opening segment becomes disabled', async () => {
+      const { user } = await render(<Picker />)
+      await focus('day')
+      await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+      await waitFor(() => expect(cell(TODAY)).toHaveFocus())
+      seg('day').disabled = true
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(dialog()).toBe(null))
+      expect(trigger()).toHaveFocus()
+    })
+
     it('returns focus to the trigger when it was opened from the trigger even if a segment had focus before', async () => {
       const { user } = await render(<Picker />)
       await focus('day')

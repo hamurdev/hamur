@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormResetListener, WeekFormReset } from '../src'
-import { DynamicFormReset, FormReset, RootFormReset, flushFormReset } from '../src/form-reset'
+import {
+  DynamicFormReset,
+  FormReset,
+  RootFormReset,
+  flushFormReset,
+  formOwner,
+} from '../src/form-reset'
 
 function createForm() {
   const form = document.createElement('form')
@@ -21,6 +27,46 @@ afterEach(() => {
   vi.useRealTimers()
   document.removeEventListener('reset', preventDefault)
   document.body.replaceChildren()
+})
+
+describe('RootFormReset', () => {
+  it.each([
+    { target: 'root', id: '' },
+    { target: 'root', id: 'missing' },
+    { target: 'input', id: '' },
+    { target: 'input', id: 'missing' },
+  ])('respects the $target with form="$id" and no owner', ({ target, id }) => {
+    const { form, input } = createForm()
+    const root = target === 'root' ? input : form.appendChild(document.createElement('div'))
+    const separate = root === input ? undefined : input
+    const onReset = vi.fn()
+    const watcher = new RootFormReset(onReset)
+    watcher.bind(root, undefined, separate)
+    input.setAttribute('form', id)
+    input.value = 'typed'
+    expect(input.form).toBeNull()
+    expect(formOwner(root, undefined, separate)).toBeNull()
+    form.reset()
+    expect(flushFormReset(root)).toBe(false)
+    vi.advanceTimersByTime(0)
+    expect(input.value).toBe('typed')
+    expect(onReset).not.toHaveBeenCalled()
+
+    input.removeAttribute('form')
+    form.reset()
+    vi.advanceTimersByTime(0)
+    expect(onReset).toHaveBeenCalledTimes(1)
+    watcher.dispose()
+  })
+
+  it('keeps ancestor lookup for plain roots and custom parts without form association', () => {
+    const { form } = createForm()
+    const root = form.appendChild(document.createElement('div'))
+    const part = form.appendChild(document.createElement('test-part'))
+    Object.defineProperty(part, 'form', { get: () => null })
+    expect(formOwner(root)).toBe(form)
+    expect(formOwner(part)).toBe(form)
+  })
 })
 
 describe('FormReset', () => {

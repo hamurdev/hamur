@@ -938,7 +938,10 @@ export function getJsonTreeViewMatchRanges(
       break
     }
     const last = found + needle.length - 1
-    ranges.push({ start: starts[found], end: ends[last] })
+    // Distinct hits can map to the same source sequence of combining marks.
+    const previous = ranges.at(-1)
+    if (previous && starts[found] < previous.end) previous.end = ends[last]
+    else ranges.push({ start: starts[found], end: ends[last] })
     from = found + needle.length
   }
   return ranges

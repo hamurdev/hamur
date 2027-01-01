@@ -86,7 +86,7 @@ function createApi(context: {
   const links = bound.get(context.instance) ?? new Set<HTMLAnchorElement>()
   bound.set(context.instance, links)
   const handled = new WeakSet<Event>()
-  const checks = new Timeout()
+  let checks: Timeout | undefined
 
   const getLink = () => {
     let first: HTMLAnchorElement | null = null
@@ -126,7 +126,7 @@ function createApi(context: {
       return () => {
         origin.dispose()
         roots.delete(root)
-        checks.clear()
+        if (process.env.NODE_ENV !== 'production') checks?.clear()
       }
     },
     attachLink(element) {
@@ -137,6 +137,7 @@ function createApi(context: {
       const observer = new Mutations(sync)
       observer.observe(link, { attributes: true, attributeFilter: ['href'] })
       if (process.env.NODE_ENV !== 'production') {
+        checks ??= new Timeout()
         checks.start(0, () => {
           if (links.size > 1) warn(LINK_CARD_LINKS_WARNING)
         })

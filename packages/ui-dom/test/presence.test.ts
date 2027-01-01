@@ -3,7 +3,7 @@ import * as dom from '../src/index'
 
 const api = dom as Record<string, any>
 
-describe.skipIf(api.presencePrimitive == null)('presencePrimitive without a DOM', () => {
+describe('presencePrimitive without a DOM', () => {
   it('has no DOM globals', () => {
     expect(typeof window).toBe('undefined')
     expect(typeof document).toBe('undefined')

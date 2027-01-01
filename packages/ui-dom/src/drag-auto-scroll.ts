@@ -23,11 +23,12 @@ export function getDragScrollport(
   const inline = axis === 'inline'
   const container = findScrollContainer(element, axis, true)
   if (!container) {
-    const win = ownerWindow(element)
-    const page = ownerDocument(element).scrollingElement as HTMLElement | null
-    if (!options?.document || !page) {
+    const page =
+      options?.document && (ownerDocument(element).scrollingElement as HTMLElement | null)
+    if (!page) {
       return null
     }
+    const win = ownerWindow(element)
     return { container: page, start: 0, end: inline ? win.innerWidth : win.innerHeight }
   }
   const rect = container.getBoundingClientRect()
@@ -58,22 +59,12 @@ export function autoScrollOnDrag(
   if (!port) {
     return
   }
-  const { container } = port
-  const start = port.start + (options?.inset?.start ?? 0)
-  const end = port.end - (options?.inset?.end ?? 0)
   const position = inline ? event.clientX : event.clientY
-  const step = AUTO_SCROLL_EDGE / 2
-  if (position < start + AUTO_SCROLL_EDGE) {
-    if (inline) {
-      container.scrollLeft -= step
-    } else {
-      container.scrollTop -= step
-    }
-  } else if (position > end - AUTO_SCROLL_EDGE) {
-    if (inline) {
-      container.scrollLeft += step
-    } else {
-      container.scrollTop += step
-    }
+  const start = position - port.start - (options?.inset?.start ?? 0)
+  const end = port.end - position - (options?.inset?.end ?? 0)
+  // The sum is the unobscured width or height. Scroll only toward the nearer edge.
+  if (start + end > 0 && start !== end && Math.min(start, end) < AUTO_SCROLL_EDGE) {
+    const step = AUTO_SCROLL_EDGE / 2
+    port.container[inline ? 'scrollLeft' : 'scrollTop'] += start < end ? -step : step
   }
 }

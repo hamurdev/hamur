@@ -1,5 +1,4 @@
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
-import { activeElement } from '@hamur/ui-utils/shadowDom'
 import type { TextControlElement } from './popups/textControlAnchor'
 
 // The caller keeps to `maxlength`, which not every browser applies here.
@@ -10,22 +9,23 @@ export function insertText(
   end: number,
   inputType: 'insertText' | 'insertReplacementText' = 'insertText',
 ) {
-  const doc = ownerDocument(element) as Document & { execCommand?: Document['execCommand'] }
-  if (activeElement(doc) !== element) element.focus()
+  const blocked = () => element.matches(':disabled,[readonly]')
+  const focused = () => (element.getRootNode() as Document | ShadowRoot).activeElement === element
+  if ((text === '' && start === end) || blocked()) return
+  if (!focused()) element.focus()
+  // A focus handler may redirect focus or make this control read only.
+  if (!focused() || blocked()) return
   element.setSelectionRange(start, end)
-  // `delete` with nothing selected is a Backspace.
-  if (text === '' && start === end) return
-  let inserted = false
-  if (typeof doc.execCommand === 'function') {
-    try {
-      inserted =
-        text === '' ? doc.execCommand('delete', false) : doc.execCommand('insertText', false, text)
-    } catch {
-      inserted = false
-    }
+  const { selectionStart, selectionEnd } = element
+  // After clamping the offsets, a native delete at a caret would be a Backspace.
+  if (text === '' && selectionStart === selectionEnd) return
+  try {
+    if (ownerDocument(element).execCommand?.(text ? 'insertText' : 'delete', false, text)) return
+  } catch {
+    // Use the range fallback where the command is unavailable.
   }
-  if (inserted) return
-  element.setRangeText(text, start, end, 'end')
+  if (!focused() || blocked()) return
+  element.setRangeText(text, selectionStart!, selectionEnd!, 'end')
   const EventConstructor = ownerWindow(element).InputEvent ?? InputEvent
   element.dispatchEvent(
     new EventConstructor('input', { bubbles: true, composed: true, inputType, data: text }),

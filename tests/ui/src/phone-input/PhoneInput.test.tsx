@@ -9,6 +9,7 @@ import {
   focus,
   hidden,
   input,
+  inputOnly,
   metadata,
   paste,
   ported,
@@ -123,6 +124,34 @@ describe.skipIf(!ported)('<PhoneInput />', () => {
       expect(onCountryChange).not.toHaveBeenCalled()
     })
 
+    it('follows the calling code of a shorter autofill replacement', async () => {
+      const onCountryChange = vi.fn()
+      const onValueChange = vi.fn()
+      await render(
+        <form data-testid="form">
+          <PhoneFixture
+            rootProps={{
+              defaultCountry: 'TR',
+              countryName: 'country',
+              onCountryChange,
+              onValueChange,
+            }}
+          />
+        </form>,
+      )
+      await inputOnly(input(), '+905321234567')
+      expect(input().value).toBe('+90 532 123 45 67')
+      await inputOnly(input(), '+13035551212', 'insertReplacementText')
+      expect(values(onCountryChange)).toEqual(['US'])
+      expect(reasons(onCountryChange)).toEqual(['input-change'])
+      expect(reasons(onValueChange).at(-1)).toBe('input-change')
+      expect(input().value).toBe('+1 303-555-1212')
+      expect(byTestId('root')).toHaveAttribute('data-country', 'US')
+      const data = new FormData(byTestId('form') as HTMLFormElement)
+      expect(data.get('phone')).toBe('+13035551212')
+      expect(data.get('country')).toBe('US')
+    })
+
     it('reads a pasted number as a whole', async () => {
       const onValueChange = vi.fn()
       await render(<PhoneFixture rootProps={{ defaultCountry: 'TR', onValueChange }} />)
@@ -165,6 +194,27 @@ describe.skipIf(!ported)('<PhoneInput />', () => {
       })
       expect(byTestId('item-TR')).toHaveAttribute('role', 'option')
       expect(byTestId('item-TR').textContent).toContain('+90')
+    })
+
+    it('keeps the number when the country change is canceled', async () => {
+      const onCountryChange = vi.fn((_: unknown, details: { cancel(): void }) => details.cancel())
+      const onValueChange = vi.fn()
+      const { user } = await render(
+        <form data-testid="form">
+          <PhoneFixture
+            regions={['TR', 'DE']}
+            rootProps={{ defaultValue: '+905321234567', onCountryChange, onValueChange }}
+          />
+        </form>,
+      )
+      await user.click(byTestId('trigger'))
+      await waitFor(() => expect(byTestId('item-DE')).toBeVisible())
+      await user.click(byTestId('item-DE'))
+      expect(values(onCountryChange)).toEqual(['DE'])
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(byTestId('root')).toHaveAttribute('data-country', 'TR')
+      expect(input().value).toBe('532 123 45 67')
+      expect(new FormData(byTestId('form') as HTMLFormElement).get('phone')).toBe('+905321234567')
     })
 
     it('chooses a country, keeps the national digits and returns focus to the Trigger', async () => {

@@ -71,11 +71,82 @@ describe('insertText', () => {
 
   it('deletes the range for an empty text, and nothing when it is empty', () => {
     const { element, events } = field('hello world')
+    const other = field('other')
+    other.element.focus()
     insertText(element, '', 5, 5)
+    expect(document.activeElement).toBe(other.element)
     expect(element.value).toBe('hello world')
     expect(events).toHaveLength(0)
     insertText(element, '', 5, 11)
     expect(element.value).toBe('hello')
+    expect(events).toHaveLength(1)
+  })
+
+  it.each(['disabled', 'readOnly'] as const)('does not focus or edit a %s control', (state) => {
+    const other = field('other')
+    const { element, events } = field('abc', 'input')
+    element.setSelectionRange(2, 3)
+    element[state] = true
+    other.element.focus()
+    insertText(element, 'X', 1, 1)
+    expect(document.activeElement).toBe(other.element)
+    expect(element.value).toBe('abc')
+    expect([element.selectionStart, element.selectionEnd]).toEqual([2, 3])
+    expect(events).toHaveLength(0)
+  })
+
+  it('does not edit either control when a focus handler redirects focus', () => {
+    const other = field('other', 'input')
+    const { element, events } = field('abc')
+    element.addEventListener('focus', () => other.element.focus())
+    insertText(element, 'X', 1, 1)
+    expect(document.activeElement).toBe(other.element)
+    expect(other.element.value).toBe('other')
+    expect(element.value).toBe('abc')
+    expect([...events, ...other.events]).toHaveLength(0)
+  })
+
+  it.skipIf(isJSDOM)('skips the fallback when the native command moves focus', () => {
+    const other = field('other')
+    const { element, events } = field('abc')
+    vi.spyOn(document, 'execCommand').mockImplementation(() => {
+      other.element.focus()
+      return false
+    })
+    insertText(element, 'X', 1, 1)
+    expect(document.activeElement).toBe(other.element)
+    expect(element.value).toBe('abc')
+    expect(events).toHaveLength(0)
+  })
+
+  it('rechecks editability after focus', () => {
+    const { element, events } = field('abc')
+    element.addEventListener('focus', () => {
+      element.readOnly = true
+    })
+    insertText(element, 'X', 1, 1)
+    expect(element.readOnly).toBe(true)
+    expect(element.value).toBe('abc')
+    expect(events).toHaveLength(0)
+  })
+
+  it.each([
+    [4, 5],
+    [2, 1],
+  ])('does not backspace when offsets %i and %i collapse', (start, end) => {
+    const { element, events } = field('abc')
+    insertText(element, '', start, end)
+    expect(element.value).toBe('abc')
+    expect(events).toHaveLength(0)
+  })
+
+  it('inserts in a closed shadow root', () => {
+    const { element, events } = field('ac')
+    const host = document.createElement('div')
+    document.body.append(host)
+    host.attachShadow({ mode: 'closed' }).append(element)
+    insertText(element, 'b', 1, 1)
+    expect(element.value).toBe('abc')
     expect(events).toHaveLength(1)
   })
 

@@ -76,3 +76,23 @@ for (const [locale, item, query] of [
     }
   })
 }
+
+it('keeps focus in the input when ArrowLeft collapses a text selection before a chip', async () => {
+  const { user } = await render(
+    <Combobox.Root multiple defaultValue={['apple']}>
+      <Combobox.Chips>
+        <Combobox.Chip data-testid="chip">apple</Combobox.Chip>
+        <Combobox.Input data-testid="input" />
+      </Combobox.Chips>
+    </Combobox.Root>,
+  )
+  const input = screen.getByTestId('input') as HTMLInputElement
+  await user.type(input, 'pear')
+  input.select()
+  expect(input.selectionEnd).toBe(4)
+  await user.keyboard('{ArrowLeft}')
+  expect(input).toHaveFocus()
+  input.setSelectionRange(0, 0)
+  await user.keyboard('{ArrowLeft}')
+  expect(screen.getByTestId('chip')).toHaveFocus()
+})

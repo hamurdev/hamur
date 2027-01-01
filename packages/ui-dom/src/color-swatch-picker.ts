@@ -163,7 +163,11 @@ function itemOf(state: ColorSwatchPickerView, options: PickerFlags, props: ItemP
   const rootDisabled = isColorSwatchPickerDisabled(state, options)
   const index = state.items.findIndex((item) => item.value === value)
   return {
-    checked: isColorSwatchChecked(value, getColorSwatchPickerValue(state, options)),
+    // Before registration (including SSR) only this item's color is available.
+    checked:
+      index === -1
+        ? isColorSwatchChecked(value, getColorSwatchPickerValue(state, options))
+        : index === model.checkedIndex,
     disabled: rootDisabled || Boolean(props.disabled),
     tabStop: index !== -1 && index === model.tabStopIndex && !rootDisabled,
   }

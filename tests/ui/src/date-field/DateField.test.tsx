@@ -526,6 +526,26 @@ describe('<DateField />', () => {
       expect(seg('month')).toHaveFocus()
     })
 
+    it('respects a left-to-right DirectionProvider for the ar-EG locale', async () => {
+      const { user } = await render(
+        <DirectionProvider direction="ltr">
+          <Dates rootProps={{ locale: 'ar-EG' }} />
+        </DirectionProvider>,
+      )
+      await focus('month')
+      await user.keyboard('{ArrowRight}')
+      expect(seg('year')).toHaveFocus()
+      await user.keyboard('{ArrowLeft}')
+      expect(seg('month')).toHaveFocus()
+    })
+
+    it('respects dir on the Root when it overrides the locale', async () => {
+      const { user } = await render(<Dates rootProps={{ locale: 'ar-EG', dir: 'ltr' }} />)
+      await focus('month')
+      await user.keyboard('{ArrowRight}')
+      expect(seg('year')).toHaveFocus()
+    })
+
     it('swaps ArrowLeft and ArrowRight for the ar-EG locale', async () => {
       const { user } = await render(<Dates rootProps={{ locale: 'ar-EG' }} />)
       expect(editable()).toEqual(['day', 'month', 'year'])

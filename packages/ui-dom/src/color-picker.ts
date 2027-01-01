@@ -168,8 +168,6 @@ interface ColorPickerRuntime {
   shown?: ColorPickerWorkingState
   modelKey?: unknown[]
   model?: ColorPickerModel
-  /** The value of the last kept change. */
-  lastEmitted?: string | null | undefined
   /** The working state a change kept, until the next commit of the Root reads it. */
   latest?: ColorPickerWorkingState | undefined
   root?: Element | null
@@ -209,7 +207,6 @@ function shownOf(state: ColorPickerView, options: ColorPickerOptions): ColorPick
     color: reconcileWorkingColor({
       value: current,
       previous: working.color,
-      lastValue: runtime.lastEmitted,
       space,
       format: options.format,
       gamut: options.gamut,
@@ -429,7 +426,6 @@ export const colorPickerPrimitive = /* @__PURE__ */ definePrimitive({
         context.change as (key: 'value', value: unknown, init: object) => boolean | object
       )('value', next.value, { reason: details.reason, event: details.event, shared: details })
       if (!kept || details.isCanceled) return false
-      runtime().lastEmitted = next.value
       runtime().latest = next
       context.set('working', next)
       return true

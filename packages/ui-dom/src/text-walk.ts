@@ -1,5 +1,6 @@
 import { TEXT_BREAK } from '@hamur/ui-core/text-match'
-import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
+import { ownerWindow } from '@hamur/ui-utils/owner'
+import { getComposedParent } from './surface-press'
 
 /**
  * The text of a region as one string, with the text nodes it came from, so an offset in the string
@@ -48,6 +49,8 @@ const BREAKS = new Set([
 ])
 const NOTHING: TextPiece = []
 const BREAK: TextPiece = [null]
+// A cache stays tied to its first exclusion rule. Walks with another rule bypass it.
+const cacheRules = new WeakMap<TextWalkCache, string | undefined>()
 
 /** Whether `element` is folded in a way the browser's own find opens: `hidden="until-found"`. */
 export const isUntilFound = (element: Element) =>
@@ -69,10 +72,17 @@ export function isTextExcluded(element: Element, ignoreAttribute?: string) {
  * `visibility: hidden`), and so is what is `inert` or ignored, which breaks the text where it
  * stands; what a find can open is kept (`hidden="until-found"` and a closed `<details>`).
  */
-export function walkText(
-  root: Element,
-  { ignoreAttribute, cache }: TextWalkOptions = {},
-): WalkedText {
+export function walkText(root: Element, options: TextWalkOptions = {}): WalkedText {
+  const { ignoreAttribute, cache } = options
+  if (cache) {
+    if (!cacheRules.has(cache)) cacheRules.set(cache, ignoreAttribute)
+    else if (cacheRules.get(cache) !== ignoreAttribute) return readText(root, { ignoreAttribute })
+  }
+  return readText(root, options)
+}
+
+/** The caller owns a cache dedicated to one ignore rule. */
+export function readText(root: Element, { ignoreAttribute, cache }: TextWalkOptions): WalkedText {
   const win = ownerWindow(root)
   const read = (element: Element): TextPiece => {
     const { localName } = element
@@ -128,6 +138,14 @@ export function walkText(
       }
     }
   }
+  for (let parent = getComposedParent(root); parent; parent = getComposedParent(parent)) {
+    if (
+      isTextExcluded(parent, ignoreAttribute) ||
+      (!isUntilFound(parent) && win.getComputedStyle(parent).display === 'none')
+    ) {
+      return { text: '', nodes, starts }
+    }
+  }
   add(pieceOf(root))
   return { text: parts.join(''), nodes, starts }
 }
@@ -146,16 +164,36 @@ function nodeAt({ starts }: WalkedText, offset: number) {
 
 /** The `Range` from `start` to `end` of the text; `null` when the nodes changed since. */
 export function createTextRange(walked: WalkedText, start: number, end: number): Range | null {
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= end) return null
   const first = nodeAt(walked, start)
-  // The end belongs to the node that holds the character before it.
   const last = nodeAt(walked, end - 1)
+  if (first < 0 || last < 0) return null
+  for (let index = first; index <= last; index++) {
+    const data = walked.nodes[index].data
+    const offset = walked.starts[index]
+    const left = index === first ? start - offset : 0
+    const right = index === last ? end : walked.starts[index + 1]
+    const current = data.slice(left, index === last ? end - offset : undefined)
+    if (current !== walked.text.slice(offset + left, right)) return null
+  }
+  return rangeOfMatch(walked, start, end, first, last)
+}
+
+/** Builds a range for a match immediately after walking, before the DOM can change. */
+export function rangeOfMatch(
+  walked: WalkedText,
+  start: number,
+  end: number,
+  first = nodeAt(walked, start),
+  last = nodeAt(walked, end - 1),
+): Range | null {
   if (first < 0 || last < 0) return null
   const from = walked.nodes[first]
   const to = walked.nodes[last]
   const fromOffset = start - walked.starts[first]
   const toOffset = end - walked.starts[last]
   if (fromOffset > from.data.length || toOffset > to.data.length) return null
-  const range = ownerDocument(from.parentElement).createRange()
+  const range = from.ownerDocument.createRange()
   range.setStart(from, fromOffset)
   range.setEnd(to, toOffset)
   return range

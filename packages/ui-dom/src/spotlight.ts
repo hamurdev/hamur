@@ -16,6 +16,7 @@ import { autocompletePrimitive, autocompleteTags } from './autocomplete'
 import { DialogHandle, dialogPrimitive, dialogTags } from './dialog'
 import type { DialogRuntime } from './dialog'
 import { registerHotkey } from './hotkeys'
+import { nameSource } from './name-check'
 import type { ComboboxRuntime } from './popups/comboboxRuntime'
 import type { PopupPart } from './popups/popupRuntime'
 
@@ -67,14 +68,9 @@ const commandOptions = {
 interface Extras {
   context: Context<any, any>
   triggers: Set<Element>
-  closes: Set<Element>
-  titles: number
   input: HTMLElement | null
-  lists: Set<Element>
-  regions: Set<Element>
   items: WeakMap<Element, PopupPart>
   hotkeys: Array<() => void>
-  warned: Set<string>
 }
 
 const made = new WeakMap<DialogRuntime, SpotlightRuntime>()
@@ -82,6 +78,9 @@ const made = new WeakMap<DialogRuntime, SpotlightRuntime>()
 /** Writes the query the Root holds, through its `onValueChange`. */
 const change = (context: Context<any, any>, value: string, init: Props) =>
   (context.change as (key: string, value: string, init: Props) => boolean)('value', value, init)
+
+const named = (element: Element) =>
+  nameSource(element.getAttribute('aria-label'), element.getAttribute('aria-labelledby'))
 
 function createSpotlightRuntime(runtime: DialogRuntime, extras: Extras) {
   const { store } = runtime
@@ -112,47 +111,56 @@ function createSpotlightRuntime(runtime: DialogRuntime, extras: Extras) {
     change(context, '', { reason: REASONS.none })
   }
 
+  const diagnostics =
+    process.env.NODE_ENV !== 'production'
+      ? {
+          closes: new Set<Element>(),
+          titles: 0,
+          lists: new Set<Element>(),
+          regions: new Set<Element>(),
+          warned: new Set<string>(),
+        }
+      : null
+
   function warn(key: string, text: string) {
-    if (extras.warned.has(key)) return
-    extras.warned.add(key)
+    if (!diagnostics || diagnostics.warned.has(key)) return
+    diagnostics.warned.add(key)
     warnOnce(text)
   }
 
   /** Row 10, a microtask after the palette opens, once per root. */
   function check() {
-    if (process.env.NODE_ENV === 'production') return
+    if (!diagnostics) return
     const popup = store.state.popupElement as HTMLElement | null
     if (!isOpen() || !popup?.isConnected) return
-    const named =
-      extras.titles > 0 || popup.hasAttribute('aria-label') || popup.hasAttribute('aria-labelledby')
-    if (!named) warn('name', getSpotlightNameWarning())
+    if (!diagnostics.titles && !named(popup)) warn('name', getSpotlightNameWarning())
     const input = extras.input as HTMLInputElement | null
-    if (
-      input?.isConnected &&
-      !input.hasAttribute('aria-label') &&
-      !input.hasAttribute('aria-labelledby') &&
-      !input.labels?.length
-    ) {
+    if (input?.isConnected && !named(input) && !input.labels?.length) {
       warn('input', getSpotlightInputNameWarning())
     }
-    const closes = Array.from(extras.closes).some((element) => contains(popup, element))
-    if (!closes) warn('close', getSpotlightCloseWarning())
-    const inside = Array.from(extras.regions).some((region) =>
-      Array.from(extras.lists).some((list) => list !== region && contains(list, region)),
+    const { closes, lists, regions } = diagnostics
+    const hasClose = Array.from(closes).some((element) => contains(popup, element))
+    if (!hasClose) warn('close', getSpotlightCloseWarning())
+    const inside = Array.from(regions).some((region) =>
+      Array.from(lists).some((list) => list !== region && contains(list, region)),
     )
     if (inside) warn('list', getSpotlightListStatusWarning())
   }
 
-  let wasOpen = isOpen()
-  store.subscribe(() => {
-    const open = isOpen()
-    if (open === wasOpen) return
+  // An initially open palette follows the same opening path once the client hydrates.
+  let wasOpen = false
+  function sync() {
+    const open = isOpen() && Boolean((context.state as Props).hydrated)
+    const opening = open && !wasOpen
     wasOpen = open
-    if (open) {
+    if (opening) {
       clearQuery()
       if (process.env.NODE_ENV !== 'production') queueMicrotask(check)
     }
     syncHotkeys()
+  }
+  store.subscribe(() => {
+    if (isOpen() !== wasOpen) sync()
   })
 
   /** `initialFocus` as Dialog's, with the Input where Dialog takes its default (row 12). */
@@ -176,7 +184,7 @@ function createSpotlightRuntime(runtime: DialogRuntime, extras: Extras) {
   }
 
   return Object.assign(Object.create(runtime) as DialogRuntime, {
-    syncHotkeys,
+    sync,
     releaseHotkeys,
     /** Row 17: an Item press closes the palette, unless the Item has `closeOnClick={false}`. */
     itemPress(details: { event?: Event }) {
@@ -210,11 +218,12 @@ function createSpotlightRuntime(runtime: DialogRuntime, extras: Extras) {
         release?.()
       }
     },
-    bindClose: (element: Element) => track(extras.closes, element),
+    bindClose: (element: Element) => (diagnostics ? track(diagnostics.closes, element) : undefined),
     bindTitle(): Cleanup {
-      extras.titles += 1
+      if (!diagnostics) return
+      diagnostics.titles += 1
       return () => {
-        extras.titles -= 1
+        diagnostics.titles -= 1
       }
     },
     bindCommandInput(element: HTMLElement) {
@@ -227,8 +236,10 @@ function createSpotlightRuntime(runtime: DialogRuntime, extras: Extras) {
       extras.items.set(element, part)
       return () => extras.items.delete(element)
     },
-    bindCommandList: (element: Element) => track(extras.lists, element),
-    bindCommandRegion: (element: Element) => track(extras.regions, element),
+    bindCommandList: (element: Element) =>
+      diagnostics ? track(diagnostics.lists, element) : undefined,
+    bindCommandRegion: (element: Element) =>
+      diagnostics ? track(diagnostics.regions, element) : undefined,
     /** The query the command instance shows, and its changes, held by the Root (row 30). */
     changeQuery(value: string, details: Props) {
       change(context, value, { reason: details.reason, event: details.event, shared: details })
@@ -258,14 +269,9 @@ export const spotlightPrimitive = /* @__PURE__ */ definePrimitive({
       const extras: Extras = {
         context,
         triggers: new Set(),
-        closes: new Set(),
-        titles: 0,
         input: null,
-        lists: new Set(),
-        regions: new Set(),
         items: new WeakMap(),
         hotkeys: [],
-        warned: new Set(),
       }
       spotlight = createSpotlightRuntime(runtime, extras)
       made.set(runtime, spotlight)
@@ -275,7 +281,7 @@ export const spotlightPrimitive = /* @__PURE__ */ definePrimitive({
       const view = context.instance.view(tracker)
       void (view.options as Props).hotkey
       void (view.state as Props).hydrated
-      kept.syncHotkeys()
+      kept.sync()
     })
     context.own(() => {
       stop()
@@ -316,7 +322,7 @@ function settleStatus(context: Context<any, any>, delay: () => number) {
   let cancel: (() => void) | undefined
   const stop = context.instance.watch((tracker) => {
     const view = context.instance.view(tracker)
-    const query = String((view.options as Props).value ?? '').trim()
+    const query = String((view.options as Props).value ?? '')
     const count = ((view.state as Props).flatFilteredValues as readonly unknown[]).length
     const key = `${count}\u0000${query}`
     if (key === last) return
@@ -324,7 +330,7 @@ function settleStatus(context: Context<any, any>, delay: () => number) {
     cancel?.()
     cancel = undefined
     if ((context.state as Props).settled) context.set('settled', false)
-    if (query === '' || count === 0) return
+    if (query.trim() === '' || count === 0) return
     cancel = context.timeout(() => context.set('settled', true), delay())
   })
   return () => {

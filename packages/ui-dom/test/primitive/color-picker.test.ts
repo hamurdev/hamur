@@ -59,6 +59,30 @@ describe('colorPickerPrimitive', () => {
     expect(input.getAttribute('type')).toBe('range')
   })
 
+  it('accepts a former emission again after a different controlled color', () => {
+    const instance = picker({ value: '#000000' })
+    const input = part(instance, 'hiddenInput', { tag: 'input' })
+    const api = instance.api as unknown as import('../../src/color-picker').ColorPickerApi
+    api.setRaw('#ff0000', 'none', new Event('change'))
+    instance.update({ value: '#ff0000' })
+    api.settle()
+    expect(input.getAttribute('value')).toBe('#ff0000')
+    instance.update({ value: '#0000ff' })
+    api.settle()
+    expect(input.getAttribute('value')).toBe('#0000ff')
+    instance.update({ value: '#ff0000' })
+    api.settle()
+    expect(input.getAttribute('value')).toBe('#ff0000')
+  })
+
+  it('announces the slider value even if the working saturation exceeds the range', () => {
+    const root = picker({ value: 'hsl(120 150% 50%)', colorSpace: 'hsl' })
+    const slider = scope(c.colorPickerChannelSliderPrimitive, { root, channel: 'saturation' })
+    const input = part(slider, 'input', { tag: 'input', props: { inputId: 'saturation' } })
+    expect(input.getAttribute('aria-valuenow')).toBe('100')
+    expect(input.getAttribute('aria-valuetext')).toMatch(/^100%/)
+  })
+
   it('sets the color from a range input, then commits it', () => {
     const changes: (string | null)[] = []
     const commits: (string | null)[] = []

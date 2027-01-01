@@ -414,6 +414,17 @@ describe('search', () => {
     expect(matchJsonTreeViewNode(city, '')).toBe(false)
   })
 
+  it('marks a combining sequence only once when two hits share source offsets', () => {
+    const text = 'a\u0301\u0301b'
+    const ranges = getJsonTreeViewMatchRanges(text, '\u0301')
+    expect(ranges).toEqual([{ start: 0, end: 3 }])
+    expect(
+      splitJsonTreeViewText(text, ranges)
+        .map((part) => part.text)
+        .join(''),
+    ).toBe(text)
+  })
+
   it('lower-cases in the locale: Turkish dotted I, German sharp s', () => {
     const turkish = leaf({ key: 'İSTANBUL', value: 'x' })
     expect(matchJsonTreeViewNode(turkish, 'istanbul', 'keys', 'tr')).toBe(true)

@@ -1030,6 +1030,9 @@ Content. The Root writes `--swipe-actions-offset`, `--swipe-actions-size` and
 `.Content`, `.ZoomIn`, `.ZoomOut`, `.Reset`, `.Pan` (with a `direction`) and `.Value`. For a picture,
 give the Content an `img` through `render`.
 
+Use `ZoomableViewZoomInState`, `ZoomableViewZoomOutState` and `ZoomableViewResetState` from the
+same entry point to type the buttons' slot state. Each exposes `disabled` as a boolean.
+
 A picture or any box that is zoomed and panned in place: by wheel, pinch, double tap, drag, keys
 and buttons. Fitted, the page keeps one finger, the plain wheel and the arrow keys. The Root's last
 children are the hidden instructions of the Viewport and the status region that says the zoom after a

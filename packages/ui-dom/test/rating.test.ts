@@ -180,6 +180,7 @@ function rect(element: HTMLElement, left = 100, width = 20) {
 function pointer(type: string, element: HTMLElement, init: Record<string, unknown> = {}) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init })
   Object.defineProperty(event, 'pointerType', { value: init.pointerType ?? 'mouse' })
+  Object.defineProperty(event, 'pointerId', { value: init.pointerId ?? 1 })
   element.dispatchEvent(event)
 }
 
@@ -312,6 +313,19 @@ describe('keys', () => {
       null,
       expect.objectContaining({ reason: 'keyboard' }),
     )
+  })
+
+  it.each(['keyup', 'blur'])('accepts a separate activation after Space and %s', (end) => {
+    const rating = setup({ allowClear: true })
+    const star = rating.items[2]
+    star.focus()
+    keyDown(star, ' ')
+    expect(rating.model.value).toBe(3)
+    if (end === 'blur') star.blur()
+    else star.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
+    star.click()
+    expect(rating.model.value).toBeNull()
+    rating.controller.dispose()
   })
 
   it('prevents Enter and changes nothing', () => {
@@ -537,12 +551,25 @@ describe('hover preview', () => {
     hidden.controller.dispose()
   })
 
+  it('restores keyboard preview cleanup after the pointer is released outside', () => {
+    const rating = setup()
+    pointer('pointermove', rating.items[3])
+    pointer('pointerdown', rating.items[3])
+    pointer('pointerup', document.body)
+    expect(rating.model.previewValue).toBe(4)
+    rating.items[0].focus()
+    expect(rating.model.previewValue).toBeNull()
+    rating.controller.dispose()
+  })
+
   it('keeps the preview when a pointer press focuses the star', () => {
-    const { items, onPreviewValueChange } = setup()
+    const { items, onPreviewValueChange, controller } = setup()
     pointer('pointermove', items[3])
     pointer('pointerdown', items[3], { button: 0 })
+    pointer('pointerup', document.body, { pointerId: 2 })
     items[3].focus()
     expect(onPreviewValueChange).toHaveBeenCalledTimes(1)
+    controller.dispose()
   })
 })
 

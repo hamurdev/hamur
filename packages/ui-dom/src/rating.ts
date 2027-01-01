@@ -42,6 +42,7 @@ import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/
 import { warn } from '@hamur/ui-utils/warn'
 import { getRadioGroupRootProps } from './radioGroup'
 import { FormReset } from './form-reset'
+import { trackPointerPress } from './track-pointer-press'
 import { Timeout } from './popups/timeout'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
@@ -121,9 +122,9 @@ const NOOP = () => {}
  * preview), the last value (a change ends the preview) and the form's `reset` listener.
  */
 export class RatingController {
-  private items = new Map<number, HTMLElement>()
-  private spaceIndex: number | null = null
-  private pressing = false
+  #items = new Map<number, HTMLElement>()
+  #spaceIndex: number | null = null
+  #releasePress: (() => void) | undefined
   private lastValue: number | null | undefined = undefined
   private doc: Document | null = null
   private readonly formReset = new FormReset((event) => this.handleReset(event))
@@ -134,17 +135,17 @@ export class RatingController {
   /** Registers the element of star `index`; `null` when it unmounts. */
   setItemElement(index: number, element: HTMLElement | null) {
     if (element) {
-      this.items.set(index, element)
+      this.#items.set(index, element)
       this.listenToDocument(ownerDocument(element))
     } else {
-      this.items.delete(index)
+      this.#items.delete(index)
     }
   }
 
   /** The element of the star that holds the tab stop, which a focused hidden input hands to. */
   getTabStopElement() {
     const { tabStop } = this.getParams().model
-    return tabStop == null ? null : (this.items.get(tabStop) ?? null)
+    return tabStop == null ? null : (this.#items.get(tabStop) ?? null)
   }
 
   /** Call after every render: a value change ends the hover preview. */
@@ -181,7 +182,14 @@ export class RatingController {
     this.nameTimeout.start(0, () => warn(LABEL_WARNING))
   }
 
+  #endPress() {
+    this.#releasePress?.()
+    this.#releasePress = undefined
+    this.#spaceIndex = null
+  }
+
   dispose() {
+    this.#endPress()
     this.nameTimeout.clear()
     this.doc?.removeEventListener('visibilitychange', this.handleVisibilityChange)
     this.doc = null
@@ -199,6 +207,7 @@ export class RatingController {
 
   private handleVisibilityChange = () => {
     if (this.doc?.visibilityState === 'hidden') {
+      this.#endPress()
       this.endPreview(REASONS.none)
     }
   }
@@ -230,7 +239,7 @@ export class RatingController {
   }
 
   /** Whether star `index` takes presses, Space and the hover preview. */
-  private isInteractive(index: number) {
+  #isInteractive(index: number) {
     const { model } = this.getParams()
     return !model.readOnly && !isRatingItemDisabled(index, model)
   }
@@ -272,25 +281,37 @@ export class RatingController {
       tabIndex: item.tabStop ? 0 : -1,
       type: options.nativeButton ? 'button' : undefined,
       style: getRatingItemFillStyle(item.fraction),
-      onKeyDown: (event: any) => this.handleKeyDown(toNativeEvent(event) as KeyboardEvent, index),
+      onKeyDown: (event: any) => this.#handleKeyDown(toNativeEvent(event) as KeyboardEvent, index),
       onKeyUp: (event: any) => {
         if (event.key === ' ') {
           // A native button activates on Space's keyup; keydown has handled it.
           event.preventDefault()
+          this.#spaceIndex = null
         }
       },
-      onPointerDown: (event: any) => {
-        this.spaceIndex = null
-        this.pressing = event.button === 0
+      onBlur: () => {
+        this.#spaceIndex = null
       },
-      onClick: (event: any) => this.handleClick(toNativeEvent(event) as MouseEvent, index),
+      onPointerDown: (event: any) => {
+        const element = this.#items.get(index)
+        if (!element || event.button !== 0 || event.isPrimary === false) return
+        this.#endPress()
+        this.#releasePress = trackPointerPress(
+          element,
+          () => {
+            this.#releasePress = undefined
+          },
+          event.pointerId,
+        )
+      },
+      onClick: (event: any) => this.#handleClick(toNativeEvent(event) as MouseEvent, index),
       onPointerEnter: (event: any) =>
-        this.handlePointerMove(toNativeEvent(event) as PointerEvent, index),
+        this.#handlePointerMove(toNativeEvent(event) as PointerEvent, index),
       onPointerMove: (event: any) =>
-        this.handlePointerMove(toNativeEvent(event) as PointerEvent, index),
+        this.#handlePointerMove(toNativeEvent(event) as PointerEvent, index),
       onFocus: () => {
         this.getParams().setFieldFocused?.(true)
-        if (!this.pressing) {
+        if (!this.#releasePress) {
           this.endPreview(REASONS.none)
         }
       },
@@ -298,7 +319,7 @@ export class RatingController {
     return props
   }
 
-  private handleKeyDown(event: KeyboardEvent, index: number) {
+  #handleKeyDown(event: KeyboardEvent, index: number) {
     const params = this.getParams()
     const { model } = params
     if (event.key === 'Enter') {
@@ -311,8 +332,9 @@ export class RatingController {
     }
     if (event.key === ' ') {
       event.preventDefault()
-      this.spaceIndex = index
-      if (!this.isInteractive(index)) {
+      if (event.repeat) return
+      this.#spaceIndex = index
+      if (!this.#isInteractive(index)) {
         return
       }
       const value = getRatingSelectValue({
@@ -350,24 +372,23 @@ export class RatingController {
 
   /** Moves focus to the star of the new value, while focus is still on the star of the key. */
   private focusItem(index: number | null, from: number) {
-    const element = index == null || index === from ? undefined : this.items.get(index)
-    const source = this.items.get(from)
+    const element = index == null || index === from ? undefined : this.#items.get(index)
+    const source = this.#items.get(from)
     if (element && source && activeElement(ownerDocument(source)) === source) {
       element.focus()
     }
   }
 
-  private handleClick(event: MouseEvent, index: number) {
-    this.pressing = false
-    if (event.detail === 0 && this.spaceIndex === index) {
+  #handleClick(event: MouseEvent, index: number) {
+    if (event.detail === 0 && this.#spaceIndex === index) {
       // The click a native button fires for Space, which keydown has handled.
-      this.spaceIndex = null
+      this.#spaceIndex = null
       return
     }
-    this.spaceIndex = null
+    this.#endPress()
     const params = this.getParams()
-    const element = this.items.get(index)
-    if (!element || event.button !== 0 || !this.isInteractive(index)) {
+    const element = this.#items.get(index)
+    if (!element || event.button !== 0 || !this.#isInteractive(index)) {
       return
     }
     const { model } = params
@@ -383,16 +404,19 @@ export class RatingController {
     this.commit(value, REASONS.itemPress, event)
   }
 
-  private handlePointerMove(event: PointerEvent, index: number) {
+  #handlePointerMove(event: PointerEvent, index: number) {
     const params = this.getParams()
     const { model } = params
-    const element = this.items.get(index)
+    const element = this.#items.get(index)
     if (
       !element ||
       !params.previewOnHover ||
-      (event.pointerType !== 'mouse' && event.pointerType !== 'pen') ||
-      !this.isInteractive(index)
+      (event.pointerType !== 'mouse' && event.pointerType !== 'pen')
     ) {
+      return
+    }
+    if (!this.#isInteractive(index)) {
+      this.endPreview(REASONS.pointer, event)
       return
     }
     const value = getRatingValueAtFraction({
@@ -919,6 +943,7 @@ export const ratingPrimitive = /* @__PURE__ */ definePrimitive({
         pointerenter: itemHandler('onPointerEnter'),
         pointermove: itemHandler('onPointerMove'),
         focus: itemHandler('onFocus'),
+        blur: itemHandler('onBlur'),
       },
       bind: (el, part) => {
         const api = part.api as unknown as RatingApi

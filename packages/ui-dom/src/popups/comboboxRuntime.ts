@@ -627,6 +627,8 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       },
       pendingQueryHighlight: () => local.pendingQueryHighlight,
       onItemHighlighted: (value, details) => {
+        // The list can unbind and reconcile its items while the runtime awaits disposal.
+        if (kernel.instance.destroyed) return
         a.onItemHighlighted?.(value, details)
         host.itemHighlighted?.(value, details)
       },
@@ -674,7 +676,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
 
   function serializedValue() {
     const a = aria()
-    if (Array.isArray(a.selectedValue)) return ''
+    if (a.selectionMode === 'multiple') return ''
     return String(
       getComboboxFieldStringValue(a.selectionMode, a.inputValue, a.selectedValue, (item) =>
         stringifyAsValue(item, a.itemToStringValue),
@@ -1845,7 +1847,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
     rootController.setInputValue('', createChangeEventDetails(REASONS.clearPress, event))
     if (a.selectionMode !== 'none') {
       rootController.setSelectedValue(
-        getClearedSelection(a.selectedValue),
+        getClearedSelection(a.selectedValue, a.selectionMode),
         createChangeEventDetails(REASONS.clearPress, event),
       )
       rootController.setIndices({ activeIndex: null, selectedIndex: null, type: reason, event })

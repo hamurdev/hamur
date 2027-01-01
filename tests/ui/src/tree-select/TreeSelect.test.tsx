@@ -75,6 +75,7 @@ function Picker(props: {
   options?: NodeOptions
   input?: boolean
   inputProps?: Record<string, any>
+  treeProps?: Record<string, string | undefined>
   clear?: boolean
   valueProps?: Record<string, any>
   statusChildren?: any
@@ -84,6 +85,7 @@ function Picker(props: {
     options = {},
     input = false,
     inputProps = {},
+    treeProps = { 'aria-label': 'Files' },
     clear = false,
     valueProps = {},
     statusChildren,
@@ -100,7 +102,7 @@ function Picker(props: {
           <TreeSelect.Positioner>
             <TreeSelect.Popup data-testid="popup">
               {input ? <TreeSelect.Input data-testid="input" {...inputProps} /> : null}
-              <TreeSelect.Tree aria-label="Files" data-testid="tree">
+              <TreeSelect.Tree {...treeProps} data-testid="tree">
                 {renderNodes(ROOTS, options)}
               </TreeSelect.Tree>
               <TreeSelect.Empty data-testid="empty">No files</TreeSelect.Empty>
@@ -170,14 +172,26 @@ describe('<TreeSelect />', () => {
     expect(dialog).toHaveAccessibleName('Folder')
   })
 
-  it('names the picker dialog from its control', async () => {
+  it.each([
+    { name: 'the Field', treeProps: {}, expected: 'File' },
+    { name: 'the Field for a blank label', treeProps: { 'aria-label': ' ' }, expected: 'File' },
+    { name: 'an explicit label', treeProps: { 'aria-label': 'Files' }, expected: 'Files' },
+    {
+      name: 'an explicit reference over a label',
+      treeProps: { 'aria-label': 'Files', 'aria-labelledby': 'tree-heading' },
+      expected: 'Folders',
+    },
+  ])('names the tree from $name and keeps the dialog name', async ({ treeProps, expected }) => {
     const { user } = await render(
       <Field.Root>
         <Field.Label>File</Field.Label>
-        <Picker />
+        <span id="tree-heading">Folders</span>
+        <Picker treeProps={treeProps} />
       </Field.Root>,
     )
-    await open(user)
+    const tree = await open(user)
+    expect(tree).toHaveAccessibleName(expected)
+    expect(trigger()).toHaveAccessibleName('File')
     expect(screen.getByRole('dialog')).toHaveAccessibleName('File')
   })
 
@@ -810,6 +824,27 @@ describe('<TreeSelect />', () => {
       expect(screen.queryByRole('tree')).toBe(null)
       expect(onOpenChange).not.toHaveBeenCalled()
     })
+
+    it.each(['ArrowDown', 'ArrowUp'])(
+      'opens a read-only tree with %s without changing its value',
+      async (key) => {
+        const onValueChange = vi.fn()
+        const { user } = await render(
+          <Picker rootProps={{ readOnly: true, defaultValue: 'readme', onValueChange }} />,
+        )
+
+        await act(async () => {
+          trigger().focus()
+        })
+        expect(trigger()).toHaveAttribute('aria-expanded', 'false')
+        await user.keyboard(`{${key}}`)
+        expect(await screen.findByRole('tree')).toBeInTheDocument()
+        expect(trigger()).toHaveAttribute('aria-expanded', 'true')
+        await user.click(content('docs'))
+        expect(valueText()).toBe('Readme.md')
+        expect(onValueChange).not.toHaveBeenCalled()
+      },
+    )
 
     it('opens when readOnly but commits no value', async () => {
       const onValueChange = vi.fn()
