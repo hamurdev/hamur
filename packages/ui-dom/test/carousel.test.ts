@@ -494,6 +494,22 @@ describe('CarouselController', () => {
       expect(carousel.onValueChange.mock.calls[0][0]).toBe(1)
     })
 
+    it.each(['pointerup', 'pointercancel'])(
+      'keeps keyboard activation available after a drag ends with %s',
+      (type) => {
+        const carousel = setup({ mouseDrag: true, scrollEnd: true, scrollBehavior: 'instant' })
+        const link = carousel.slides[0].querySelector('button')!
+        const click = vi.fn()
+        link.addEventListener('click', click)
+        drag(carousel, [20])
+        expect(carousel.state.dragging).toBe(true)
+        carousel.viewport.dispatchEvent(pointer(type, 130, 700))
+        expect(carousel.state.dragging).toBe(false)
+        link.click()
+        expect(click).toHaveBeenCalledTimes(1)
+      },
+    )
+
     it('cancels the click after a drag longer than 10px, and not after a press', () => {
       const carousel = setup({ mouseDrag: true, scrollEnd: true, scrollBehavior: 'instant' })
       const link = carousel.slides[0].querySelector('button')!
@@ -501,18 +517,18 @@ describe('CarouselController', () => {
       carousel.viewport.hasPointerCapture = vi.fn(() => false)
       link.dispatchEvent(pointer('pointerdown', 150, 100))
       carousel.viewport.dispatchEvent(pointer('pointerup', 150, 110))
-      expect(link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(
-        true,
-      )
+      expect(
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })),
+      ).toBe(true)
 
       drag(carousel, [20])
       carousel.viewport.dispatchEvent(pointer('pointerup', 130, 700))
-      expect(link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(
-        false,
-      )
-      expect(link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(
-        true,
-      )
+      expect(
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })),
+      ).toBe(false)
+      expect(
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })),
+      ).toBe(true)
     })
 
     it('stops cancelling clicks once disposed, also after the Viewport was unset', () => {
@@ -524,9 +540,9 @@ describe('CarouselController', () => {
       carousel.viewport.dispatchEvent(pointer('pointerup', 130, 700))
       carousel.controller.setViewportElement(null)
       carousel.controller.dispose()
-      expect(link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(
-        true,
-      )
+      expect(
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })),
+      ).toBe(true)
     })
 
     it('ignores a mouse drag without mouseDrag', () => {

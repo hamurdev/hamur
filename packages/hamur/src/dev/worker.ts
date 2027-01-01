@@ -129,6 +129,7 @@ export function devSchedules(
 /** Runs the app handler inside the dev SSR process; the dev client tags of each request go into `<head>`. `schedules` (with `devServer.tasks`) run once it is ready, until a newer generation serves; `startTasks` (`tasks.runOnStart`) run when the runner says this is its first generation. */
 export function listen(
   {
+    publicFolders,
     readPublic,
     devBindings,
     devSpans,
@@ -136,7 +137,8 @@ export function listen(
     fixedRoutes = [],
     ...options
   }: Omit<AppHandlerOptions, "hooks" | "files" | "devLinkCheck" | "devReads" | "fixedParams"> & {
-    readPublic(path: string): Promise<StaticFile | undefined>
+    publicFolders: string[]
+    readPublic(folders: string[], path: string): Promise<StaticFile | undefined>
     devRoot?: string
     devBindings?: DevBindingsOptions
     devSpans?: boolean
@@ -233,7 +235,11 @@ export function listen(
   const handler: ReturnType<typeof createAppHandler> = createAppHandler({
     ...options,
     ...tracing,
-    files: { read: readPublic },
+    files: {
+      // The check of a public file loads the build's modules, so a page whose path is no file does without it.
+      read: async (path) =>
+        publicFolders.some((dir) => existsSync(join(dir, path))) ? readPublic(publicFolders, path) : undefined,
+    },
     ...(fixedRoutes.length ? { fixedParams: (route: { name: string }) => fixed.source(route.name) } : {}),
     hooks,
     devLinkCheck,

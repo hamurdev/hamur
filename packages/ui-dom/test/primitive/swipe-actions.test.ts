@@ -263,6 +263,15 @@ describe.skipIf(!isJSDOM)('swipeActionsPrimitive', () => {
       expect(row.openSide()).toBe('end')
     })
 
+    it('does not let a secondary touch own the next primary mouse swipe', () => {
+      const row = render()
+      pointer(row.link, 'pointerdown', { id: 2, isPrimary: false, x: FROM })
+      swipe(row.link, -150, { type: 'mouse' })
+      expect(row.openSide()).toBe('end')
+      pointer(row.link, 'pointerup', { id: 2, isPrimary: false })
+      expect(row.openSide()).toBe('end')
+    })
+
     it('starts again after a press on a field whose release never came', () => {
       const row = render()
       const mouse = { type: 'mouse' }
@@ -354,6 +363,27 @@ describe.skipIf(!isJSDOM)('swipeActionsPrimitive', () => {
       expect(row.offset()).toBe('0px')
       row.update({ openSide: 'end' })
       expect(row.offset()).toBe('-160px')
+    })
+
+    it('expires click suppression when a controlled side change interrupts a swipe', () => {
+      vi.useFakeTimers()
+      try {
+        const onOpenSideChange = vi.fn()
+        const row = render({ options: { openSide: null, onOpenSideChange } })
+        const gesture = drag(row.link, [-100])
+        expect(row.root.dataset.swiping).toBe('')
+        row.update({ openSide: 'end' })
+        gesture.release()
+        expect(row.root.dataset.swiping).toBe(undefined)
+        row.input.focus()
+        expect(onOpenSideChange).not.toHaveBeenCalled()
+
+        vi.advanceTimersByTime(301)
+        row.link.focus()
+        expect(reasons(onOpenSideChange)).toEqual([[null, 'focus-out']])
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('starts no text selection once it is claimed', () => {
@@ -485,6 +515,24 @@ describe.skipIf(!isJSDOM)('swipeActionsPrimitive', () => {
       expect(row.remove.dataset.fullSwipe).toBe('')
       gesture.cancel()
       expect(onClick).not.toHaveBeenCalled()
+    })
+
+    it('disarms on window blur and ignores the old release during a new swipe', () => {
+      const onClick = vi.fn()
+      const row = render({ remove: { fullSwipe: true, onClick } })
+      const first = drag(row.link, [-100, -300])
+      expect(row.remove.dataset.fullSwipe).toBe('')
+      window.dispatchEvent(new Event('blur'))
+      expect(row.root.dataset.swiping).toBe(undefined)
+      expect(row.remove.dataset.fullSwipe).toBe(undefined)
+      expect(row.offset()).toBe('0px')
+
+      const next = drag(row.link, [-100], { id: 2 })
+      first.release()
+      expect(onClick).not.toHaveBeenCalled()
+      expect(row.offset()).toBe('-100px')
+      next.release()
+      expect(row.openSide()).toBe('end')
     })
 
     it('runs nothing after a second finger, which disarms it at once', () => {

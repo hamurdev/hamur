@@ -7,7 +7,7 @@ import { withInlineMap, type SourceMapV3 } from "../shared/sourcemap.ts"
 import { publicPath } from "./asset-name.ts"
 import { withoutTrailer } from "./chunks.ts"
 import type { HamurContext } from "./context.ts"
-import { APP_MODULES_INPUT, CLIENT_ENTRY_INPUT, ROUTE_CHUNKS_INPUT } from "./manifest.ts"
+import { APP_MODULES_INPUT, CLIENT_ENTRY_INPUT, ISLANDS_INPUT, ROUTE_CHUNKS_INPUT } from "./manifest.ts"
 import { metafilePath, realPath } from "./paths.ts"
 
 type Metafile = Bun.BuildMetafile
@@ -96,7 +96,8 @@ function withApp(outputs: Outputs, order: readonly string[], ownDirs: readonly s
  * The entry points of each load that can run a chunk of the start before the start has run them all: the client entry, then the app's
  * modules; every entry point a document loads without them, such as an island; and what the entry's own modules `import()`, such as
  * `app/router.options.ts`, which may come before the app's modules. The pages, the layouts and the app root come after both: the client
- * loads the page before the root and may leave the root out, so no order of the root's chunks holds for every page.
+ * loads the page before the root and may leave the root out, so no order of the root's chunks holds for every page. In a build without
+ * the client entry the islands runtime is the whole start.
  */
 function startLoads({ inputs, outputs }: Metafile, { entrypoints, afterStart = [] }: StartGraph): string[][] {
   const fileOf = (input: string) => (input.startsWith(VIRTUAL) ? input : realPath(metafilePath(input)))
@@ -105,9 +106,10 @@ function startLoads({ inputs, outputs }: Metafile, { entrypoints, afterStart = [
     scripts.flatMap((path) => (outputs[path]!.entryPoint ? [[fileOf(outputs[path]!.entryPoint!), path] as const] : [])),
   )
   const pointsOf = (files: readonly string[]) => files.flatMap((file) => points.get(fileOf(file)) ?? [])
-  const start = pointsOf([CLIENT_ENTRY_INPUT, APP_MODULES_INPUT])
+  const startFiles = points.has(CLIENT_ENTRY_INPUT) ? [CLIENT_ENTRY_INPUT, APP_MODULES_INPUT] : [ISLANDS_INPUT]
+  const start = pointsOf(startFiles)
   const [entry] = start
-  if (!entry || start.length !== 2) return []
+  if (!entry || start.length !== startFiles.length) return []
   const loadedBy = (roots: readonly string[]) =>
     [...reachable(outputs, roots, new Set(start))].filter((path) => outputs[path]!.entryPoint)
   const lazy = new Set(scripts.flatMap((path) => linksOf(outputs, path, ["dynamic-import"])))
@@ -232,6 +234,7 @@ async function prepareJoin(
   if (!runs.length) return ": no two of them always load together"
   const loads = startLoads(metafile, graph)
   const order = runOrder(outputs, loads[1]!)
+  const [entry] = loads[0]!
   const chunks = new Map(
     await Promise.all(
       [...new Set(loads.flatMap((roots) => runOrder(outputs, roots)))].map(
@@ -241,8 +244,7 @@ async function prepareJoin(
   )
   // What a chunk waits for at its top level may import a chunk that runs after it, and would then wait for the whole file.
   const waiting = order.findIndex(
-    (path) =>
-      outputs[path]!.entryPoint !== CLIENT_ENTRY_INPUT && new SourceTextModule(chunks.get(path)!).hasTopLevelAwait(),
+    (path) => path !== entry && new SourceTextModule(chunks.get(path)!).hasTopLevelAwait(),
   )
   if (waiting !== -1) {
     runs = runs.filter((run) => order.indexOf(run.at(-1)!) < waiting)

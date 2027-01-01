@@ -314,6 +314,8 @@ function createSwipeActionsRuntime(context: {
     const ended = press
     press = null
     ended?.owner.abort()
+    // A controlled side change can end the press before the pointer is released.
+    if (ended && click) clickTimer.start(CLICK_DELAY, () => (click = null))
     if (ended?.swipe === 'claimed') setSwipe(false, null, null)
     return ended
   }
@@ -382,7 +384,8 @@ function createSwipeActionsRuntime(context: {
   const show = (side: SwipeActionsOpenSide) => {
     const before = shown
     shown = side
-    if (endPress()?.swipe === 'claimed') click = 'none'
+    if (press?.swipe === 'claimed') click = 'none'
+    endPress()
     rest()
     syncOutside()
     abort?.abort()
@@ -436,7 +439,6 @@ function createSwipeActionsRuntime(context: {
   const pointerUp = (event: PointerEvent) => {
     const current = press
     if (!current?.owner.owns(event)) return
-    clickTimer.start(CLICK_DELAY, () => (click = null))
     if (current.swipe !== 'claimed' || !current.metrics) {
       endPress()
       return
@@ -661,6 +663,7 @@ function createSwipeActionsRuntime(context: {
       if (next) dismiss(next, REASONS.focusOut, event)
     },
     contentPointerDown(event, element) {
+      if (event.isPrimary === false) return
       if (press) {
         if (!press.owner.owns(event)) return
         // The release of the last press never came.
@@ -675,12 +678,12 @@ function createSwipeActionsRuntime(context: {
       const isTouch = event.pointerType === 'touch'
       const canSwipe =
         !event.defaultPrevented &&
-        event.isPrimary !== false &&
         !(isTouch && isSwipeActionsEdgeTouch(event.clientX, ownerWindow(element).innerWidth)) &&
         !matchesWithin(target, element, NO_SWIPE) &&
         !findScrollableAncestor(target, element, 'horizontal') &&
         !shouldIgnoreSwipeForTextSelection(doc, element)
       const owner = new DragOwner(event.pointerId)
+      ownerWindow(element).addEventListener('blur', cancelPress, { signal: owner.signal })
       doc.addEventListener(
         'pointerdown',
         (other) => {
