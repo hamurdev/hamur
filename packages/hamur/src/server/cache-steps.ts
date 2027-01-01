@@ -10,40 +10,63 @@ import { callerChain } from "./telemetry/request-id.ts"
 const STEP_TIMEOUT = 3_000
 /** Timeouts in a row that pause a storage. */
 const MAX_TIMEOUTS = 3
-/** ms between two tries of a paused storage. */
+/** ms from a failed try of a paused storage to the next, and how long a request skips a storage it waited for in vain. */
 const PAUSE = 10_000
 /** ms between two log lines of a pause that goes on. */
 const REPORT_INTERVAL = 60_000
 
-/** What a step gives when its storage is skipped or did not answer in time. It is logged where it is found, so its callers report nothing. */
+/** What a step gives when its storage is skipped or did not answer in time. Its callers report what `StorageSteps.first` gives for it, if anything. */
 export const SILENT = Symbol("silent storage")
+
+/** The key a trial asks a paused storage for. It is no entry, so nothing stored can make the trial fail. */
+const TRIAL_KEY = "trial"
 
 interface Pause {
   since: number
-  /** When the next read may try the storage. */
+  /** When the next step may try the storage. */
   next: number
   skipped: number
   lastSkip: number
   reported: number
+  /** Whether a trial's error is in the log. */
+  failed?: true
 }
 
-/** The timeouts in a row of each storage that has one, for the whole process; it holds no promise, so requests on Workers can share it. */
-const rows = new WeakMap<Storage, { timeouts: number; pause?: Pause }>()
+interface Health {
+  /** How many steps got a value in time. */
+  answers: number
+  /** Timeouts in a row of steps during which the storage gave no value. */
+  timeouts: number
+  /** `answers` at the last timeout that was logged. */
+  reported?: number
+  pause?: Pause
+}
 
-/** The storages each request no longer waits for, by its outermost event; a lookup outside a request is its own. */
-let silent: WeakMap<object, Set<Storage>> | undefined
+/** What the process knows of each storage; it holds no promise, so requests on Workers can share it. */
+const healths = new WeakMap<Storage, Health>()
+
+/** Until when (`Date.now()`) each request skips the storages it waited for in vain, by its outermost event; a lookup outside a request is its own. */
+let silent: WeakMap<object, Map<Storage, number>> | undefined
+
+interface Asker {
+  event: HamurEvent | undefined
+  /** The timeouts to report, which the asker does itself: the timer that finds them runs in the context of any request. */
+  firsts: DiagnosticError[]
+}
 
 /** A call that is waited for. */
 interface Step {
   base: string
   storage: Storage
-  asker: { event: HamurEvent | undefined; fail(error: unknown): void }
-  /** Set for the read that tries a paused storage. */
-  trial?: Pause
+  health: Health
+  /** `health.answers` when it began. */
+  answers: number
+  /** Unset once it has ended, as are the two callbacks: a call the storage never ends keeps its step. */
+  asker?: Asker
   /** When its time is over, by `performance.now()`. */
   due: number
-  reject(reason: unknown): void
-  ended: boolean
+  resolve?(value: unknown): void
+  reject?(reason: unknown): void
   previous?: Step
   next?: Step
 }
@@ -61,24 +84,28 @@ interface Waiting {
 const waitingOf = perOwner((): Waiting => ({}))
 
 /** One for a request with its cache forks and in-process calls. */
-const requestOf = (asker: Step["asker"]): object => (asker.event && callerChain(asker.event).at(-1)) ?? asker
+const requestOf = (asker: Asker): object => (asker.event && callerChain(asker.event).at(-1)) ?? asker
 
 const log = () => useLogger().child({ name: "hamur" })
 
-function noteTimeout(base: string, storage: Storage, fail: (error: unknown) => void): void {
-  let row = rows.get(storage)
-  if (!row) rows.set(storage, (row = { timeouts: 0 }))
-  if (row.pause) return
-  const name = JSON.stringify(base)
-  if (++row.timeouts === 1) fail(new DiagnosticError(HAMUR_E2496, { name }))
-  if (row.timeouts < MAX_TIMEOUTS) return
-  const now = Date.now()
-  row.pause = { since: now, next: now + PAUSE, skipped: 0, lastSkip: now, reported: now }
-  log().warn(diagnostic(HAMUR_W2497, { name }))
+function healthOf(storage: Storage): Health {
+  let health = healths.get(storage)
+  if (!health) healths.set(storage, (health = { answers: 0, timeouts: 0 }))
+  return health
 }
 
-function noteAnswer(storage: Storage): void {
-  if (rows.get(storage)?.pause === undefined) rows.delete(storage)
+function noteTimeout({ base, health, answers }: Step, asker: Asker): void {
+  if (health.pause) return
+  const name = JSON.stringify(base)
+  if (health.reported !== health.answers) {
+    health.reported = health.answers
+    asker.firsts.push(new DiagnosticError(HAMUR_E2496, { name }))
+  }
+  // a storage that gave another step a value meanwhile is slow for this one, not silent
+  if (answers !== health.answers || ++health.timeouts < MAX_TIMEOUTS) return
+  const now = Date.now()
+  health.pause = { since: now, next: now + PAUSE, skipped: 0, lastSkip: now, reported: now }
+  log().warn(diagnostic(HAMUR_W2497, { name }))
 }
 
 function noteSkip(base: string, pause: Pause): void {
@@ -107,8 +134,8 @@ function arm(waiting: Waiting, ms: number): void {
 
 /** False for a step that had ended before. */
 function end(waiting: Waiting, step: Step): boolean {
-  if (step.ended) return false
-  step.ended = true
+  if (!step.reject) return false
+  step.asker = step.resolve = step.reject = undefined
   if (step.previous) step.previous.next = step.next
   else waiting.first = step.next
   if (step.next) step.next.previous = step.previous
@@ -122,78 +149,114 @@ function end(waiting: Waiting, step: Step): boolean {
   return true
 }
 
+function skips(asker: Asker, storage: Storage): boolean {
+  const until = silent?.get(requestOf(asker))?.get(storage)
+  return until !== undefined && Date.now() < until
+}
+
 /** Ends the steps of `due` that still wait and, with them, all others of the same request on the same storage. */
 function endLate(waiting: Waiting, due: Step[]): void {
   silent ??= new WeakMap()
   for (const step of due) {
-    if (step.ended) continue
+    if (!step.asker || skips(step.asker, step.storage)) continue
     const request = requestOf(step.asker)
     let storages = silent.get(request)
-    if (!storages) silent.set(request, (storages = new Set()))
-    if (storages.has(step.storage)) continue
-    storages.add(step.storage)
-    if (step.trial) step.trial.next = Date.now() + PAUSE
-    else noteTimeout(step.base, step.storage, step.asker.fail)
+    if (!storages) silent.set(request, (storages = new Map()))
+    storages.set(step.storage, Date.now() + PAUSE)
+    noteTimeout(step, step.asker)
   }
   let next: Step | undefined
   for (let step = waiting.first; step; step = next) {
     next = step.next
-    if (silent.get(requestOf(step.asker))?.has(step.storage) && end(waiting, step)) step.reject(SILENT)
+    const { asker, reject } = step
+    if (asker && skips(asker, step.storage) && end(waiting, step)) reject!(SILENT)
   }
 }
 
 /** `work`, or `SILENT` as its rejection once its time is over; what `work` gives after that is dropped. */
-function inTime<T>(base: string, storage: Storage, asker: Step["asker"], work: Promise<T>, trial?: Pause): Promise<T> {
+function inTime<T>(base: string, storage: Storage, health: Health, asker: Asker, work: Promise<T>): Promise<T> {
   const waiting = waitingOf() ?? {}
-  return new Promise<T>((resolve, reject) => {
-    const previous = waiting.last
-    const due = performance.now() + STEP_TIMEOUT
-    const step: Step = { base, storage, asker, trial, due, reject, ended: false, previous, next: undefined }
-    if (previous) previous.next = step
-    else waiting.first = step
-    waiting.last = step
-    if (!waiting.timer) arm(waiting, STEP_TIMEOUT)
-    work.then(
-      (value) => {
-        if (!end(waiting, step)) return
-        if (!trial) noteAnswer(storage)
-        resolve(value)
-      },
-      (error: unknown) => {
-        if (end(waiting, step)) reject(error)
-      },
-    )
+  const due = performance.now() + STEP_TIMEOUT
+  const step: Step = { base, storage, health, answers: health.answers, asker, due, previous: waiting.last }
+  const result = new Promise<T>((resolve, reject) => {
+    step.resolve = resolve as (value: unknown) => void
+    step.reject = reject
   })
+  if (step.previous) step.previous.next = step
+  else waiting.first = step
+  waiting.last = step
+  if (!waiting.timer) arm(waiting, STEP_TIMEOUT)
+  follow(work, waiting, step)
+  return result
 }
 
-/** Reads a paused storage once, for no one who waits. The next try is set first, so a request that ends on Workers cannot leave the pause without one. */
-async function tryAgain(base: string, storage: Storage, pause: Pause, read: () => Promise<unknown>): Promise<void> {
+/** Apart from `inTime`, so that a call the storage never ends holds no more than its step. */
+function follow(work: Promise<unknown>, waiting: Waiting, step: Step): void {
+  work.then(
+    (value) => {
+      const { resolve, health } = step
+      if (!end(waiting, step)) return
+      health.answers++
+      health.timeouts = 0
+      resolve!(value)
+    },
+    (error: unknown) => {
+      const { reject } = step
+      if (end(waiting, step)) reject!(error)
+    },
+  )
+}
+
+/**
+ * Asks a paused storage once, for no one who waits. Only a value in time ends the pause. The next try is set first, so a request
+ * that ends on Workers cannot leave the pause without one.
+ */
+async function tryAgain(
+  base: string,
+  storage: Storage,
+  health: Health,
+  pause: Pause,
+  fail: (error: unknown) => void,
+): Promise<void> {
   pause.next = Date.now() + STEP_TIMEOUT + PAUSE
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<typeof SILENT>((resolve) => {
+    timer = setTimeout(() => resolve(SILENT), STEP_TIMEOUT)
+    // no one waits for it, so it must not keep the process
+    ;(timer as { unref?: () => void }).unref?.()
+  })
   try {
-    await inTime(base, storage, { event: undefined, fail: () => {} }, read(), pause)
+    if ((await Promise.race([storage.hasItem(TRIAL_KEY), late])) === SILENT) return
   } catch (error) {
-    if (error === SILENT) return
+    pause.next = Date.now() + PAUSE
+    if (pause.failed) return
+    pause.failed = true
+    return fail(error)
+  } finally {
+    clearTimeout(timer)
   }
-  if (rows.get(storage)?.pause !== pause) return
-  rows.delete(storage)
+  if (health.pause !== pause) return
+  health.pause = undefined
+  health.timeouts = 0
+  health.answers++
   log().info(`storage ${JSON.stringify(base)} answers again after ${Math.round((Date.now() - pause.since) / 1000)} s`)
 }
 
 /** The storage calls a lookup and its fill wait for. */
 export interface StorageSteps {
-  /** `step` on the mount `base`; rejects with `SILENT`, and calls nothing, while the storage is skipped. A `read` may try a paused storage in the background. */
-  run<T>(base: string, step: (storage: Storage) => Promise<T>, read?: "read"): Promise<T>
-  /** The rest of the request skips the mount `base`. */
-  leave(base: string): void
+  /** `step` on the mount `base`; rejects with `SILENT`, and calls nothing, while the storage is skipped. */
+  run<T>(base: string, step: (storage: Storage) => Promise<T>): Promise<T>
+  /** The timeout to report for a `SILENT`, given once: that of a storage that did not answer since its last value. */
+  first(): DiagnosticError | undefined
 }
 
-/** The steps of one lookup, made for `event` or the request running now; `fail` gets the first timeout of a row. A `memory` mount is called as it is. */
+/** The steps of one lookup, made for `event` or the request running now; `fail` gets the error of a trial. A `memory` mount is called as it is. */
 export function storageSteps(
   event: HamurEvent | undefined,
   waitUntil: (promise: Promise<unknown>) => void,
   fail: (error: unknown) => void,
 ): StorageSteps {
-  const asker = { event: requestStore()?.event ?? event, fail }
+  const asker: Asker = { event: requestStore()?.event ?? event, firsts: [] }
   let skipped: Set<Storage> | undefined
 
   function skip(base: string, storage: Storage, pause: Pause): void {
@@ -203,7 +266,7 @@ export function storageSteps(
   }
 
   return {
-    run(base, step, read) {
+    run(base, step) {
       let storage: Storage
       try {
         storage = useStorage(base)
@@ -212,21 +275,16 @@ export function storageSteps(
         return Promise.reject(error)
       }
       if (memoryMount(base)) return step(storage)
-      const pause = rows.get(storage)?.pause
+      const health = healthOf(storage)
+      const { pause } = health
       if (pause) {
-        if (read && Date.now() >= pause.next) waitUntil(tryAgain(base, storage, pause, () => step(storage)))
+        if (Date.now() >= pause.next) waitUntil(tryAgain(base, storage, health, pause, fail))
         skip(base, storage, pause)
         return Promise.reject(SILENT)
       }
-      if (silent?.get(requestOf(asker))?.has(storage)) return Promise.reject(SILENT)
-      return inTime(base, storage, asker, step(storage))
+      if (silent && skips(asker, storage)) return Promise.reject(SILENT)
+      return inTime(base, storage, health, asker, step(storage))
     },
-    leave(base) {
-      const request = requestOf(asker)
-      silent ??= new WeakMap()
-      const storages = silent.get(request)
-      if (storages) storages.add(useStorage(base))
-      else silent.set(request, new Set([useStorage(base)]))
-    },
+    first: () => asker.firsts.shift(),
   }
 }

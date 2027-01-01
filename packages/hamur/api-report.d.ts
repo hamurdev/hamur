@@ -19045,14 +19045,14 @@ declare module "hamur/kit" {
     }
     readonly HAMUR_W2498: {
       readonly title: "A storage still does not answer the cache"
-      readonly message: "storage {name} still does not answer; the cache skipped it {count} times in the last minute"
-      readonly cause: "The storage has answered none of the trials the cache makes every 10 seconds."
+      readonly message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute"
+      readonly cause: "No trial of the cache got a value from the storage: it stays silent or fails. A trial is made by a request that comes at least 10 seconds after the last one failed. The first error of a trial is in the log too."
       readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
     }
     readonly HAMUR_E2499: {
       readonly title: "A cache entry was not removed"
       readonly message: "the cache entry {key} was not removed from storage {name}: {reason}"
-      readonly cause: "`shouldInvalidateCache` asked for the removal of an entry, the storage did not answer in time, and the removal failed after the request had its answer. The old entry can be served again once the storage answers."
+      readonly cause: "`shouldInvalidateCache` asked for the removal of an entry, the storage did not answer in time, and the removal failed after the request had its answer. Until it failed this process took the entry as a miss; now the old entry can be served again."
       readonly fix: "Check the server of that storage, then remove the entry with `invalidate()` of the cached function or `invalidateRouteCache()`."
     }
   }
@@ -32163,14 +32163,14 @@ declare module "hamur/adapter" {
     }
     readonly HAMUR_W2498: {
       readonly title: "A storage still does not answer the cache"
-      readonly message: "storage {name} still does not answer; the cache skipped it {count} times in the last minute"
-      readonly cause: "The storage has answered none of the trials the cache makes every 10 seconds."
+      readonly message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute"
+      readonly cause: "No trial of the cache got a value from the storage: it stays silent or fails. A trial is made by a request that comes at least 10 seconds after the last one failed. The first error of a trial is in the log too."
       readonly fix: "Check the server of that storage and the network to it. The cache uses it again by itself once it answers."
     }
     readonly HAMUR_E2499: {
       readonly title: "A cache entry was not removed"
       readonly message: "the cache entry {key} was not removed from storage {name}: {reason}"
-      readonly cause: "`shouldInvalidateCache` asked for the removal of an entry, the storage did not answer in time, and the removal failed after the request had its answer. The old entry can be served again once the storage answers."
+      readonly cause: "`shouldInvalidateCache` asked for the removal of an entry, the storage did not answer in time, and the removal failed after the request had its answer. Until it failed this process took the entry as a miss; now the old entry can be served again."
       readonly fix: "Check the server of that storage, then remove the entry with `invalidate()` of the cached function or `invalidateRouteCache()`."
     }
   }

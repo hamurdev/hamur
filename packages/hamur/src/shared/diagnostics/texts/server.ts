@@ -1515,5 +1515,5 @@ export const HAMUR_W2497 = {
 
 export const HAMUR_W2498 = {
   code: "HAMUR_W2498",
-  message: "storage {name} still does not answer; the cache skipped it {count} times in the last minute",
+  message: "storage {name} gives no answer or only errors; the cache skipped it {count} times in the last minute",
 } as const
