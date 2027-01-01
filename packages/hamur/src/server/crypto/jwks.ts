@@ -33,8 +33,10 @@ interface UriState {
   set?: KeySet
   /** When the last fetch of the URI by this process ended, whether it succeeded or not, at most `FETCH_TIMEOUT` after its start. */
   attemptedAt?: number
-  /** When the newest fetch that gave this process a set started. */
-  startedAt?: number
+  /** How many fetches of the URI this process has started. */
+  fetches?: number
+  /** Which of them, counted from 1, gave `set`. */
+  setBy?: number
   /** When this process last started a refresh in the background. */
   refreshedAt?: number
   failure?: JWTError
@@ -207,6 +209,7 @@ function endedAt(state: UriState, startedAt: number): number {
 }
 
 async function load(source: Source, state: UriState, startedAt: number): Promise<KeySet> {
+  const fetchNumber = (state.fetches = (state.fetches ?? 0) + 1)
   let end: number
   let keys: JWK[]
   try {
@@ -220,9 +223,9 @@ async function load(source: Source, state: UriState, startedAt: number): Promise
   const set: KeySet = { fetchedAt: end, keys }
   const overdue = end >= startedAt + FETCH_TIMEOUT
   // On Workers a request does not see the fetch of another one, which may start later and end first.
-  const passed = startedAt < (state.startedAt ?? -Infinity)
+  const passed = fetchNumber < (state.setBy ?? 0)
   if (state.set && (passed || (overdue && state.set.fetchedAt > end))) return state.set
-  state.startedAt = startedAt
+  state.setBy = fetchNumber
   state.set = set
   state.failure = undefined
   await useStorage("cache")

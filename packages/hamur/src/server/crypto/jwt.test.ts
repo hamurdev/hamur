@@ -1114,37 +1114,43 @@ describe("JWKS", () => {
     expect(jwks.count()).toBe(3)
   })
 
-  test("on Workers a fetch that started earlier and ends later does not bring back its older keys", async () => {
-    const start = new Date("2026-11-05T14:30:00Z")
-    setSystemTime(start)
-    setRequestScopedFlights(true)
-    try {
-      const k1 = await publicJwk(first, "k1")
-      const k2 = await publicJwk(second, "k2")
-      let answer: Answer = () => Response.json({ keys: [k1] })
-      const jwks = route((request) => answer(request))
-      const old = await token(first, "k1")
-      const rotated = await token(second, "k2")
-      await verifyInRequest(old, jwks)
-      const slow = held()
-      answer = slow.answer
-      at(start, 480)
-      const kept: Promise<unknown>[] = []
-      await inRequest(() => verifyJWT(old, jwks, ES256), kept)
-      await until(() => jwks.count() === 2)
-      answer = () => Response.json({ keys: [k2] })
-      at(start, 481)
-      expect(await verifyInRequest(rotated, jwks)).toBeObject()
-      at(start, 482)
-      slow.resolve(Response.json({ keys: [k1] }))
-      await Promise.all(kept)
-      expect(await verifyInRequest(rotated, jwks)).toBeObject()
-      expect(await codeOf(verifyInRequest(old, jwks))).toBe("key")
-      expect(jwks.count()).toBe(3)
-    } finally {
-      setRequestScopedFlights(false)
-    }
-  })
+  test.each([
+    ["earlier", "2026-11-05T14:30:00Z", 481],
+    ["first in the same millisecond", "2026-11-05T14:40:00Z", 480],
+  ])(
+    "on Workers a fetch that started %s and ends later does not bring back its older keys",
+    async (_, day, newerAt) => {
+      const start = new Date(day)
+      setSystemTime(start)
+      setRequestScopedFlights(true)
+      try {
+        const k1 = await publicJwk(first, "k1")
+        const k2 = await publicJwk(second, "k2")
+        let answer: Answer = () => Response.json({ keys: [k1] })
+        const jwks = route((request) => answer(request))
+        const old = await token(first, "k1")
+        const rotated = await token(second, "k2")
+        await verifyInRequest(old, jwks)
+        const slow = held()
+        answer = slow.answer
+        at(start, 480)
+        const kept: Promise<unknown>[] = []
+        await inRequest(() => verifyJWT(old, jwks, ES256), kept)
+        await until(() => jwks.count() === 2)
+        answer = () => Response.json({ keys: [k2] })
+        at(start, newerAt)
+        expect(await verifyInRequest(rotated, jwks)).toBeObject()
+        at(start, 482)
+        slow.resolve(Response.json({ keys: [k1] }))
+        await Promise.all(kept)
+        expect(await verifyInRequest(rotated, jwks)).toBeObject()
+        expect(await codeOf(verifyInRequest(old, jwks))).toBe("key")
+        expect(jwks.count()).toBe(3)
+      } finally {
+        setRequestScopedFlights(false)
+      }
+    },
+  )
 
   test("without a request nothing is fetched ahead, since the runtime is unknown", async () => {
     const start = new Date("2026-11-05T14:45:00Z")
