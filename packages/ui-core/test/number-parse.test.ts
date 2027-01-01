@@ -679,6 +679,30 @@ function round(digits: number) {
 }
 
 describe('parseNumber', () => {
+  it.each(['12abc', '1x2', '12-3', '1 2', '12/34', '0x10', '1e2junk', '1e2e3', '1e2.5'])(
+    'rejects a numeric prefix in %s',
+    (text) => {
+      expect(parseNumber(text, 'en-US')).toBeNull()
+    },
+  )
+
+  it('rejects digits after a broken currency or unit amount', () => {
+    expect(parseNumber('$12-34', 'en-US', currency('USD'))).toBeNull()
+    expect(parseNumber('12x34 kg', 'en-US', { style: 'unit', unit: 'kilogram' })).toBeNull()
+    expect(parseNumber('$-12.5', 'en-US', currency('USD'))).toBe(-12.5)
+  })
+
+  it('checks the complete number after normalizing localized digits and separators', () => {
+    expect(parseNumber('١٢٫٥x', 'ar-EG')).toBeNull()
+    expect(parseNumber('12,5%abc', 'de-DE', { style: 'percent' })).toBeNull()
+    expect(parseNumber('1 234,5', 'fr-FR')).toBe(1234.5)
+    expect(parseNumber('−.5e+2', 'en-US')).toBe(-50)
+  })
+
+  it.each(['1.3E', '1.3E+', '1.3E-'])('keeps the mantissa while editing %s', (text) => {
+    expect(parseNumber(text, 'en-US', { notation: 'scientific' })).toBe(1.3)
+  })
+
   it.each(UPSTREAM)('$name', ({ calls }) => {
     for (const [text, locale, options, expected] of calls()) {
       expect(parseNumber(text, locale, options)).toBe(expected)

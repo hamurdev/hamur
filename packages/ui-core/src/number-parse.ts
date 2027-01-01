@@ -45,6 +45,7 @@ export const PLUS_SIGNS_WITH_ASCII = ['+', '＋', '﹢']
 export const MINUS_SIGNS_WITH_ASCII = ['-', '−', '－', '‒', '–', '—', '﹣']
 
 function shiftDecimal(value: number, exponentDelta: number) {
+  if (value === 0) return value
   const [coefficient, exponent = '0'] = String(value).split('e')
   return Number(`${coefficient}e${Number(exponent) + exponentDelta}`)
 }
@@ -157,7 +158,13 @@ export function normalizeNumberText(
     }
   }
 
-  const { exponentSeparator } = getNumberLocaleDetails(computedLocale, options)
+  // Only unit and currency labels need the plural samples. The same parts also give us
+  // the exponent separator, without a second formatter pass for locale details.
+  const parts =
+    options?.style === 'unit' || options?.style === 'currency'
+      ? getAllFormatParts(computedLocale, options)
+      : getFormatParts(computedLocale, options)
+  const exponentSeparator = parts.find((part) => part.type === 'exponentSeparator')?.value
   const localeDigits = getLocaleDigits(computedLocale, options)
 
   // Normalize unicode minus/plus to ASCII, handle leading/trailing signs
@@ -178,7 +185,7 @@ export function normalizeNumberText(
 
   // Remove the formatter's own labels while they still match exactly, so a `.` inside a label
   // (`st. C`) can't be read as a separator.
-  getAllFormatParts(computedLocale, options)
+  parts
     .filter((part) => part.type === 'currency' || part.type === 'unit')
     .map((part) => part.value.replace(FORMAT_CONTROL_GLOBAL_RE, ''))
     // Longest first, so a short label (`g`) can't cut into a longer one (`grame` in ak)
@@ -242,23 +249,44 @@ export function parseNumber(
   }
   const computedLocale = normalized.locale
   const isNegative = normalized.negative
-  const { group, decimal } = getNumberLocaleDetails(computedLocale, options)
-  let input = normalized.body
+  // A display without groups can still receive grouped clipboard text.
+  const ungrouped = options?.useGrouping === false
+  const { group, decimal } = getNumberLocaleDetails(
+    computedLocale,
+    ungrouped ? { ...options, useGrouping: true } : options,
+  )
+  // The scale is already recorded. Remove these symbols before checking the group widths.
+  let input = normalized.body.replace(/[%٪％﹪‰؉]/g, '').trim()
 
   if (group) {
-    let groupPattern: string | RegExp = group
-    if (/\p{Zs}/u.test(group)) {
-      groupPattern = /\p{Zs}/gu
-    } else if (/['’]/.test(group)) {
-      // Some environments format numbers with ASCII apostrophe and others with a curly apostrophe.
-      groupPattern = /['’]/g
+    // Normalize equivalent space and apostrophe group separators before checking the widths.
+    const separator = SPACE_SEPARATOR_RE.test(group)
+      ? /\p{Zs}/u
+      : /['’]/.test(group)
+        ? /['’]/
+        : group
+    const chunks = input.split(separator)
+    // When grouping is off, a lone period can be a typed decimal point (1.5 in de-DE).
+    const point = ungrouped && group === '.' && chunks.length === 2 && !input.includes(decimal)
+    if (ungrouped && chunks.length > 1 && !point) {
+      // The integer before the last group separator gives the middle group width (2 in hi-IN).
+      const sample = getFormatter(computedLocale, { useGrouping: true }).formatToParts(123456789)
+      const width = Array.from(sample.at(-3)!.value).length
+      if (
+        chunks.some((part, i) =>
+          i === chunks.length - 1
+            ? !/^\d{3}(?!\d)/.test(part)
+            : !/^\d+$/.test(part) || (i ? part.length !== width : part.length > width),
+        )
+      ) {
+        return null
+      }
     }
-    input = input.replaceAll(groupPattern, '')
+    input = chunks.join(point ? '.' : '')
   }
   // Once groups are gone, a decimal always comes before a digit, so drop dots that don't, such
-  // as the one left by a partially deleted unit label (`21,5 st.`). Symbols removed below don't
-  // count (`0.，25`, `0.%25`).
-  input = input.replace(/\.(?![，٬%٪％﹪‰؉]*\d)/g, '')
+  // as the one left by a partially deleted unit label (`21,5 st.`).
+  input = input.replace(/\.(?![，٬]*\d)/g, '')
 
   let unformatted = input
     .replaceAll(decimal, '.')
@@ -266,13 +294,21 @@ export function parseNumber(
     // usual one (`21,7` in de with Arabic digits)
     .replaceAll(getDecimalSeparator(computedLocale), '.')
     .replace(/[．٫]/g, '.') // FULLWIDTH_DECIMAL, ARABIC DECIMAL SEPARATOR (U+066B)
-    .replace(/[，٬%٪％﹪‰؉]/g, '') // FULLWIDTH_GROUP, ARABIC THOUSANDS SEPARATOR, percent, permille
+    .replace(/[，٬]/g, '') // FULLWIDTH_GROUP, ARABIC THOUSANDS SEPARATOR
     // Remove the space a prefix label leaves behind (`R$ 13,00` → ` 13.00`), which would otherwise
     // separate the sign from the digits
     .trim()
 
   // Mixed-locale safety: keep only the last '.' as decimal
   unformatted = unformatted.replace(/\.(?=[^.]*\.)/g, '')
+
+  // Don't let parseFloat silently discard a suffix. An exponent may still be missing its
+  // digits while typing, and partly deleted unit and currency labels can follow the number.
+  const numericText =
+    options?.style === 'unit' || options?.style === 'currency'
+      ? /^[+-]?[\d.]+(?:e[+-]?\d*)?\D*$/i
+      : /^[\d.]+(?:e[+-]?\d*)?$/i
+  if (!numericText.test(unformatted)) return null
 
   let num = parseFloat((isNegative ? '-' : '') + unformatted)
 

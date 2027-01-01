@@ -101,6 +101,46 @@ describe('value label', () => {
     }
   })
 
+  it('prefers the selected object itself to its wrapped value', () => {
+    const object = { id: 1 }
+    const wrapper = { value: object }
+    const own = { label: 'Own' }
+    const items = [
+      { value: object, label: 'Object' },
+      { value: wrapper, label: 'Wrapper' },
+      { value: own, label: 'Mapped' },
+    ]
+    expect(resolveSelectedLabel(object, items)).toBe('Object')
+    expect(resolveSelectedLabel(wrapper, [{ items }])).toBe('Wrapper')
+    expect(resolveSelectedLabel({ value: object }, items)).toBe('Object')
+    expect(resolveSelectedLabel(own, items)).toBe('Own')
+    expect(resolveSelectedLabel(own, items, () => 'Custom')).toBe('Custom')
+  })
+
+  it('matches NaN and distinguishes signed zeros for direct and wrapped values', () => {
+    const items = [
+      { value: 0, label: 'Zero' },
+      { value: -0, label: 'Negative zero' },
+      { value: NaN, label: 'Unknown' },
+    ]
+    const labels = ['Unknown', 'Negative zero', 'Zero']
+    expect(resolveSelectedLabels([NaN, -0, 0], items)).toEqual(labels)
+    const wrapped = [{ value: NaN }, { value: -0 }, { value: 0 }]
+    expect(resolveSelectedLabels(wrapped, [{ items }])).toEqual(labels)
+  })
+
+  it('skips nullish entries and unlabeled duplicates when finding a null label', () => {
+    const empty = { value: null, label: null }
+    const labeled = { value: null, label: false }
+    for (const items of [
+      [empty, labeled],
+      [{ items: [null, empty] }, { items: [undefined, labeled] }],
+    ]) {
+      expect(hasNullItemLabel(items)).toBe(true)
+      expect(resolveSelectedLabel(null, items)).toBe(false)
+    }
+  })
+
   it('resolves the label of the selected value', () => {
     const items = [
       { value: 'a', label: 'Alpha' },

@@ -54,3 +54,30 @@ it('names the open listbox from the select label', async () => {
   await user.click(screen.getByRole('combobox'))
   expect(await screen.findByRole('listbox')).toHaveAccessibleName('City')
 })
+
+it('shows the item label when the selected value is the same object reference', async () => {
+  const option = { id: 1 }
+  await render(
+    <Select.Root value={option} items={[{ value: option, label: 'Alpha' }]}>
+      <Select.Trigger>
+        <Select.Value placeholder="Choose" />
+      </Select.Trigger>
+    </Select.Root>,
+  )
+  expect(screen.getByRole('combobox').textContent).toBe('Alpha')
+})
+
+it('prefers a later labeled null item over the placeholder', async () => {
+  const items = [
+    { value: null, label: null },
+    { value: null, label: 'None' },
+  ]
+  await render(
+    <Select.Root value={null} items={items}>
+      <Select.Trigger>
+        <Select.Value placeholder="Choose" />
+      </Select.Trigger>
+    </Select.Root>,
+  )
+  expect(screen.getByRole('combobox').textContent).toBe('None')
+})

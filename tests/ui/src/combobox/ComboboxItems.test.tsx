@@ -96,3 +96,41 @@ it('keeps focus in the input when ArrowLeft collapses a text selection before a 
   await user.keyboard('{ArrowLeft}')
   expect(screen.getByTestId('chip')).toHaveFocus()
 })
+
+it.each(['flat', 'grouped'])('matches object references in %s items', async (shape) => {
+  const city = shape === 'flat' ? { id: 1 } : { value: 'OSL' }
+  const other = { value: { ...city }, label: 'Paris' }
+  const code = { value: 'OSL', label: 'Airport' }
+  const selected = { value: city, label: 'Oslo' }
+  const items =
+    shape === 'flat'
+      ? [other, selected]
+      : [
+          { value: 'codes', items: [code] },
+          { value: 'cities', items: [other, selected] },
+        ]
+  await render(
+    <Combobox.Root items={items} defaultValue={city}>
+      <Combobox.Trigger data-testid="city">
+        <Combobox.Value />
+      </Combobox.Trigger>
+    </Combobox.Root>,
+  )
+  expect(screen.getByTestId('city').textContent).toBe('Oslo')
+})
+
+it('uses itemToStringLabel before the selected object and item labels', async () => {
+  const city = { id: 1, label: 'Oslo' }
+  await render(
+    <Combobox.Root
+      items={[{ value: city, label: 'Norway' }]}
+      defaultValue={city}
+      itemToStringLabel={(item) => `City ${item.id}`}
+    >
+      <Combobox.Trigger data-testid="city">
+        <Combobox.Value />
+      </Combobox.Trigger>
+    </Combobox.Root>,
+  )
+  expect(screen.getByTestId('city').textContent).toBe('City 1')
+})
