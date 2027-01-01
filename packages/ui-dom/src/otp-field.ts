@@ -329,6 +329,10 @@ function createOTPFieldRuntime(
   let owner: Element | null = null
   /** The slot a composition runs in: a removed one ends without `compositionend` in Chromium. */
   let composingSlot: Element | null = null
+  const endComposition = () => {
+    composingSlot = null
+    set('composing', null)
+  }
   let track: ((focused: boolean) => void) | undefined
   const trackField = (focused: boolean) => {
     const field = scope()
@@ -459,10 +463,10 @@ function createOTPFieldRuntime(
   let wasDisabled = false
   const stopDisabled = instance.watch((tracker) => {
     const view = instance.view(tracker)
-    const disabled = isDisabled(
-      view.state as unknown as OTPFieldView,
-      view.options as unknown as OTPFieldOptions,
-    )
+    const props = view.options as unknown as OTPFieldOptions
+    const disabled = isDisabled(view.state as unknown as OTPFieldView, props)
+    // A group can lock before the IME has sent its last input or compositionend.
+    if ((disabled || props.readOnly) && composingSlot) endComposition()
     if (disabled === wasDisabled) return
     wasDisabled = disabled
     if (disabled) {
@@ -532,18 +536,26 @@ function createOTPFieldRuntime(
         return
       case 'compositionstart':
         // Some Android keyboards report all text as always composing: they commit on `input`.
-        if (platform.os.android) return
+        if (platform.os.android || disabled || readOnly) return
         composingSlot = el
         set('composing', { index, value: slotValue })
         return
       case 'compositionend':
-        if (state.composing == null) return
-        set('composing', null)
-        if (!disabled && !readOnly) commit(el.value, REASONS.inputChange, event, index)
+        if (disabled || readOnly) {
+          el.value = slotValue
+          return
+        }
+        if (composingSlot !== el) return
+        endComposition()
+        commit(el.value, REASONS.inputChange, event, index)
         return
       case 'input':
       case 'change':
-        if (event.defaultPrevented || disabled || readOnly) return
+        if (event.defaultPrevented) return
+        if (disabled || readOnly) {
+          el.value = slotValue
+          return
+        }
         if (state.composing != null) {
           set('composing', { index, value: el.value })
           return
@@ -664,10 +676,7 @@ function createOTPFieldRuntime(
         // another index (a leading input unmounted) keeps it.
         queueMicrotask(() => {
           if ([...slots.values()].includes(element)) return
-          if (composingSlot === element) {
-            composingSlot = null
-            set('composing', null)
-          }
+          if (composingSlot === element) endComposition()
           if (owner !== element) return
           owner = null
           setFocused(false)
