@@ -12,7 +12,7 @@ export interface ClientPaths {
   server: string[]
   /** Decoded file paths of `public/`; a directory with many files and no page under it is one `/<dir>/**` entry. */
   public: string[]
-  /** In the server's list only: each `[dir, extension]` stands for the files below `dir` with that extension, which `public` leaves out. */
+  /** Each `[dir, extension]` stands for the files below `dir` with that extension, which `public` leaves out. */
   publicExtensions?: Array<[dir: string, extension: string]>
   /** Route-rule patterns whose merged rule has `proxy`. */
   proxy: string[]
@@ -67,6 +67,7 @@ interface Compiled {
   lists: unknown[]
   files: Set<string>
   prefixes: string[]
+  extensions: Array<[prefix: string, extension: string]>
   server: Router<string>
   rules?: ReturnType<typeof compileRules>
 }
@@ -75,7 +76,7 @@ const compiled = new WeakMap<ClientPaths, Compiled>()
 const shapeOf = (path: string) => path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ":")
 const EXTENSION = /\.[A-Za-z0-9]+$/
 
-/** The extension of the last segment of a decoded path, its dot included. */
+/** The extension of the last segment of `path`, its dot included. */
 export const pathExtension = (path: string): string | undefined =>
   EXTENSION.exec(path.slice(path.lastIndexOf("/") + 1))?.[0]
 
@@ -87,6 +88,7 @@ function compile(paths: ClientPaths): Compiled {
   const lists = [
     paths.server,
     paths.public,
+    paths.publicExtensions,
     paths.proxy,
     paths.redirect,
     paths.redirectWhen,
@@ -104,6 +106,7 @@ function compile(paths: ClientPaths): Compiled {
       lists,
       files: new Set(paths.public.filter((path) => !path.endsWith("/**"))),
       prefixes: dirs.map((path) => path.slice(0, -2)),
+      extensions: (paths.publicExtensions ?? []).map(([dir, extension]) => [`${dir}/`, extension]),
       server,
     }
     compiled.set(paths, entry)
@@ -149,9 +152,14 @@ export function pageClaims(pattern: string, extension: string): boolean {
 
 /** Why a URL path (below `baseURL`, as in `location.pathname`) is a normal browser load, or undefined when a page owns it. */
 export function clientPathReason(path: string, paths: ClientPaths, matchPage: PageProbe): PathReason | undefined {
-  const { files, prefixes, server, rules } = compile(paths)
+  const { files, prefixes, extensions, server, rules } = compile(paths)
   const decoded = decodeSegment(path)
-  if (files.has(decoded) || prefixes.some((prefix) => decoded.startsWith(prefix))) return "public"
+  if (
+    files.has(decoded) ||
+    prefixes.some((prefix) => decoded.startsWith(prefix)) ||
+    extensions.some(([prefix, extension]) => decoded.startsWith(prefix) && pathExtension(decoded) === extension)
+  )
+    return "public"
   let rewritten: string | null | undefined
   try {
     rewritten = ruleRewrite(path, "", paths)
@@ -171,7 +179,7 @@ export function clientPathReason(path: string, paths: ClientPaths, matchPage: Pa
   if (route && !page?.sameShapeAsServer) return "server-route"
   if (paths.fallbackProxy && (!page || page.pattern.includes("**"))) return "fallback-proxy"
   if (!page) return "no-page"
-  const extension = pathExtension(decoded)
+  const extension = pathExtension(path)
   if (extension && !pageClaims(page.pattern, extension)) return "extension"
   return undefined
 }

@@ -5,6 +5,7 @@ import {
   listedPath,
   pageClaims,
   pathExtension,
+  pathsCaseSensitive,
   type ClientCondition,
   type ClientPaths,
   type ClientRuleEntry,
@@ -31,6 +32,7 @@ import {
   type RouteRule,
   type RouteRuleTable,
   type RuleEntry,
+  type RuleSegment,
 } from "../shared/route-rules.ts"
 import { payloadKey } from "../shared/payload-key.ts"
 import { isPublicPath } from "../shared/static.ts"
@@ -136,37 +138,42 @@ function collapse(files: string[], pages: string[], caseSensitive: boolean): str
 
 /**
  * `listed`, the `public` list of `clientPaths`, without the names of an extension that more than `MAX_DIR_FILES` files at a page's
- * address have and no page's pattern ends in: `clientPathReason` leaves such a path to the browser without its name.
- * `publicExtensions` holds them by top directory, or as one entry of the whole `public/` (`""`) when that would be more than
- * `MAX_DIR_FILES` entries. A file a rewrite rule matches keeps its name. The `paths` of the addresses list no file.
+ * address have. `publicExtensions` holds them by top directory, or as one entry of the whole `public/` (`""`) when that would be more
+ * than `MAX_DIR_FILES` entries. Names stay where such an entry could cover a path the navigator takes: when a page's pattern ends in the
+ * extension, and below a directory where a rewrite rule can answer. The `paths` of the addresses list no file.
  */
 export function collapseExtensions(
   listed: string[],
   { pages, paths }: PageAddresses,
 ): Required<Pick<ClientPaths, "public" | "publicExtensions">> {
+  const caseSensitive = pathsCaseSensitive(paths)
+  const fold = (text: string) => (caseSensitive ? text : text.toLowerCase())
+  const segmentsOf = (pattern: string) => compilePattern(pattern, caseSensitive).segments
+  const rewrites = (paths.rewrite ?? []).flatMap(([pattern, target]) => (target === null ? [] : [segmentsOf(pattern)]))
+  const rewritten = (dir: string, extension: string) =>
+    rewrites.some((segments) => {
+      const last = segments.at(-1)
+      if (last?.kind === "static" && !fold(last.text).endsWith(fold(extension))) return false
+      const below: RuleSegment[] = dir ? [{ kind: "static", text: dir.slice(1) }, { kind: "rest" }] : [{ kind: "rest" }]
+      return overlaps(segments, below, caseSensitive)
+    })
   const probe = createPatternProbe({ pages, paths }, "/")
-  const unnamed = (file: string) => {
-    // A link may write a literal `%` unescaped, which matches no page.
-    if (file.includes("%")) return false
-    const path = fileAddress(file)
-    return probe(path) !== undefined && clientPathReason(path, paths, probe) !== undefined
-  }
+  const topDir = (file: string) => file.slice(0, Math.max(0, file.indexOf("/", 1)))
   const byExtension = new Map<string, string[]>()
   for (const file of listed) {
     const extension = pathExtension(file)
-    if (!extension || !unnamed(file)) continue
+    if (!extension || !probe(fileAddress(file))) continue
     const files = byExtension.get(extension)
     if (files) files.push(file)
     else byExtension.set(extension, [file])
   }
-  const topDir = (file: string) => file.slice(0, Math.max(0, file.indexOf("/", 1)))
   const left = new Set<string>()
   const publicExtensions: Array<[dir: string, extension: string]> = []
   for (const [extension, files] of byExtension) {
-    if (files.length <= MAX_DIR_FILES || pages.some((page) => pageClaims(page, extension))) continue
-    const below = files.filter(topDir)
-    const dirs = new Set(below.map(topDir))
-    const whole = files.length - below.length + dirs.size > MAX_DIR_FILES
+    if (files.length <= MAX_DIR_FILES || pages.some((page) => pageClaims(fold(page), fold(extension)))) continue
+    const dirs = new Set(files.map(topDir).filter((dir) => dir && !rewritten(dir, extension)))
+    const below = files.filter((file) => dirs.has(topDir(file)))
+    const whole = files.length - below.length + dirs.size > MAX_DIR_FILES && !rewritten("", extension)
     for (const file of whole ? files : below) left.add(file)
     for (const dir of whole ? [""] : dirs) publicExtensions.push([dir, extension])
   }

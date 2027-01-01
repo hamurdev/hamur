@@ -15,6 +15,7 @@ import { listsEveryPayload, readsPayloadFiles } from "../payload-files.ts"
 import { runtimeName } from "../../presets/index.ts"
 import { discoversLazily } from "../route-manifest.ts"
 import { assetsPath } from "../asset-name.ts"
+import { rerouteFile } from "./reroute.ts"
 
 const q = JSON.stringify
 
@@ -56,12 +57,10 @@ export default {
         ? files
         : withoutGuardedFiles(files, (path) => apart.path(path, beside), addresses, lazy)
       const paths = listOf(named)
-      // The navigator takes a path below an unread route manifest whatever its extension, so a lazy client keeps the names
-      if (!options.dev && (target === "server" || !lazy)) {
+      // With lazy discovery or app/reroute.ts the navigator takes a path no known page matches, so such a client keeps the names
+      if (!options.dev && (target === "server" || !(lazy || (await rerouteFile(hamur))))) {
         const collapsed = collapseExtensions(paths.public, addresses)
-        paths.public = collapsed.public
-        if (target === "server" && collapsed.publicExtensions.length)
-          paths.publicExtensions = collapsed.publicExtensions
+        if (collapsed.publicExtensions.length) Object.assign(paths, collapsed)
       }
       if (listsEveryPayload(options)) return `export default ${q({ ...paths, payloads: "all" })};\n`
       if (!readsPayloadFiles(options)) return `export default ${q(paths)};\n`
