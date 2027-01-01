@@ -1,4 +1,5 @@
 import { NameCheck } from './name-check'
+import { composingKey } from './popups/event'
 import { RegistrationOrder } from './document-order'
 import {
   REASONS,
@@ -1535,7 +1536,7 @@ export class TreegridController {
     if (event.defaultPrevented || !root || !target || !contains(root, target)) {
       return
     }
-    if (this.isInNested(target)) {
+    if (composingKey(event) || this.isInNested(target)) {
       return
     }
     const entry = this.findRow(target)

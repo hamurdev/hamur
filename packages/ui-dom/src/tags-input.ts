@@ -598,34 +598,32 @@ export class TagsInputController {
     const input = this.input
     const current = input?.value ?? params.inputValue
     if (!paste) {
-      this.#addList(current + data, 'drop', 'input-change', event, current)
+      this.#addList(current + data, 'drop', event, current)
       return
     }
     const start = input?.selectionStart ?? current.length
     const end = input?.selectionEnd ?? current.length
     const text = current.slice(0, start) + data + current.slice(end)
-    this.#addList(text, 'input-paste', 'input-paste', event, current)
+    this.#addList(text, 'input-paste', event, current)
   }
 
+  /** Keep rejected input intact on Enter and blur. Paste and drop use the rejected segments. */
   #addList(
     text: string,
-    reason: TagsInputChangeReason,
-    inputReason: TagsInputInputValueChangeReason,
+    reason: 'keyboard' | 'input-blur' | 'input-paste' | 'drop',
     event: Event,
-    source: string,
+    source?: string,
   ) {
-    if (this.rejected) {
-      this.setRejected(null)
-    }
+    if (reason !== 'input-blur') this.setRejected(null)
     const { segments } = splitTagText(text, this.getParams().delimiters, { list: true })
-    this.runGesture({
+    return this.runGesture({
       segments,
       rest: '',
       reason,
-      inputReason,
+      inputReason: reason === 'input-paste' ? 'input-paste' : 'input-change',
       event,
-      source,
-      keepSource: false,
+      source: source ?? text,
+      keepSource: source === undefined,
       announce: true,
     })
   }
@@ -663,20 +661,7 @@ export class TagsInputController {
         return
       }
       rawEvent.preventDefault()
-      if (this.rejected) {
-        this.setRejected(null)
-      }
-      const { segments } = splitTagText(text, params.delimiters, { list: true })
-      this.runGesture({
-        segments,
-        rest: '',
-        reason: 'keyboard',
-        inputReason: 'input-change',
-        event,
-        source: text,
-        keepSource: true,
-        announce: true,
-      })
+      this.#addList(text, 'keyboard', event)
       return
     }
     if (
@@ -756,18 +741,7 @@ export class TagsInputController {
     let value = params.value
     const text = this.input?.value ?? params.inputValue
     if (params.addOnBlur && this.#canAdd() && text.trim() !== '' && !this.composing) {
-      const { segments } = splitTagText(text, params.delimiters, { list: true })
-      value =
-        this.runGesture({
-          segments,
-          rest: '',
-          reason: 'input-blur',
-          inputReason: 'input-change',
-          event,
-          source: text,
-          keepSource: true,
-          announce: true,
-        }) ?? value
+      value = this.#addList(text, 'input-blur', event) ?? value
     }
     params.onFocusChange?.(false, value)
   }

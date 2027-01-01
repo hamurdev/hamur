@@ -495,6 +495,19 @@ describe('<GridList />', () => {
       expect(row('notes')).toHaveFocus()
     })
 
+    it('leaves Shift+Tab to the composing text field', async () => {
+      const { user } = await render(
+        <Files options={{ extra: { photo: <input aria-label="Rename" /> } }} />,
+      )
+      const input = screen.getByRole('textbox', { name: 'Rename' })
+      await user.click(input)
+      const init = { key: 'Tab', shiftKey: true, isComposing: true }
+      expect(await fireEvent.keyDown(input, init)).toBe(true)
+      expect(input).toHaveFocus()
+      await user.tab({ shift: true })
+      expect(row('photo')).toHaveFocus()
+    })
+
     it('Shift+Tab from a row leaves the list', async () => {
       const { user } = await render(<Files before options={{ controls: true }} />)
 

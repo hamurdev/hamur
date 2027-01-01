@@ -1346,6 +1346,25 @@ describe('<DataTable />', () => {
       expect(cell('alan', 'name')).toHaveFocus()
     })
 
+    it.each([
+      { name: 'canceled', cancel: true, isComposing: false },
+      { name: 'composing', cancel: false, isComposing: true },
+    ])(
+      'respects explicit focus after a $name Tab outside the grid',
+      async ({ cancel, isComposing }) => {
+        await render(<Members before rootProps={GRID} options={{ actions: true }} />)
+        const before = button('Before')
+        await focus(before)
+        expect(before).toHaveFocus()
+        if (cancel)
+          before.addEventListener('keydown', (event) => event.preventDefault(), { once: true })
+        await fireEvent.keyDown(before, { key: 'Tab', isComposing })
+        await focus(edit('grace'))
+        expect(edit('grace')).toHaveFocus()
+        await fireEvent.keyUp(edit('grace'), { key: 'Tab' })
+      },
+    )
+
     it('Shift+Tab into the grid lands on the tab stop and not on the last control', async () => {
       const { user } = await render(
         <Members
@@ -1798,6 +1817,22 @@ describe('<DataTable />', () => {
       await user.click(remove('alan'))
       await user.keyboard('{Escape}')
       expect(cell('alan', 'actions')).toHaveFocus()
+    })
+
+    it('leaves Shift+Tab to the composing text field before moving to the previous control', async () => {
+      const { user } = await render(
+        <Members
+          rootProps={GRID}
+          options={{ actions: true, extra: { 'alan-actions': <input aria-label="Note" /> } }}
+        />,
+      )
+      const input = screen.getByRole('textbox', { name: 'Note' })
+      await user.click(input)
+      const init = { key: 'Tab', shiftKey: true, isComposing: true }
+      expect(await fireEvent.keyDown(input, init)).toBe(true)
+      expect(input).toHaveFocus()
+      await user.tab({ shift: true })
+      expect(remove('alan')).toHaveFocus()
     })
 
     it('leaves Escape to the composing text field', async () => {

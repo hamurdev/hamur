@@ -892,7 +892,7 @@ export class GridListController {
     if (event.defaultPrevented || !root || !target || !contains(root, target)) {
       return
     }
-    if (this.isInNestedGrid(target)) {
+    if (composingKey(event) || this.isInNestedGrid(target)) {
       return
     }
     const entry = this.#findRegistration(target)
@@ -938,7 +938,6 @@ export class GridListController {
   }
 
   private handleControlKey(event: GridListKeyboardEvent, entry: Registration, target: Element) {
-    if (composingKey(event)) return
     const params = this.getParams()
     const { key } = event
     const anyModifier = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
