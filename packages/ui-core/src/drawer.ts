@@ -40,9 +40,9 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
 }
 
-/** The CSS `touch-action` that lets the swipe area's cross axis scroll natively. */
+/** The CSS `touch-action` that allows native pinch zoom and scrolling across the swipe axis. */
 export function getSwipeAreaTouchAction(direction: DrawerSwipeDirection) {
-  return direction === 'left' || direction === 'right' ? 'pan-y' : 'pan-x'
+  return direction === 'left' || direction === 'right' ? 'pan-y pinch-zoom' : 'pan-x pinch-zoom'
 }
 
 /** The directions a viewport swipes in: with snap points, a vertical drawer can also drag back. */
@@ -95,19 +95,10 @@ export function resolveSnapPointValue(
     return snapPoint
   }
 
-  const trimmed = snapPoint.trim()
-
-  if (trimmed.endsWith('px')) {
-    const value = Number.parseFloat(trimmed)
-    return Number.isFinite(value) ? value : null
-  }
-
-  if (trimmed.endsWith('rem')) {
-    const value = Number.parseFloat(trimmed)
-    return Number.isFinite(value) ? value * rootFontSize : null
-  }
-
-  return null
+  const match = /^([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)(px|rem)$/.exec(snapPoint.trim())
+  if (!match) return null
+  const height = Number(match[1]) * (match[2] === 'rem' ? rootFontSize : 1)
+  return Number.isFinite(height) ? height : null
 }
 
 /**

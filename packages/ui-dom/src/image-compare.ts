@@ -422,7 +422,12 @@ function createImageCompareRuntime(context: {
       applied = undefined
     },
     inputChange(event) {
-      if (input && !disabled()) changeInput(input.valueAsNumber, REASONS.inputChange, event)
+      const target = input
+      if (!target || event.target !== target || disabled()) return
+      changeInput(target.valueAsNumber, REASONS.inputChange, event)
+      // A refused edit must not be proposed again on the range's release.
+      const shown = value()
+      if (target.valueAsNumber !== shown) target.value = String(shown)
     },
     inputFocus(event) {
       const wasRestoring = restoring
@@ -547,6 +552,8 @@ export const imageComparePrimitive = /* @__PURE__ */ definePrimitive({
         style: (_, options) => styleToString(getImageCompareHandleStyle(layoutOf(options))),
         ...shared,
       },
+      // Listen for bubbling edits here so renderers keep the input's change-only fallback.
+      on: { input: (event, part) => part.api.inputChange(event) },
       bind: (el, part) => part.api.attachHandle(el),
       state: partState,
     }),

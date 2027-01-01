@@ -999,7 +999,10 @@ export function createDrawerRuntime(kernel: PopupKernel) {
         finish()
         return false
       },
-      onCancel: finish,
+      onCancel(event) {
+        if (openedBySwipe && open()) store.setOpen(false, details(event))
+        finish()
+      },
       onStateChange(state) {
         kernel.set('areaSwiping', state.swiping ? (id() ?? null) : null)
       },
