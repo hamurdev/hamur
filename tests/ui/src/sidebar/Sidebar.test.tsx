@@ -309,7 +309,11 @@ describe('Sidebar', () => {
         expect(root).toHaveAttribute('data-collapsed', 'hidden')
         expect(root).not.toHaveAttribute('data-open')
         expect(panel).toHaveAttribute('inert')
-        expect(root.style.getPropertyValue('--sidebar-width')).toBe('320px')
+        const probe = document.createElement('div')
+        probe.style.width = 'var(--sidebar-width)'
+        root.append(probe)
+        expect(getComputedStyle(probe).width).toBe('320px')
+        probe.remove()
         // What each frame paints while the page hydrates: sampled before the frame is drawn.
         const frames: string[] = []
         let sampling = true

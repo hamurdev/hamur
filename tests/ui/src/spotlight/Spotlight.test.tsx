@@ -532,14 +532,13 @@ describe.skipIf(!ported)('<Spotlight />', () => {
       expect(options()).toHaveLength(7)
     })
 
-    it('starts empty when initially open and reports the reset once', async () => {
+    it('keeps the initial query without a change event when already open', async () => {
       const onValueChange = vi.fn()
       await render(<Palette rootProps={{ defaultOpen: true, defaultValue: 'go', onValueChange }} />)
       await waitFor(() => {
-        expect(input().value).toBe('')
+        expect(input().value).toBe('go')
       })
-      expect(onValueChange).toHaveBeenCalledTimes(1)
-      expect(onValueChange).toHaveBeenCalledWith('', expect.objectContaining({ reason: 'none' }))
+      expect(onValueChange).not.toHaveBeenCalled()
     })
 
     it('clears a controlled query through onValueChange when it opens', async () => {

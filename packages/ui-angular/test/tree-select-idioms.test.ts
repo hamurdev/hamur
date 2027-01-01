@@ -692,7 +692,7 @@ describe('TreeSelect idioms', () => {
     expect(screen.getByTestId('field')).not.toHaveAttribute('data-dirty')
     await user.click(trigger())
     await flush()
-    expect(screen.getByTestId('tree')).toHaveAccessibleName('Folder')
+    expect(screen.getByTestId('tree')).toHaveAccessibleName('Folders')
     await user.click(screen.getByTestId('readme'))
     await flush()
     expect(screen.getByTestId('field')).toHaveAttribute('data-dirty')

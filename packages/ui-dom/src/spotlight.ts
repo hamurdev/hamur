@@ -147,14 +147,15 @@ function createSpotlightRuntime(runtime: DialogRuntime, extras: Extras) {
     if (inside) warn('list', getSpotlightListStatusWarning())
   }
 
-  // An initially open palette follows the same opening path once the client hydrates.
-  let wasOpen = false
+  // Hydrating an open palette must preserve the server query until it is reopened.
+  let wasOpen: boolean | undefined
   function sync() {
-    const open = isOpen() && Boolean((context.state as Props).hydrated)
-    const opening = open && !wasOpen
+    if (!(context.state as Props).hydrated) return
+    const open = isOpen()
+    const previous = wasOpen
     wasOpen = open
-    if (opening) {
-      clearQuery()
+    if (open && !previous) {
+      if (previous === false) clearQuery()
       if (process.env.NODE_ENV !== 'production') queueMicrotask(check)
     }
     syncHotkeys()

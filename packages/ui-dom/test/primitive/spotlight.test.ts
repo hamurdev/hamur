@@ -112,16 +112,15 @@ describe('Spotlight through bindPart', () => {
     expect(create({ hotkey: 'Mod+K' }).awake).toBe(true)
   })
 
-  it('clears the initial open query once on hydration', () => {
+  it('preserves the query when hydrating an initially open palette', () => {
     const onValueChange = vi.fn()
     const instance = create({ defaultOpen: true, defaultValue: 'go', onValueChange })
     void instance.api
     expect(instance.state.value).toBe('go')
     expect(onValueChange).not.toHaveBeenCalled()
     instance.hydrated()
-    expect(instance.state.value).toBe('')
-    expect(onValueChange).toHaveBeenCalledTimes(1)
-    expect(onValueChange.mock.calls[0][1].reason).toBe('none')
+    expect(instance.state.value).toBe('go')
+    expect(onValueChange).not.toHaveBeenCalled()
   })
 
   it('warns for blank popup and input names on an initially open palette', async () => {
