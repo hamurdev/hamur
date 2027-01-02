@@ -223,7 +223,8 @@ export function testKey(root: string, input: TestKeyInput): Record<string, strin
   const neutral = input.suite.startsWith('neutral-') || deps.includes('tests/ui')
   const webSuite = input.pkg === 'web'
   return {
-    src: pathsHash(root, [`${dir}/src`]),
+    // The styled layer keeps its sources at the package's root.
+    src: pathsHash(root, [dir === 'packages/ui' ? dir : `${dir}/src`]),
     tests: pathsHash(root, [`${dir}/test`]),
     base: pathsHash(
       root,
@@ -231,7 +232,9 @@ export function testKey(root: string, input: TestKeyInput): Record<string, strin
         .filter((d) => d !== 'tests/ui-upstream/react' && d !== 'tests/ui')
         .map((d) => `${d}/src`),
     ),
-    upstream: upstreamish ? pathsHash(root, ['tests/ui-upstream/react/src', 'tests/ui-upstream/react/test']) : '',
+    upstream: upstreamish
+      ? pathsHash(root, ['tests/ui-upstream/react/src', 'tests/ui-upstream/react/test'])
+      : '',
     'behavior-tests': neutral
       ? pathsHash(root, ['tests/ui'], {
           skip: webSuite ? [] : WEB_ONLY_LAYER_FILES,
@@ -243,7 +246,9 @@ export function testKey(root: string, input: TestKeyInput): Record<string, strin
       `:(glob)${dir}/tsconfig*.json`,
       'scripts/ui/vitest.config.mts',
       'tsconfig/ui-base.json',
-      ...(upstreamish ? ['tests/ui-upstream/react/vitest.config.mts', 'tests/ui-upstream/react/package.json'] : []),
+      ...(upstreamish
+        ? ['tests/ui-upstream/react/vitest.config.mts', 'tests/ui-upstream/react/package.json']
+        : []),
     ]),
     shared: pathsHash(root, [
       'scripts/ui/vitest.shared.mts',

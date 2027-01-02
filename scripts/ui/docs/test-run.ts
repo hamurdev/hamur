@@ -35,12 +35,12 @@ const LIBRARIES: Record<string, string> = {
   html: 'Web',
   core: 'Core',
   dom: 'DOM',
+  'ui-tests': 'Styled layer',
 }
 
 /** A check of `test-all.ts`: its name on a cap, and in full. */
 const CHECKS: Record<string, [string, string]> = {
   ui: ['Styled', 'the styled layer'],
-  'ui-tests': ['Styled', 'the tests of the styled layer'],
   docs: ['Docs', 'the docs data'],
   'logic-budget': ['Budget', 'the logic budget'],
   'gen-parts': ['Parts', 'the generated parts'],

@@ -119,9 +119,8 @@ jobs:
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
           echo "tested=$tested" >> "$GITHUB_OUTPUT"
 
-  # The builds and the checks. The styled layer's checks (a Vitest process over five projects beside five type checks), the
-  # site's types and the MCP test's own build of the site each take 4 to 9 GB, and together more than the 16 GB of the
-  # runner, so each of the three has a job.
+  # The builds and the checks. The site's types and the MCP test's own build of the site each take 4 to 9 GB, so they are in
+  # two jobs.
   verify:
     name: verify (${{ matrix.name }})
     needs: gate
@@ -139,9 +138,7 @@ jobs:
           - name: packages
             site: true
             builds: "core,dom,react-next,vue,svelte,solid,angular,web"
-            checks: "docs,surface,agent-coverage,contracts,logic-budget,gen-parts,server-bundle"
-          - name: styled layer
-            checks: "ui,ui-tests"
+            checks: "docs,surface,agent-coverage,contracts,logic-budget,gen-parts,server-bundle,ui"
           - name: scripts and site
             scripts: true
             checks: "docs-site-mcp"

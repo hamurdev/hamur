@@ -129,7 +129,7 @@ export function milestoneUnits(): MilestoneUnit[] {
     {
       name: 'test-all-checks',
       step: 'test-all',
-      command: [...TEST_ALL, '--only', `${QUICK_CHECKS},ui,ui-tests,docs-site,server-bundle`, '--jobs', '1'],
+      command: [...TEST_ALL, '--only', `${QUICK_CHECKS},ui,docs-site,server-bundle`, '--jobs', '1'],
       seconds: 290,
     },
     {
@@ -153,8 +153,8 @@ export function milestoneUnits(): MilestoneUnit[] {
     {
       name: 'test-all-jsdom-c',
       step: 'test-all',
-      command: tests('jsdom', 'neutral-vue,vue,svelte,solid,angular,core,dom,neutral-web'),
-      seconds: 530,
+      command: tests('jsdom', 'neutral-vue,vue,svelte,solid,angular,core,dom,neutral-web,ui-tests'),
+      seconds: 730,
     },
     {
       name: 'test-all-chromium-neutral-solid',
