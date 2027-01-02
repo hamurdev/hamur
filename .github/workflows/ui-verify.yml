@@ -136,13 +136,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: 1
+          - name: packages
             site: true
             builds: "core,dom,react-next,vue,svelte,solid,angular,web"
             checks: "docs,surface,agent-coverage,contracts,logic-budget,gen-parts,server-bundle"
-          - name: 2
+          - name: styled layer
             checks: "ui,ui-tests"
-          - name: 3
+          - name: scripts and site
             scripts: true
             checks: "docs-site-mcp"
     steps:
@@ -220,7 +220,7 @@ jobs:
         run: |
           [ "$FRESH" = true ] || bun scripts/ui/test-all.ts --manifests-plan --no-builds | tee "$RUNNER_TEMP/plan"
           touch "$RUNNER_TEMP/plan"
-          echo "jobs=$(bun scripts/ui/verify-plan.ts "$RUNNER_TEMP/plan")" >> "$GITHUB_OUTPUT"
+          echo "jobs=$(bun scripts/ui/verify-plan.ts "$RUNNER_TEMP/plan" $([ "$FRESH" != true ] || echo --nightly))" >> "$GITHUB_OUTPUT"
         shell: bash
 
   # Unless the PR tested this exact tree, run every suite in as many jobs as the plan gives them. A test file is left out only when each file it loaded and what
@@ -228,8 +228,9 @@ jobs:
   # Within a job the jsdom runs go one at a time, eight workers each: `test-all.ts` recycles a worker at 1000 MB, and
   # without that limit seven were killed for memory on 8x16. Then Chromium alone, four processes at once. The neutral
   # suites run from a bundle in Chromium, in two processes of seven workers (twelve for neutral-vue; with twelve
-  # neutral-angular was slower and a neutral-solid file failed); `prebuilt/check.ts` breaks a source to prove that the
-  # bundle's tests still fail, and the nightly run compares the names with a run on the dev server.
+  # neutral-angular was slower and a neutral-solid file failed); every night `prebuilt/check.ts` breaks a source to prove
+  # that the bundle's tests still fail, and compares the names with a run on the dev server. The suites that Chromium runs
+  # whole run in jsdom every night only (`verify-plan.ts`).
   tests:
     name: tests (${{ matrix.name }})
     needs: [gate, plan]
@@ -262,6 +263,7 @@ jobs:
           JSDOM: ${{ matrix.jsdom }}
           CHROMIUM: ${{ matrix.chromium }}
           CHROMIUM_JOBS: ${{ matrix.jobs }}
+          NIGHTLY: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           PREBUILT_NAMES: ${{ github.event_name == 'schedule' }}
           MANIFESTS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--manifests-fresh' || '--manifests' }}
         run: |
@@ -279,7 +281,7 @@ jobs:
                 *) extra=(--shards 4 --jobs "${CHROMIUM_JOBS:-4}") ;;
               esac
               bun scripts/ui/test-all.ts --only "$only" --env "$env" --no-builds --max-reruns 2 "$MANIFESTS" "${extra[@]}" || { status=1; continue; }
-              [[ "$env $only" != "chromium neutral-"* ]] || bun scripts/ui/prebuilt/check.ts "${only#neutral-}" || status=1
+              [[ "$NIGHTLY $env $only" != "true chromium neutral-"* ]] || bun scripts/ui/prebuilt/check.ts "${only#neutral-}" || status=1
               [[ "$PREBUILT_NAMES $env $only" != "true chromium neutral-"* ]] || bun scripts/ui/prebuilt/check.ts "${only#neutral-}" --names || status=1
             done
           }
