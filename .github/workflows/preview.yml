@@ -15,8 +15,7 @@ concurrency:
 jobs:
   select:
     if: github.repository == 'hamurdev/hamur'
-    runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4;job.priority=${{ github.event.pull_request.number || 1 }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
       skip: ${{ steps.select.outputs.skip }}
@@ -44,8 +43,7 @@ jobs:
   preview:
     needs: select
     if: ${{ !contains(fromJSON(needs.select.outputs.skip || '[]'), 'preview') }}
-    runs-on:
-      - nscloud-ubuntu-24.04-amd64-4x8;job.priority=${{ github.event.pull_request.number || 1 }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       SHA: ${{ github.event.pull_request.head.sha || github.sha }}

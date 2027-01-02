@@ -20,14 +20,13 @@ concurrency:
 
 # While the runners are full, main goes first and then the oldest pull request: Namespace starts the lowest `job.priority`.
 # The run id keeps each runner for the run it was started for, since GitHub gives it to any waiting job with its labels.
+# Light jobs run on GitHub's own runners, which are free for a public repository.
 jobs:
   # Decides what the change can affect (scripts/select-checks.ts). A squash merge onto the main a PR's run merged with gives main
   # the tree that run already tested.
   gate:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
-    runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
-      - namespace-features:github.run-id=${{ github.run_id }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
       contents: read
@@ -586,9 +585,7 @@ jobs:
   tested:
     needs: [gate, static, check, check-macos, packed, workerd, wrangler-dev, conformance, browser, webkit]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
-      - namespace-features:github.run-id=${{ github.run_id }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - id: tree
@@ -722,9 +719,7 @@ jobs:
   metrics-comment:
     needs: metrics
     if: github.event_name == 'pull_request' && needs.metrics.outputs.report != ''
-    runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
-      - namespace-features:github.run-id=${{ github.run_id }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     continue-on-error: true
     permissions:

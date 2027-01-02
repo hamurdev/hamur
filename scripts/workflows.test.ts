@@ -119,7 +119,7 @@ test("main and then the oldest pull request goes first in every workflow a pull 
       labels(job)[0]!.startsWith("nscloud-") &&
       !at.startsWith("ui-verify.yml "),
   )
-  expect(started.map(({ at }) => at)).toContain("preview.yml select")
+  expect(started.map(({ at }) => at)).toContain("ui-perf.yml size")
   for (const { at, job } of started)
     expect(labels(job)[0], at).toEndWith(";job.priority=${{ github.event.pull_request.number || 1 }}")
 })
@@ -128,9 +128,12 @@ test("no job of a cancelled run waits for a runner, which would hold back the ne
   expect(jobs.filter(({ job }) => /\balways\(\)/.test(job.if ?? "")).map(({ at }) => at)).toEqual([])
 })
 
-test("each job of check runs on the runner started for its run", () => {
+test("each job of check runs on the runner started for its run, and the light ones on GitHub's own", () => {
   const { workflow } = workflows.find(({ file }) => file === "check.yml")!
+  const light = ["gate", "tested", "metrics-comment"]
+  for (const name of light) expect(labels(workflow.jobs[name]!), name).toEqual(["ubuntu-24.04"])
   for (const [name, job] of Object.entries(workflow.jobs)) {
+    if (light.includes(name)) continue
     expect(labels(job)[0], name).toContain("-with-features;")
     expect(labels(job), name).toContain("namespace-features:github.run-id=${{ github.run_id }}")
   }
@@ -155,7 +158,7 @@ describe("ui verify", () => {
   test("gives pull request jobs priority without changing the pool for main or scheduled runs", () => {
     const priority =
       "${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}"
-    const pr = ["gate", "verify", "plan", "tests", "showcase-ssr", "site-size", "nuxt", "verified"]
+    const pr = ["verify", "plan", "tests", "showcase-ssr", "site-size", "nuxt"]
     for (const [name, job] of Object.entries(workflow.jobs)) {
       expect(labels(job)[0]!.endsWith(priority), name).toBe(pr.includes(name))
     }
@@ -526,7 +529,7 @@ describe("the benchmark README", () => {
   test("opens the pull request from the measured commit, in a job that waits for a green run and runs no repository code", () => {
     expect(pr.needs).toBe("run")
     expect(pr.permissions).toEqual({ contents: "write", "pull-requests": "write" })
-    expect(labels(pr)).toEqual(["nscloud-ubuntu-24.04-amd64-2x4"])
+    expect(labels(pr)).toEqual(["ubuntu-24.04"])
     expect(pr.steps.flatMap(({ uses }) => uses?.split("@")[0] ?? [])).toEqual([
       "actions/checkout",
       "actions/download-artifact",
