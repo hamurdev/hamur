@@ -547,6 +547,7 @@ export class FormattedInputController<
   }
 
   #handleReset(event: Event) {
+    this.#endComposition()
     const reset = this.model.reset(event)
     if (reset) {
       this.getParams().request(reset.value, reset.details)

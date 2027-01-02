@@ -483,6 +483,46 @@ describe.skipIf(!ported)('<TextareaAutosize />', () => {
       expect(height(textarea())).toBe(rowsHeight(3))
     })
 
+    it('resizes after the form moves into a shadow tree without a render', async () => {
+      measured()
+      await mount(<InForm />)
+      const input = textarea()
+      const owner = form()
+      const parent = owner.parentNode!
+      const sibling = owner.nextSibling
+      const shadow = createShadowHost()
+      try {
+        shadow.container.append(owner)
+        await typeText(input, 'one')
+        expect(height(input)).toBe(rowsHeight(2))
+        await resetForm(owner)
+        expect(input.value).toBe(THREE_LINES)
+        expect(height(input)).toBe(rowsHeight(3))
+      } finally {
+        parent.insertBefore(owner, sibling)
+        shadow.remove()
+      }
+    })
+
+    it('resizes after the new owner resets a reassociated textarea without a render', async () => {
+      measured()
+      await mount(<InForm />)
+      const input = textarea()
+      await typeText(input, 'one')
+      expect(height(input)).toBe(rowsHeight(2))
+
+      const owner = document.createElement('form')
+      owner.id = 'other-owner'
+      document.body.append(owner)
+      onTestFinished(() => owner.remove())
+      input.setAttribute('form', owner.id)
+      expect(input.form).toBe(owner)
+      await resetForm(owner)
+
+      expect(input.value).toBe(THREE_LINES)
+      expect(height(input)).toBe(rowsHeight(3))
+    })
+
     it('measures again in the next frame when the column narrows, with no ResizeObserver loop error', async () => {
       measured()
       const errors = collectResizeObserverErrors()

@@ -8,8 +8,8 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
-import type { RegistryEntry } from '../../registry.ts'
-import { buildRegistry, ROOT } from '../../scripts/build-registry.ts'
+import { ROOT } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 
 // Vite's `vue-ts` template's `tsconfig.app.json`, with shadcn's `@/*` path (test/app.ts).
 const compilerOptions = {
@@ -46,12 +46,8 @@ function placed(target: string) {
  * Writes the Vue item `name` with its registry dependencies and `example` (app-relative path to
  * content); returns the item files written, app-relative.
  */
-export function writeItemApp(
-  entries: RegistryEntry[],
-  name: string,
-  example: Record<string, string>,
-): string[] {
-  const items = buildRegistry({ entries }).items.vue!
+export function writeItemApp(name: string, example: Record<string, string>): string[] {
+  const items = registryItems('vue')
   const dir = itemAppDir(name)
   rmSync(dir, { recursive: true, force: true })
   const written: string[] = []

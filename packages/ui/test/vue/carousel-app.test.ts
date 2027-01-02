@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { registry } from '../../registry.ts'
-import { buildRegistry } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { importedPackages, itemAppTypeErrors, writeItemApp } from './group3-app.ts'
 
 // The emitted Vue `carousel` item on the headless Carousel (carousel decision 15) with a carousel
@@ -39,7 +38,7 @@ void useCarousel
 describe('the emitted Vue carousel item in a blank app', () => {
   let written: string[] = []
   beforeAll(() => {
-    written = writeItemApp(registry, 'carousel', { 'src/Slides.vue': example })
+    written = writeItemApp('carousel', { 'src/Slides.vue': example })
   })
 
   it('places the item folder and the button item at shadcn-vue paths', () => {
@@ -60,7 +59,7 @@ describe('the emitted Vue carousel item in a blank app', () => {
   })
 
   it('depends on the headless package and no Embla, with the classes in index.ts', () => {
-    const item = buildRegistry({ entries: registry }).items.vue!.carousel
+    const item = registryItems('vue').carousel
     expect(item.dependencies).toEqual(['@hamur/ui-vue', 'class-variance-authority'])
     expect(item.registryDependencies?.map((url) => url.split('/').pop())).toEqual([
       'utils.json',

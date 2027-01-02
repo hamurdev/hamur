@@ -2,6 +2,8 @@ import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { switchPrimitive as baseSwitchPrimitive, switchTags } from '@hamur/ui-core/switch'
 import { defineBehavior, withBehavior } from '@hamur/ui-core/primitive/behavior'
+import type { PartContext } from '@hamur/ui-core/primitive/index'
+import { syncDefaultChecked } from './root-input'
 
 export { switchTags }
 
@@ -48,6 +50,18 @@ export const switchPrimitive = /* @__PURE__ */ withBehavior(
   /* @__PURE__ */ defineBehavior({
     name: 'focus-navigation-start',
     slots: {
+      input: {
+        bind(element: Element, part: PartContext) {
+          const sync = () =>
+            syncDefaultChecked(
+              element as HTMLInputElement,
+              part.options.checked,
+              part.state.checked,
+            )
+          sync()
+          return part.watchProps?.(sync)
+        },
+      },
       root: {
         on: {
           pointerdown: (event: Event, { el }: { el: Element }) => markPressInFocusedRoot(el, event),

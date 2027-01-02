@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registry } from '../../registry.ts'
-import { buildRegistry, stripHeader } from '../../scripts/build-registry.ts'
+import { stripHeader } from '../../scripts/build-registry.ts'
+import { registryItems } from '../registry-items.ts'
 import { buttonVariants } from '../../styles/button.ts'
 import * as styles from '../../styles/carousel.ts'
 import { cn } from '../../styles/utils.ts'
@@ -193,7 +193,7 @@ describe('CarouselAutoplayControl', () => {
 })
 
 describe('the emitted Svelte carousel item', () => {
-  const item = buildRegistry({ entries: registry }).items.svelte!.carousel
+  const item = registryItems('svelte').carousel
   const file = (name: string) =>
     stripHeader(item.files!.find((entry) => entry.target === `@ui/carousel/${name}`)!.content)
 

@@ -156,13 +156,12 @@ export class FieldValidation {
 
   readonly registeredInputs: RegisteredInputs = new Map()
 
-  private commitId = 0
+  #commitId = 0
 
   // Tracks the message installed by Base UI and the custom message it displaced.
-  private customValidity: [element: HTMLInputElement, message: string, displaced: string] | null =
-    null
+  #customValidity: [element: HTMLInputElement, message: string, displaced: string] | null = null
 
-  private timeout: ReturnType<typeof setTimeout> | undefined
+  #timeout: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly getParams: () => FieldValidationParams) {}
 
@@ -179,15 +178,23 @@ export class FieldValidation {
   }
 
   dispose() {
-    clearTimeout(this.timeout)
+    clearTimeout(this.#timeout)
+  }
+
+  // Native resets restore text without an input event. Only compare controls whose
+  // native text represented the validated value when the work started.
+  #resetCheck(value: unknown, input: HTMLInputElement | null) {
+    return !this.registeredInputs.size && input && input.value === value
+      ? () => input.value !== value && input.value === input.defaultValue
+      : undefined
   }
 
   commit = async (value: unknown, revalidate = false): Promise<void> => {
     const params = this.getParams()
     const { validate, validityData, state, validationMode, invalid, markedDirtyRef } = params
 
-    this.commitId += 1
-    const commitId = this.commitId
+    this.#commitId += 1
+    const commitId = this.#commitId
 
     const updateRegisteredFieldValidity = (next: FieldValidityData, externalInvalid = invalid) => {
       const fieldId = params.registeredFieldIdRef.current ?? params.controlId
@@ -224,12 +231,12 @@ export class FieldValidation {
       const displaced = element.validity.customError ? element.validationMessage : ''
       const owned = message.replace(/\r\n?/g, '\n')
       element.setCustomValidity(owned)
-      this.customValidity = [element, owned, displaced]
+      this.#customValidity = [element, owned, displaced]
     }
 
     const clearCustomValidity = () => {
-      const record = this.customValidity
-      this.customValidity = null
+      const record = this.#customValidity
+      this.#customValidity = null
       // Replacement transfers ownership; barred controls hide `validationMessage`.
       if (record && (!record[0].willValidate || record[0].validationMessage === record[1])) {
         record[0].setCustomValidity(record[2])
@@ -314,7 +321,7 @@ export class FieldValidation {
       }
     }
 
-    clearTimeout(this.timeout)
+    clearTimeout(this.#timeout)
 
     // Do not read Base UI's previous message back as a native constraint.
     clearCustomValidity()
@@ -350,11 +357,16 @@ export class FieldValidation {
           publish(nextState, validationErrors)
         }
 
+        const wasReset = this.#resetCheck(value, element)
         // A rejected validator keeps the previously published state.
         result = await resultOrPromise
 
-        if (commitId !== this.commitId) {
+        if (commitId !== this.#commitId) {
           return
+        }
+        if (wasReset?.()) {
+          value = element?.value
+          return publish(DEFAULT_VALIDITY_STATE, [])
         }
         nextState = refreshState()
       } else {
@@ -380,18 +392,19 @@ export class FieldValidation {
   }
 
   change = (value: unknown, cancelPending = false) => {
-    clearTimeout(this.timeout)
-    this.commitId += 1
+    clearTimeout(this.#timeout)
+    this.#commitId += 1
     if (cancelPending) {
       return
     }
 
-    const { shouldValidateOnChange, validationDebounceTime } = this.getParams()
+    const { shouldValidateOnChange, validationDebounceTime, getInput } = this.getParams()
     const validateOnChange = shouldValidateOnChange()
 
     if (validateOnChange && value !== '' && validationDebounceTime) {
-      this.timeout = setTimeout(() => {
-        this.commit(value)
+      const wasReset = this.#resetCheck(value, getInput?.() ?? this.inputRef.current)
+      this.#timeout = setTimeout(() => {
+        if (!wasReset?.()) this.commit(value)
       }, validationDebounceTime)
     } else {
       this.commit(value, !validateOnChange)

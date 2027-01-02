@@ -136,9 +136,9 @@ export interface FieldEnterScope {
  * when the input submits the Form (which validates it itself).
  */
 export class FieldEnter {
-  private readonly timeout = new Timeout()
+  readonly #timeout = new Timeout()
 
-  readonly clear = () => this.timeout.clear()
+  readonly clear = () => this.#timeout.clear()
 
   keydown(
     input: HTMLInputElement | null | undefined,
@@ -154,7 +154,7 @@ export class FieldEnter {
       return
     }
     const count = form.submitCountRef.current
-    this.timeout.start(0, () => {
+    this.#timeout.start(0, () => {
       if (form.submitCountRef!.current === count) field.validation.commit(input.value)
     })
   }
@@ -168,22 +168,22 @@ export class FieldEnter {
  * renderer's pending updates ran (a renderer whose element the framework does not control).
  */
 export class NativeControl {
-  private readonly enter = new FieldEnter()
+  readonly #enter = new FieldEnter()
 
   constructor(
     private readonly instance: AnyInstance,
     private readonly scope: NativeControlScope | (() => NativeControlScope | undefined),
     private readonly revert = false,
   ) {
-    instance.own(this.enter.clear)
+    instance.own(this.#enter.clear)
   }
 
-  private get input() {
+  get #input() {
     return (this.instance.state as ControlState).inputElement
   }
 
   /** The element's current value: what the Field validates and submits while uncontrolled. */
-  readonly getValue = () => this.input?.value
+  readonly getValue = () => this.#input?.value
 
   /**
    * `on<Key>Change`, then, while uncontrolled, the dirty and filled state and the change
@@ -191,15 +191,16 @@ export class NativeControl {
    * controlled value reaches the Field through the renderer's value tracking.
    */
   readonly changed = (event: Event) => {
-    const { input, instance } = this
-    const scope = this.resolve()
+    const input = this.#input
+    const { instance } = this
+    const scope = this.#resolve()
     const api = instance.api as { changeValue?(value: string, event: Event): boolean }
     if (!scope || !input || !api.changeValue) return
     const value = input.value
     const written = api.changeValue(value, event)
     const { value: controlled, name } = instance.options as { value?: unknown; name?: string }
     if (controlled !== undefined) {
-      if (this.revert) queueMicrotask(() => this.restore(input))
+      if (this.revert) queueMicrotask(() => this.#restore(input))
       return
     }
     const { field, form } = scope
@@ -214,14 +215,14 @@ export class NativeControl {
 
   /** Enter in an `<input>`: see `FieldEnter`. */
   readonly keydown = (event: { key: string; defaultPrevented: boolean }) => {
-    const scope = this.resolve()
-    this.enter.keydown(this.input, scope, event)
+    const scope = this.#resolve()
+    this.#enter.keydown(this.#input, scope, event)
   }
 
   /** The `onBlur` mode's commit of the element's value. */
   blurred() {
-    const { input } = this
-    const scope = this.resolve()
+    const input = this.#input
+    const scope = this.#resolve()
     if (!scope || !input) return
     const { field } = scope
     const value = input.value
@@ -254,11 +255,11 @@ export class NativeControl {
     return Object.defineProperty(props, 'value', { enumerable: true, get: () => options.value })
   }
 
-  private resolve() {
+  #resolve() {
     return typeof this.scope === 'function' ? this.scope() : this.scope
   }
 
-  private restore(input: HTMLInputElement) {
+  #restore(input: HTMLInputElement) {
     const { fieldControl } = this.instance.primitive.capabilities as Record<string, any>
     const shown = fieldControl.value(this.instance.state, this.instance.options) as unknown
     if (typeof shown === 'string' && input.value !== shown) input.value = shown
@@ -279,29 +280,29 @@ const UNSET = {}
  */
 export class FieldControlLink {
   /** The id of the `<label>` found in the last commit. */
-  private fallback: string | undefined
+  #fallback: string | undefined
   #params: FieldControlParams | undefined
-  private value: unknown = UNSET
-  private track: ((focused: boolean) => void) | undefined
+  #value: unknown = UNSET
+  #track: ((focused: boolean) => void) | undefined
   #hadExplicitId = false
   #controlIdRegistered = false
   readonly #released: Partial<Record<Reference, [string | undefined, () => void]>> = {}
-  private readonly source = Symbol()
+  readonly #source = Symbol()
   readonly #controlSource = Symbol()
-  private readonly controlRef: { readonly current: HTMLElement | null }
-  private readonly native: NativeControl
+  readonly #controlRef: { readonly current: HTMLElement | null }
+  readonly #native: NativeControl
   #registered: [unknown[], (() => void) | void] | undefined
 
   constructor(private readonly instance: AnyInstance) {
-    this.native = new NativeControl(instance, () => this.#params)
-    this.controlRef = {
+    this.#native = new NativeControl(instance, () => this.#params)
+    this.#controlRef = {
       get current() {
         return (instance.state as ControlState).controlElement ?? null
       },
     }
   }
 
-  private get capability() {
+  get #capability() {
     return (this.instance.primitive.capabilities as Record<string, any>)
       .fieldControl as FieldControlCapability
   }
@@ -311,7 +312,7 @@ export class FieldControlLink {
   /** What the render derives from its input. */
   prepare(input: FieldControlInput): FieldControlParams {
     const { field, labelable, id } = input
-    const fieldControl = this.capability
+    const fieldControl = this.#capability
     const defaultControlId = fieldControl.defaultControlId?.(id) ?? `${id}-control`
     const { state } = this.instance
     const owns = fieldControl.ownsControlId?.(state, labelable.registerControlId) ?? true
@@ -343,7 +344,7 @@ export class FieldControlLink {
   write(params: FieldControlParams) {
     const { instance } = this
     instance.api.setField(params.fieldState, params.field, params.form)
-    instance.part('fieldLabel' as never).register(params.named ?? this.fallback)
+    instance.part('fieldLabel' as never).register(params.named ?? this.#fallback)
     instance.part('fieldDescription' as never).register(params.describedBy)
   }
 
@@ -372,16 +373,17 @@ export class FieldControlLink {
       this.#syncControlId(next)
     }
     if (was && was.registerFieldControl !== field.registerFieldControl) {
-      was.registerFieldControl(this.source, undefined)
+      was.registerFieldControl(this.#source, undefined)
     }
-    const native = this.capability.nativeValue !== undefined
+    const native = this.#capability.nativeValue !== undefined
     if (
       changed('isDisabled', 'name', 'value', 'grouped') ||
       was?.registerFieldControl !== field.registerFieldControl
     ) {
-      const { controlRef, source } = this
+      const controlRef = this.#controlRef
+      const source = this.#source
       const { id } = next.fieldState
-      const getValue = native ? this.native.getValue : undefined
+      const getValue = native ? this.#native.getValue : undefined
       field.registerFieldControl(
         source,
         next.isDisabled || next.grouped
@@ -398,7 +400,7 @@ export class FieldControlLink {
     }
     // A native control's filled state is its element's value while uncontrolled.
     const shown = native ? (next.value ?? this.#getInput()?.value) : next.value
-    const { filled } = this.capability
+    const { filled } = this.#capability
     // A grouped control's filled and dirty state and change validation are its group's.
     if (
       !next.grouped &&
@@ -411,64 +413,64 @@ export class FieldControlLink {
     }
     if (
       !next.grouped &&
-      this.value !== UNSET &&
-      this.value !== next.value &&
+      this.#value !== UNSET &&
+      this.#value !== next.value &&
       !(native && next.value === undefined)
     ) {
       fieldValueChanged(this.instance, next, next.name, next.value)
     }
-    this.value = next.value
-    if (next.grouped && this.capability.groupBlur) this.#syncGroupBlur(next, was)
+    this.#value = next.value
+    if (next.grouped && this.#capability.groupBlur) this.#syncGroupBlur(next, was)
     this.#registerInput(field)
     // Every commit: a `<label>` can be mounted or removed with no input of this root changing.
-    this.fallback = next.findLabel
+    this.#fallback = next.findLabel
       ? getAriaLabelledBy(state.inputElement, next.generatedLabelId)
       : undefined
-    this.#register('fieldLabel', next.named ?? this.fallback)
+    this.#register('fieldLabel', next.named ?? this.#fallback)
     this.#register('fieldDescription', next.describedBy)
   }
 
   /** The control's `focus`: the field is focused while the control owns it. */
   focused(focused: boolean) {
     const field = this.#params?.field
-    if (!field || this.capability.focusParts) return
-    this.track ??= createFieldFocusTracker(
+    if (!field || this.#capability.focusParts) return
+    this.#track ??= createFieldFocusTracker(
       () => this.#params?.isDisabled,
       field.focusOwnerRef,
       field.setFocused,
     )
-    this.track(focused)
+    this.#track(focused)
   }
 
   /** The control's `blur`: touched, unfocused, and validated in the `onBlur` mode. */
   blurred() {
     const params = this.#params
-    const { groupBlur } = this.capability
+    const { groupBlur } = this.#capability
     if (params?.grouped && groupBlur) {
       if (!groupBlur(this.instance.state)) this.focused(false)
       return
     }
-    if (!params || !this.#getInput() || params.isDisabled || this.capability.focusParts) return
+    if (!params || !this.#getInput() || params.isDisabled || this.#capability.focusParts) return
     params.field.setTouched(true)
     this.focused(false)
     if (params.field.validationMode !== 'onBlur') return
-    if (this.capability.nativeValue === undefined) {
+    if (this.#capability.nativeValue === undefined) {
       params.field.validation.commit(
-        this.capability.value(this.instance.state, this.instance.options),
+        this.#capability.value(this.instance.state, this.instance.options),
       )
     } else {
-      this.native.blurred()
+      this.#native.blurred()
     }
   }
 
   /** A native control's `input`, after the author's handler (`NativeControl.changed`). */
   changed(event: Event) {
-    this.native.changed(event)
+    this.#native.changed(event)
   }
 
   /** A native control's `keydown` (`NativeControl.keydown`). */
   keydown(event: { key: string; defaultPrevented: boolean }) {
-    this.native.keydown(event)
+    this.#native.keydown(event)
   }
 
   /** `groupBlur`'s Field side: filled when the value holds as it mounts, no input ref. */
@@ -480,7 +482,7 @@ export class FieldControlLink {
   }
 
   #registerInput(field: FieldLike) {
-    const registration = this.capability.registration?.(this.instance.state, this.instance.options)
+    const registration = this.#capability.registration?.(this.instance.state, this.instance.options)
     const input = this.#getInput()
     const register = field.validation.registerInput
     const key = [input, registration?.value, register, registration !== undefined]
@@ -490,7 +492,7 @@ export class FieldControlLink {
       key,
       registration && input
         ? field.validation.registerInput?.(input, {
-            controlRef: this.controlRef,
+            controlRef: this.#controlRef,
             value: registration.value,
           })
         : undefined,
@@ -504,12 +506,12 @@ export class FieldControlLink {
     this.#registered?.[1]?.()
     this.#registered = undefined
     this.#unregisterControlId()
-    params.field.registerFieldControl(this.source, undefined)
+    params.field.registerFieldControl(this.#source, undefined)
     for (const reference of ['fieldLabel', 'fieldDescription'] as const) {
       this.#released[reference]?.[1]()
       this.#released[reference] = undefined
     }
-    this.track = undefined
+    this.#track = undefined
     this.#params = undefined
   }
 

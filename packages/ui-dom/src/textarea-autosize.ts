@@ -14,6 +14,7 @@ import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type { AnyInstance, ResolvedOptions, PartTree } from '@hamur/ui-core/primitive/index'
+import { getTarget } from '@hamur/ui-utils/shadowDom'
 import { Frame, Timeout } from './popups/timeout'
 import { TEXT_STYLE_PROPERTIES, copyStyle } from './text-style'
 
@@ -104,10 +105,6 @@ export class TextareaAutosizeController {
 
   #abort: AbortController | null = null
 
-  #form: HTMLFormElement | null = null
-
-  #formAbort: AbortController | null = null
-
   #observer: ResizeObserver | null = null
 
   #width = -1
@@ -120,7 +117,11 @@ export class TextareaAutosizeController {
 
   readonly #frame = new Frame()
 
-  readonly #resetTimeout = new Timeout()
+  #tree?: Node
+  #form?: HTMLFormElement | null
+  #formAbort?: AbortController
+
+  readonly #reset = new Timeout()
 
   constructor(private readonly getParams: () => TextareaAutosizeControllerParams) {}
 
@@ -160,7 +161,25 @@ export class TextareaAutosizeController {
       })
       this.#observer.observe(textarea, { box: 'border-box' })
     }
-    this.#bindForm()
+    this.#listen(textarea)
+  }
+
+  #listen(textarea: HTMLTextAreaElement) {
+    const tree = textarea.getRootNode()
+    const { form } = textarea
+    if (tree === this.#tree && form === this.#form) return
+    this.#tree = tree
+    this.#form = form
+    this.#formAbort?.abort()
+    this.#formAbort = new AbortController()
+    const options = { signal: this.#formAbort.signal, capture: true }
+    // The form can change without a render, or move with the textarea into another tree.
+    // Read after the native reset, coalescing both listeners.
+    const resize = (event: Event) => {
+      if (getTarget(event) === textarea.form) this.#reset.start(0, this.#measure)
+    }
+    tree.addEventListener('reset', resize, options)
+    form?.addEventListener('reset', resize, options)
   }
 
   sync() {
@@ -168,7 +187,7 @@ export class TextareaAutosizeController {
     if (!this.#element) {
       return
     }
-    this.#bindForm()
+    this.#listen(this.#element)
     this.updateHeight()
   }
 
@@ -189,30 +208,12 @@ export class TextareaAutosizeController {
     this.#abort?.abort()
     this.#abort = null
     this.#formAbort?.abort()
-    this.#formAbort = null
-    this.#form = null
+    this.#formAbort = this.#tree = this.#form = undefined
+    this.#reset.clear()
     this.#observer?.disconnect()
     this.#observer = null
     this.#frame.cancel()
-    this.#resetTimeout.clear()
     for (const property of this.#styles.keys()) this.#write(property, null)
-  }
-
-  #bindForm() {
-    const form = this.#element?.form ?? null
-    if (form === this.#form) {
-      return
-    }
-    this.#formAbort?.abort()
-    this.#resetTimeout.clear()
-    this.#formAbort = null
-    this.#form = form
-    if (form) {
-      this.#formAbort = new AbortController()
-      form.addEventListener('reset', () => this.#resetTimeout.start(0, this.#measure), {
-        signal: this.#formAbort.signal,
-      })
-    }
   }
 
   #rows() {
