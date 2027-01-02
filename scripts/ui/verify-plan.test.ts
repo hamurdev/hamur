@@ -22,7 +22,7 @@ test('every suite is in exactly one job, whatever is left of it', () => {
 test('a small change needs fewer jobs than a full run', () => {
   const small = planJobs(Object.fromEntries(ids.map((id) => [id, 0.05])), CHANGE_UNITS)
   assert.ok(small.length <= 2, `${small.length} jobs`)
-  assert.equal(planJobs({}).length, 6)
+  assert.equal(planJobs({}).length, 7)
 })
 
 test('a change leaves to the night only what Chromium runs on every change', () => {

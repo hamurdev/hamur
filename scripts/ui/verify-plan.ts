@@ -38,6 +38,7 @@ export const UNITS: Unit[] = [
   { only: 'react-next-upstream', env: 'jsdom', seconds: 101, nightly: true },
   { only: 'neutral-web', env: 'jsdom', seconds: 73, nightly: true },
   { only: 'vue,svelte,solid,angular,core,dom', env: 'jsdom', seconds: 198 },
+  { only: 'ui-tests', env: 'jsdom', seconds: 200 },
 ]
 
 /** What a pull request and a push run. */

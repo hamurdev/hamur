@@ -173,6 +173,12 @@ const SUITES: {
     env: neutralEnv('web'),
     envs: ['jsdom', 'chromium'],
   },
+  // The styled layer's items in the five frameworks and its package-wide tests (`ui-package`).
+  {
+    name: 'ui-tests',
+    projects: ['ui-package', 'ui-react', 'ui-vue', 'ui-svelte', 'ui-solid', 'ui-angular'],
+    envs: ['jsdom'],
+  },
 ]
 
 /**
@@ -264,32 +270,6 @@ const BUILDS: Record<string, Build> = {
     check: true,
     row: 'registry',
   },
-  // The items' tests in the five frameworks and the package-wide tests (`ui-package`), in jsdom
-  // (about four minutes).
-  'ui-tests': {
-    cwd: '.',
-    command: [
-      'bunx',
-      'vitest',
-      'run',
-      '--config',
-      'scripts/ui/vitest.config.mts',
-      '--project',
-      'ui-package',
-      '--project',
-      'ui-react',
-      '--project',
-      'ui-vue',
-      '--project',
-      'ui-svelte',
-      '--project',
-      'ui-solid',
-      '--project',
-      'ui-angular',
-    ],
-    check: true,
-    row: 'tests',
-  },
   // The docs site builds with its /ui section and the registry (10 · Docs).
   'docs-site': {
     cwd: 'apps/ui',
@@ -365,6 +345,7 @@ const SUITE_PACKAGES: Record<string, string[]> = {
   'neutral-angular': ['angular', 'behavior-tests'],
   'neutral-solid': ['solid', 'behavior-tests'],
   'neutral-web': ['web', 'behavior-tests'],
+  'ui-tests': ['ui'],
 }
 /** Where a suite's test files are: its project's own folders, upstream's for the mirrors, and the layer's own suites (`behavior-tests/src`) for the mirror and the neutral ones. */
 const suitesOf = (pkg: string) =>
@@ -378,7 +359,9 @@ const suiteRoots = (name: string) =>
           'tests/ui/src',
           `packages/${packageDir(name.slice('neutral-'.length))}/test`,
         ]
-      : [`packages/${packageDir(name)}/test`, `packages/${packageDir(name)}/src`]
+      : name === 'ui-tests'
+        ? ['packages/ui/test']
+        : [`packages/${packageDir(name)}/test`, `packages/${packageDir(name)}/src`]
 
 /**
  * What a narrowed run (`--changed <ref>`, `--components a,b`) runs: the test files of
@@ -526,7 +509,7 @@ function selectionOf(ref: string | undefined, named: string[] | undefined): Sele
       reason = 'every test'
     } else if (pkg === 'ui') {
       selection.builds.add('ui')
-      selection.builds.add('ui-tests')
+      selection.whole.add('ui-tests')
       selection.builds.add('docs-site')
       reason = "ui/registry, ui/tests, the docs site's build"
     }
@@ -534,7 +517,7 @@ function selectionOf(ref: string | undefined, named: string[] | undefined): Sele
       selection.builds.add('docs-site')
       if (uiReachedBy(file, pkg, reaches.get(file)?.components ?? [])) {
         selection.builds.add('ui')
-        selection.builds.add('ui-tests')
+        selection.whole.add('ui-tests')
       }
     }
     if (file.startsWith('apps/ui/')) selection.builds.add('docs-site')
@@ -1091,7 +1074,9 @@ const sharedOf = (job: Job) => (config: string[]) => {
   const present = config.filter((path) => existsSync(resolve(ROOT, path)))
   return sha(configs, shared, lockfiles, env, runtime, version, pathsHash(ROOT, present))
 }
-const savedOf = (job: Job) => readEntry<SavedManifests>('manifests', suiteId(job))?.value
+/** A quarantine job has an entry of its own: it runs from the dev server, whose config files are not the bundle's. */
+const entryId = (job: Job) => `${suiteId(job)}${job.quarantine ? '#quarantine' : ''}`
+const savedOf = (job: Job) => readEntry<SavedManifests>('manifests', entryId(job))?.value
 
 /** `--manifests`: the green results this run took over, by suite and env. */
 const taken = new Map<string, Record<string, Counts>>()
@@ -1136,17 +1121,37 @@ function selectByManifest(all: Job[]): Job[] {
 }
 const unchangedInShadow = new Map<string, Set<string>>()
 
+/** The same for the quarantined files: a job with none left takes no browser. */
+function selectQuarantined(all: Job[]): Job[] {
+  if (!manifests || manifestsFresh || manifestsShadow) return all
+  return all.flatMap((job) => {
+    const saved = savedOf(job)
+    const same = new Set(unchangedFiles(keyOf, sharedOf(job), saved))
+    const files = job.list!.map((file) => relative(ROOT, file)).filter((file) => same.has(file))
+    if (!files.length) return job
+    console.log(
+      `manifests ${entryId(job)}: ${files.length} of ${job.list!.length} test files unchanged`,
+    )
+    taken.set(
+      entryId(job),
+      Object.fromEntries(files.map((file) => [file, saved!.files[file].counts])),
+    )
+    const list = job.list!.filter((file) => !same.has(relative(ROOT, file)))
+    return list.length ? { ...job, list } : []
+  })
+}
+
 /** Saves the green files of a process for the next run's `selectByManifest`. */
 function saveManifests(job: Job, outcome: Outcome) {
   const file = resolve(WORK, job.id.replace(/\W+/g, '_'), 'manifest.json')
-  if (!manifests || job.quarantine || !existsSync(file)) return
+  if (!manifests || !existsSync(file)) return
   const failed = new Set([...outcome.failedFiles, ...outcome.unhandledFiles, ...outcome.flaky])
   for (const missed of failed)
     if (unchangedInShadow.get(suiteId(job))?.has(missed))
       console.log(`MANIFEST MISSED ${job.id}: ${missed}`)
   if (outcome.error || (outcome.unhandled && !outcome.unhandledFiles.length)) return
   const now = JSON.parse(readFileSync(file, 'utf8')) as TestManifests
-  if (bundles(job.suite.name, job.env)) {
+  if (bundles(job.suite.name, job.env) && !job.quarantine) {
     // The dev server's graph of a bundled test file ends at its bundle.
     const bundle = JSON.parse(
       readFileSync(resolve(bundleDir(job.suite.name), 'manifest.json'), 'utf8'),
@@ -1158,7 +1163,7 @@ function saveManifests(job: Job, outcome: Outcome) {
     now.config = [...new Set([...now.config, ...bundle.config])].toSorted()
   }
   const next = saveGreen(keyOf, sharedOf(job), savedOf(job), now, outcome.files, failed)
-  writeEntry('manifests', suiteId(job), 'saved', next)
+  writeEntry('manifests', entryId(job), 'saved', next)
 }
 
 /** A Chromium process takes a browser slot (`scripts/ui/lib/lock.ts`) for its run and its rerun. */
@@ -1511,6 +1516,7 @@ if (manifestsPlan) {
 const testSuiteIds = new Set([...jobsList, ...quarantineJobs].map(suiteId))
 const selected = selectByManifest(jobsList)
 jobsList.splice(0, jobsList.length, ...selected)
+quarantineJobs.splice(0, quarantineJobs.length, ...selectQuarantined(quarantineJobs))
 // Gap suites and browser runs are the long ones; start them first so they do not end the run alone.
 const weight = (job: Job) => Number(!!job.suite.gaps) * 2 + Number(job.env !== 'jsdom')
 jobsList.sort((a, b) => weight(b) - weight(a))
@@ -1707,7 +1713,9 @@ for (const job of quarantineJobs) {
   }
   const lease = await acquire(SLOTS, { label: `test-all ${job.id}`, priority })
   try {
-    outcomes.push(await runAndReport(job))
+    const outcome = await runAndReport(job)
+    saveManifests(job, outcome)
+    outcomes.push(outcome)
   } finally {
     lease.release()
   }
