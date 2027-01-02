@@ -5,7 +5,8 @@
  *   bun scripts/ui/test-all.ts --manifests-plan > plan.json
  *   bun scripts/ui/verify-plan.ts plan.json   (prints the matrix)
  *
- * The seconds are those of a full run on 8x16. A wrong estimate makes a job longer, never leaves a test out.
+ * The seconds are those of a full run on 8 vCPU; the runners of `ui-verify.yml` have 4 and take about twice as long.
+ * A wrong estimate makes a job longer, never leaves a test out.
  */
 import { readFileSync } from 'node:fs'
 
@@ -14,7 +15,7 @@ export interface Unit {
   only: string
   env: 'jsdom' | 'chromium'
   seconds: number
-  /** The Chromium processes at a time, where four are too many. */
+  /** The Chromium processes at a time, where two are too many. */
   jobs?: number
 }
 
@@ -40,8 +41,8 @@ export const UNITS: Unit[] = [
 
 /** What a suite costs with no file left: listing its files, and the ones that always run. */
 const LEAST_SECONDS = 15
-/** A job's share of a change: with the machine's setup it ends in five minutes. */
-export const JOB_SECONDS = 240
+/** A job's share of a change, in the seconds of `UNITS`: a full run takes five jobs. */
+export const JOB_SECONDS = 480
 
 export interface PlanJob {
   name: string
@@ -78,7 +79,7 @@ export function planJobs(left: Record<string, number>, units = UNITS): PlanJob[]
       ].join(' + '),
       jsdom: of('jsdom').join(' '),
       chromium: of('chromium').join(' '),
-      jobs: Math.min(4, ...bin.units.map((unit) => unit.jobs ?? 4)),
+      jobs: Math.min(2, ...bin.units.map((unit) => unit.jobs ?? 2)),
     }
   })
 }

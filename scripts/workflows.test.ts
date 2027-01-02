@@ -116,8 +116,7 @@ test("main and then the oldest pull request goes first in every workflow a pull 
   const started = jobs.filter(
     ({ at, workflow, job }) =>
       ["push", "pull_request"].some((event) => event in (workflow.on as Record<string, unknown>)) &&
-      labels(job)[0]!.startsWith("nscloud-") &&
-      !at.startsWith("ui-verify.yml "),
+      labels(job)[0]!.startsWith("nscloud-"),
   )
   expect(started.map(({ at }) => at)).toContain("ui-perf.yml size")
   for (const { at, job } of started)
@@ -155,13 +154,8 @@ describe("ui verify", () => {
     })
   })
 
-  test("gives pull request jobs priority without changing the pool for main or scheduled runs", () => {
-    const priority =
-      "${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}"
-    const pr = ["verify", "plan", "tests", "showcase-ssr", "site-size", "nuxt"]
-    for (const [name, job] of Object.entries(workflow.jobs)) {
-      expect(labels(job)[0]!.endsWith(priority), name).toBe(pr.includes(name))
-    }
+  test("runs every job on GitHub's own runners", () => {
+    for (const [name, job] of Object.entries(workflow.jobs)) expect(labels(job), name).toEqual(["ubuntu-24.04"])
   })
 
   test("only a successful test matrix records the merge tree, and main still runs after-merge", () => {
