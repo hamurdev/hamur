@@ -45,7 +45,9 @@ concurrency:
 env:
   TZ: UTC
 
-# Every job runs on GitHub's own runners (4 vCPU, 16 GB), which are free for a public repository.
+# Namespace schedules a numbered priority before unnumbered jobs when capacity is scarce, and the lowest number first, so the
+# oldest pull request goes first here as in every workflow.
+# Keep the normal runner pools for main, nightly and manual runs.
 jobs:
   # A push to main of a pull request whose head passed this workflow on a commit of main, when main changed none of the
   # push paths since, would test the same files again: its jobs are left out. So is a change whose only matches are the
@@ -118,14 +120,15 @@ jobs:
           echo "tested=$tested" >> "$GITHUB_OUTPUT"
 
   # The builds and the checks. The styled layer's checks (a Vitest process over five projects beside five type checks), the
-  # site's build and the MCP test's own build of it each take 4 to 9 GB, and together more than the 16 GB of the runner,
-  # so each of the three has a job.
+  # site's types and the MCP test's own build of the site each take 4 to 9 GB, and together more than the 16 GB of the
+  # runner, so each of the three has a job.
   verify:
     name: verify (${{ matrix.name }})
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-${{ matrix.size || '8x16' }}${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
+    timeout-minutes: ${{ matrix.timeout || 45 }}
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host --init
@@ -134,18 +137,15 @@ jobs:
       matrix:
         include:
           - name: 1
+            site: true
             builds: "core,dom,react-next,vue,svelte,solid,angular,web"
-            checks: "docs,surface,agent-coverage,contracts,logic-budget,gen-parts"
+            checks: "docs,surface,agent-coverage,contracts,logic-budget,gen-parts,server-bundle"
           - name: 2
             checks: "ui,ui-tests"
           - name: 3
-            site: true
-            checks: "server-bundle"
-          - name: 4
             scripts: true
             checks: "docs-site-mcp"
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -194,7 +194,8 @@ jobs:
   plan:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && needs.gate.outputs.tested != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: 10
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -202,7 +203,6 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -225,15 +225,18 @@ jobs:
 
   # Unless the PR tested this exact tree, run every suite in as many jobs as the plan gives them. A test file is left out only when each file it loaded and what
   # all of them share are what they were when it last passed on main; the nightly run and a manual one leave out none.
-  # Within a job the jsdom runs go one at a time, four workers each, then Chromium alone, two processes at once. The
-  # neutral suites run from a bundle in Chromium; `prebuilt/check.ts` breaks a source to prove that the bundle's tests
-  # still fail, and the nightly run compares the names with a run on the dev server.
+  # Within a job the jsdom runs go one at a time, eight workers each: `test-all.ts` recycles a worker at 1000 MB, and
+  # without that limit seven were killed for memory on 8x16. Then Chromium alone, four processes at once. The neutral
+  # suites run from a bundle in Chromium, in two processes of seven workers (twelve for neutral-vue; with twelve
+  # neutral-angular was slower and a neutral-solid file failed); `prebuilt/check.ts` breaks a source to prove that the
+  # bundle's tests still fail, and the nightly run compares the names with a run on the dev server.
   tests:
     name: tests (${{ matrix.name }})
     needs: [gate, plan]
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && needs.gate.outputs.tested != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
+    timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host --init
@@ -242,7 +245,6 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -270,11 +272,11 @@ jobs:
             for only in "$@"; do
               extra=()
               case "$env $only" in
-                jsdom*) extra=(--workers 4 --jobs 1) ;;
-                "chromium neutral-vue") extra=(--prebuilt --jobs 2 --workers 5) ;;
-                "chromium neutral-"*) extra=(--prebuilt --jobs 2 --workers 4) ;;
-                "chromium react-next-upstream") extra=(--shards 4 --jobs 2 --workers 4) ;;
-                *) extra=(--shards 4 --jobs "${CHROMIUM_JOBS:-2}") ;;
+                jsdom*) extra=(--workers 8 --jobs 1) ;;
+                "chromium neutral-vue") extra=(--prebuilt --jobs 2 --workers 12) ;;
+                "chromium neutral-"*) extra=(--prebuilt --jobs 2 --workers 7) ;;
+                "chromium react-next-upstream") extra=(--shards 4 --jobs 4 --workers 6) ;;
+                *) extra=(--shards 4 --jobs "${CHROMIUM_JOBS:-4}") ;;
               esac
               bun scripts/ui/test-all.ts --only "$only" --env "$env" --no-builds --max-reruns 2 "$MANIFESTS" "${extra[@]}" || { status=1; continue; }
               [[ "$env $only" != "chromium neutral-"* ]] || bun scripts/ui/prebuilt/check.ts "${only#neutral-}" || status=1
@@ -282,7 +284,7 @@ jobs:
             done
           }
           tests jsdom $JSDOM
-          BASE_UI_BROWSER_SLOTS=2 tests chromium $CHROMIUM
+          BASE_UI_BROWSER_SLOTS=4 tests chromium $CHROMIUM
           exit $status
         shell: bash
       - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
@@ -307,7 +309,8 @@ jobs:
   manifests:
     needs: [gate, tests]
     if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.tests.result != 'skipped' }}
-    runs-on: ubuntu-24.04
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-2x4
     timeout-minutes: 10
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -335,8 +338,9 @@ jobs:
     name: showcase ssr (${{ matrix.framework }})
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -345,7 +349,6 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host --init
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -368,8 +371,9 @@ jobs:
   # Measure the remaining components without changing the coverage of the pull request gate.
   all-ssr-states:
     if: inputs.all_ssr_states
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -378,7 +382,6 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host --init
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -397,13 +400,13 @@ jobs:
     name: site size
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && needs.gate.outputs.skip != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
+    timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host --init
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -436,13 +439,13 @@ jobs:
     name: nuxt
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
+    timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host --init
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -468,8 +471,9 @@ jobs:
     name: after merge (${{ matrix.name }})
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && needs.gate.outputs.inert != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16
+    timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host --init
@@ -478,7 +482,6 @@ jobs:
       matrix:
         name: [site, nuxt]
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -491,7 +494,7 @@ jobs:
         run: bun run build
       - if: matrix.name == 'site'
         run: bun scripts/ui/docs/shapes.ts --check
-      - if: matrix.name == 'site'
+      - if: matrix.name == 'nuxt'
         working-directory: apps/ui
         run: bun run typecheck
       - if: matrix.name == 'site'

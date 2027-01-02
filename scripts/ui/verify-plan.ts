@@ -5,8 +5,7 @@
  *   bun scripts/ui/test-all.ts --manifests-plan > plan.json
  *   bun scripts/ui/verify-plan.ts plan.json   (prints the matrix)
  *
- * The seconds are those of a full run on 8 vCPU; the runners of `ui-verify.yml` have 4 and take about twice as long.
- * A wrong estimate makes a job longer, never leaves a test out.
+ * The seconds are those of a full run on 8x16. A wrong estimate makes a job longer, never leaves a test out.
  */
 import { readFileSync } from 'node:fs'
 
@@ -15,34 +14,34 @@ export interface Unit {
   only: string
   env: 'jsdom' | 'chromium'
   seconds: number
-  /** The Chromium processes at a time, where two are too many. */
+  /** The Chromium processes at a time, where four are too many. */
   jobs?: number
 }
 
 export const UNITS: Unit[] = [
-  { only: 'react-next-upstream', env: 'chromium', seconds: 266 },
-  { only: 'neutral-solid', env: 'chromium', seconds: 199 },
-  { only: 'neutral-angular', env: 'chromium', seconds: 185 },
-  { only: 'neutral-svelte', env: 'chromium', seconds: 173 },
-  { only: 'neutral-vue', env: 'chromium', seconds: 113 },
-  { only: 'neutral-web', env: 'chromium', seconds: 96 },
-  { only: 'svelte', env: 'chromium', seconds: 75 },
-  { only: 'vue,dom', env: 'chromium', seconds: 154 },
+  { only: 'react-next-upstream', env: 'chromium', seconds: 227 },
+  { only: 'neutral-solid', env: 'chromium', seconds: 258 },
+  { only: 'neutral-angular', env: 'chromium', seconds: 335 },
+  { only: 'neutral-svelte', env: 'chromium', seconds: 245 },
+  { only: 'neutral-vue', env: 'chromium', seconds: 183 },
+  { only: 'neutral-web', env: 'chromium', seconds: 135 },
+  { only: 'svelte', env: 'chromium', seconds: 60 },
+  { only: 'vue,dom', env: 'chromium', seconds: 78 },
   { only: 'angular', env: 'chromium', seconds: 52 },
-  { only: 'solid,web', env: 'chromium', seconds: 50 },
-  { only: 'neutral-angular', env: 'jsdom', seconds: 140 },
-  { only: 'neutral-svelte', env: 'jsdom', seconds: 150 },
-  { only: 'neutral-solid', env: 'jsdom', seconds: 130 },
-  { only: 'neutral-vue', env: 'jsdom', seconds: 95 },
-  { only: 'react-next-upstream', env: 'jsdom', seconds: 97 },
-  { only: 'neutral-web', env: 'jsdom', seconds: 61 },
-  { only: 'vue,svelte,solid,angular,core,dom', env: 'jsdom', seconds: 245 },
+  { only: 'solid,web', env: 'chromium', seconds: 40 },
+  { only: 'neutral-angular', env: 'jsdom', seconds: 154 },
+  { only: 'neutral-svelte', env: 'jsdom', seconds: 206 },
+  { only: 'neutral-solid', env: 'jsdom', seconds: 135 },
+  { only: 'neutral-vue', env: 'jsdom', seconds: 109 },
+  { only: 'react-next-upstream', env: 'jsdom', seconds: 101 },
+  { only: 'neutral-web', env: 'jsdom', seconds: 73 },
+  { only: 'vue,svelte,solid,angular,core,dom', env: 'jsdom', seconds: 198 },
 ]
 
 /** What a suite costs with no file left: listing its files, and the ones that always run. */
 const LEAST_SECONDS = 15
-/** A job's share of a change, in the seconds of `UNITS`: a full run takes five jobs. */
-export const JOB_SECONDS = 480
+/** A job's share of a change: about what the showcase jobs take, so that fewer machines make no run longer. */
+export const JOB_SECONDS = 450
 
 export interface PlanJob {
   name: string
@@ -79,7 +78,7 @@ export function planJobs(left: Record<string, number>, units = UNITS): PlanJob[]
       ].join(' + '),
       jsdom: of('jsdom').join(' '),
       chromium: of('chromium').join(' '),
-      jobs: Math.min(2, ...bin.units.map((unit) => unit.jobs ?? 2)),
+      jobs: Math.min(4, ...bin.units.map((unit) => unit.jobs ?? 4)),
     }
   })
 }

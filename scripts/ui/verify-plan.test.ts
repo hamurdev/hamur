@@ -22,7 +22,7 @@ test('every suite is in exactly one job, whatever is left of it', () => {
 test('a small change needs fewer jobs than a full run', () => {
   const small = planJobs(Object.fromEntries(ids.map((id) => [id, 0.05])))
   assert.ok(small.length <= 2, `${small.length} jobs`)
-  assert.equal(planJobs({}).length, 5)
+  assert.equal(planJobs({}).length, 6)
 })
 
 test('only a suite longer than a job is over its time', () => {
