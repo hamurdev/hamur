@@ -1,3 +1,4 @@
+import { composingKey } from '../neutral/composingKey'
 import * as React from 'react'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createRenderer, isJSDOM } from '#test-utils'
@@ -705,6 +706,32 @@ describe.skipIf(!ported)('<WeekCalendar />', () => {
   })
 
   describe('keyboard', () => {
+    it('keeps focus on the week while the input method handles arrows and Enter', async () => {
+      const onValueChange = vi.fn()
+      const { user } = await render(<Week onValueChange={onValueChange} />)
+      await focusRow('2026-11-15')
+      const week = row('2026-11-15')
+      expect(composingKey(week, 'ArrowDown')).toBe(true)
+      expect(week).toHaveFocus()
+      expect(composingKey(week, 'Enter')).toBe(true)
+      expect(onValueChange).not.toHaveBeenCalled()
+      await user.keyboard('{Enter}')
+      expect(onValueChange.mock.calls[0][0]).toBe('2026-11-15')
+    })
+
+    it('respects a canceled Enter on a week', async () => {
+      const onValueChange = vi.fn()
+      const { user } = await render(<Week onValueChange={onValueChange} />)
+      await focusRow('2026-11-15')
+      row('2026-11-15').addEventListener('keydown', (event) => event.preventDefault(), {
+        once: true,
+      })
+      await user.keyboard('{Enter}')
+      expect(onValueChange).not.toHaveBeenCalled()
+      await user.keyboard('{Enter}')
+      expect(onValueChange.mock.calls[0][0]).toBe('2026-11-15')
+    })
+
     it.each([
       { name: 'ArrowDown', key: '{ArrowDown}', to: '2026-11-15' },
       { name: 'ArrowRight', key: '{ArrowRight}', to: '2026-11-15' },

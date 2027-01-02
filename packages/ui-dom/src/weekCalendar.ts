@@ -31,7 +31,7 @@ import type {
 } from '@hamur/ui-core'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { CalendarController, getCalendarHiddenInputs } from './calendar'
+import { CalendarController, getCalendarHiddenInputs, getCalendarKeyEvent } from './calendar'
 import type { CalendarControllerParams, CalendarKeyboardEvent } from './calendar'
 
 export type WeekCalendarMonthChangeReason = WeekCalendarChangeReason | 'none'
@@ -214,7 +214,8 @@ export class WeekCalendarController {
   }
 
   onKeyDown = (event: CalendarKeyboardEvent) => {
-    const native = event.nativeEvent ?? (event as unknown as Event)
+    const native = getCalendarKeyEvent(event)
+    if (!native) return
     if (event.altKey || event.ctrlKey || event.metaKey) {
       return
     }

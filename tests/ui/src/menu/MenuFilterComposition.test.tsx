@@ -3,14 +3,19 @@ import { Menu } from '@base-ui/react/menu'
 import { createRenderer } from '#test-utils'
 import { act, fireEvent, screen, waitFor } from '@mui/internal-test-utils'
 
-/** A filter input replaced while an IME composes in it. Written once in the neutral form. */
+/** A filter input interrupted while an IME composes in it. Written once in the neutral form. */
 
-function Filter(props: { field: string; onValueChange: (value: string) => void }) {
+function Filter(props: {
+  field: string
+  keepMounted?: boolean
+  open?: boolean
+  onValueChange: (value: string) => void
+}) {
   return (
     <Menu.FilterProvider onValueChange={props.onValueChange}>
-      <Menu.Root defaultOpen>
+      <Menu.Root {...(props.open === undefined ? { defaultOpen: true } : { open: props.open })}>
         <Menu.Trigger>Actions</Menu.Trigger>
-        <Menu.Portal>
+        <Menu.Portal keepMounted={props.keepMounted}>
           <Menu.Positioner>
             <Menu.Popup>
               <Menu.Input key={props.field} data-testid="input" aria-label="Filter actions" />
@@ -58,6 +63,31 @@ describe('Menu filter composition', () => {
     await act(async () => trigger.focus())
     await fireEvent.keyDown(trigger, { key: 'ArrowDown', isComposing: true })
     expect(trigger).not.toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('resets an interrupted composition when a kept input reopens', async () => {
+    const onValueChange = vi.fn()
+    const { setProps } = await render(
+      <Filter field="one" open keepMounted onValueChange={onValueChange} />,
+    )
+    await waitFor(() => expect(input()).toHaveFocus())
+    const retained = input()
+    await fireEvent.compositionStart(retained, { data: '' })
+    await fireEvent.input(retained, { target: { value: 'に' } })
+    expect(retained).toHaveValue('に')
+
+    await setProps({ open: false })
+    await waitFor(() => expect(retained).not.toBeVisible())
+    await setProps({ open: true })
+    await waitFor(() => expect(input()).toHaveFocus())
+    expect(input()).toBe(retained)
+    expect(input()).toHaveValue('')
+    expect(onValueChange).not.toHaveBeenCalled()
+
+    await fireEvent.input(input(), { target: { value: 'ren' } })
+    expect(onValueChange.mock.calls.map((call) => call[0])).toEqual(['ren'])
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBe(null))
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
   })
 
   it('filters by what is typed in an input that replaced the composing one', async () => {

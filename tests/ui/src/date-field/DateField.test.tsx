@@ -201,6 +201,17 @@ describe('<DateField />', () => {
       }
     })
 
+    it('accepts a birthday year replacement while the month is focused', async () => {
+      await render(<Dates rootProps={{ autoComplete: 'bday', defaultValue: TODAY }} />)
+      await focus('month')
+      expect(seg('year')).toHaveValue('2026')
+      await fireEvent.input(seg('year'), {
+        target: { value: '1990' },
+        inputType: 'insertReplacementText',
+      })
+      expect(seg('year')).toHaveValue('1990')
+    })
+
     it('puts the bday autocomplete tokens on the segments with autoComplete="bday"', async () => {
       await render(<Dates rootProps={{ autoComplete: 'bday' }} />)
       expect(seg('year')).toHaveAttribute('autocomplete', 'bday-year')
@@ -441,6 +452,56 @@ describe('<DateField />', () => {
       await fireEvent.compositionEnd(seg('month'), { data: '１２' })
       expect(seg('month')).toHaveValue('11')
       expect(onValueChange.mock.calls.map(([value]) => value)).toEqual(['2026-11-08'])
+    })
+
+    it('ignores late composition input and compositionend after blur', async () => {
+      const onValueChange = vi.fn()
+      await render(<Dates rootProps={{ defaultValue: TODAY, onValueChange }} />)
+      await focus('month')
+      await fireEvent.compositionStart(seg('month'))
+      await fireEvent.input(seg('month'), { target: { value: '１２' }, isComposing: true })
+
+      await focus('year')
+      await fireEvent.input(seg('month'), {
+        target: { value: '１２' },
+        inputType: 'insertCompositionText',
+        isComposing: true,
+      })
+      expect(seg('month')).toHaveValue('11')
+      expect(seg('year')).toHaveFocus()
+      await fireEvent.compositionEnd(seg('month'), { data: '１２' })
+      await fireEvent.input(seg('month'), {
+        target: { value: '１２' },
+        inputType: 'insertFromComposition',
+      })
+
+      expect(seg('year')).toHaveFocus()
+      expect(seg('month')).toHaveValue('11')
+      expect(onValueChange).not.toHaveBeenCalled()
+    })
+
+    it('accepts composition input without compositionstart on the focused segment', async () => {
+      await render(<Dates rootProps={{ defaultValue: TODAY }} />)
+      await focus('month')
+      await fireEvent.input(seg('month'), {
+        target: { value: '１２' },
+        inputType: 'insertCompositionText',
+        isComposing: true,
+      })
+      expect(seg('month')).toHaveValue('12')
+      expect(seg('day')).toHaveFocus()
+    })
+
+    it('accepts keys on refocus when compositionend never arrived', async () => {
+      const { user } = await render(<Dates rootProps={{ defaultValue: TODAY }} />)
+      await focus('month')
+      await fireEvent.compositionStart(seg('month'))
+      await focus('year')
+      await focus('month')
+
+      await user.keyboard('{ArrowUp}')
+
+      expect(seg('month')).toHaveValue('12')
     })
 
     it('waits for compositionend and then applies the committed digits', async () => {

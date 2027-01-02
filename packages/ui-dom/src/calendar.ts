@@ -1,4 +1,5 @@
-import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
 import {
   formatMonthCell,
   getDaysInMonth,
@@ -124,6 +125,12 @@ export interface CalendarKeyboardEvent {
   nativeEvent?: Event | undefined
   preventDefault(): void
   stopPropagation(): void
+}
+
+// Day, week and heatmap grids share the same keyboard handling across native and wrapped events.
+export function getCalendarKeyEvent(event: CalendarKeyboardEvent) {
+  const native = toNativeEvent(event) as KeyboardEvent
+  return native.defaultPrevented || isComposingKeyEvent(native) ? null : native
 }
 
 export { getTodayDate } from './calendar-today'
@@ -392,7 +399,8 @@ export class CalendarController {
   }
 
   onKeyDown = (event: CalendarKeyboardEvent) => {
-    const native = event.nativeEvent ?? (event as unknown as Event)
+    const native = getCalendarKeyEvent(event)
+    if (!native) return
     const model = this.model()
     if (event.key === 'Escape') {
       if (model.anchor) {
